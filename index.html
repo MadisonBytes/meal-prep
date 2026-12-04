@@ -384,27 +384,12 @@
 
     .stack { display: flex; flex-direction: column; gap: 14px; }
 
-    .ios-large-title {
+    .section-toolbar {
       display: flex;
       flex-wrap: wrap;
-      align-items: flex-end;
+      align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      padding: 2px 2px 0;
-    }
-
-    .ios-large-title h2 {
-      margin: 0;
-      font-size: 28px;
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      line-height: 1.12;
-    }
-
-    .ios-large-title p {
-      margin: 3px 0 0;
-      font-size: 13px;
-      color: var(--text-muted);
+      gap: 8px;
     }
 
     .ios-card {
@@ -429,7 +414,7 @@
       border-radius: var(--r-md);
       background: var(--bg-fill-secondary);
       color: var(--text-primary);
-      font-size: 15px;
+      font-size: 16px;
       font-family: inherit;
       transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
     }
@@ -535,7 +520,7 @@
       min-width: 148px;
       min-height: 36px;
       padding: 0 10px;
-      font-size: 13px;
+      font-size: 16px;
     }
 
     /* =====================================================================
@@ -730,12 +715,12 @@
       border: 0.5px solid var(--separator-strong);
       border-radius: 9px;
       overflow: hidden;
-      height: 32px;
+      height: 34px;
     }
 
     .ios-stepper button {
       width: 30px;
-      height: 32px;
+      height: 34px;
       border: none;
       background: transparent;
       font-size: 16px;
@@ -750,14 +735,14 @@
     .ios-stepper button:disabled { color: var(--text-muted); opacity: 0.4; }
 
     .ios-stepper input {
-      width: 46px;
-      height: 32px;
+      width: 52px;
+      height: 34px;
       border: none;
       border-left: 0.5px solid var(--separator);
       border-right: 0.5px solid var(--separator);
       background: transparent;
       text-align: center;
-      font-size: 12.5px;
+      font-size: 16px;
       font-weight: 700;
       font-family: inherit;
       color: var(--text-primary);
@@ -765,8 +750,8 @@
     }
 
     .clear-circle-btn {
-      width: 32px;
-      height: 32px;
+      width: 34px;
+      height: 34px;
       border-radius: 9px;
       border: 0.5px solid var(--separator-strong);
       background: #ffffff;
@@ -832,6 +817,17 @@
       border-bottom: 0.5px solid var(--separator);
       border-right: 0.5px solid var(--separator);
       vertical-align: top;
+    }
+
+    .desktop-portion-input {
+      width: 58px;
+      height: 30px;
+      border-radius: 7px;
+      border: 0.5px solid var(--separator-strong);
+      text-align: center;
+      font-weight: 700;
+      font-size: 16px;
+      font-family: inherit;
     }
 
     /* =====================================================================
@@ -944,23 +940,25 @@
     }
 
     .pantry-pill input {
-      width: 58px;
-      height: 30px;
+      width: 64px;
+      height: 32px;
       border: 0.5px solid var(--separator-strong);
       border-radius: 7px;
       text-align: right;
       font-weight: 700;
-      font-size: 13px;
+      font-size: 16px;
+      font-family: inherit;
       padding: 0 6px;
     }
 
     .pantry-pill select {
-      height: 30px;
+      height: 32px;
       border: 0.5px solid var(--separator-strong);
       border-radius: 7px;
       background: var(--bg-surface);
-      font-size: 12px;
+      font-size: 16px;
       font-weight: 600;
+      font-family: inherit;
     }
 
     .prep-guide-card {
@@ -1149,13 +1147,14 @@
     .macro-cell label { display: block; font-size: 10.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px; }
     .macro-cell input {
       width: 100%;
-      height: 36px;
+      height: 38px;
       border: none;
       border-radius: 8px;
       background: var(--bg-surface);
       padding: 0 8px;
-      font-size: 14px;
+      font-size: 16px;
       font-weight: 700;
+      font-family: inherit;
     }
 
     /* Agent Chat Messages */
@@ -1354,6 +1353,25 @@
 
     .toast.error { background: var(--danger); }
 
+    /* =====================================================================
+       PREVENT iOS SAFARI AUTO-ZOOM ON ALL FORM INPUTS / SELECTS / TEXTAREAS
+       ===================================================================== */
+    input, select, textarea {
+      font-size: 16px;
+    }
+
+    @supports (-webkit-touch-callout: none) {
+      input, select, textarea, .control, .pantry-pill input, .pantry-pill select, .ios-stepper input, .macro-cell input, .compact-date-row .control.date-compact, .desktop-portion-input {
+        font-size: 16px !important;
+      }
+    }
+
+    @media (max-width: 900px) {
+      input, select, textarea, .control, .pantry-pill input, .pantry-pill select, .ios-stepper input, .macro-cell input, .compact-date-row .control.date-compact, .desktop-portion-input {
+        font-size: 16px !important;
+      }
+    }
+
     @media (min-width: 768px) {
       .backdrop { align-items: center; padding: 20px; }
       .sheet { border-radius: 22px; }
@@ -1439,13 +1457,6 @@
 
     <!-- 1. CALENDAR -->
     <section id="sec-planner" class="stack">
-      <div class="ios-large-title">
-        <div>
-          <h2>Calendar</h2>
-          <p id="calendar-date-heading" class="num">This Week</p>
-        </div>
-      </div>
-
       <!-- Daily & Weekly Calorie Progress -->
       <div id="calendar-calorie-summary" class="ios-card num"></div>
 
@@ -1463,14 +1474,9 @@
         <!-- iOS 7-Day Horizontal Selector -->
         <div id="ios-day-strip" class="ios-day-strip"></div>
 
-        <!-- Auto-Fit, Smart Fill & Copy Toolbar -->
+        <!-- Auto-Fit, Smart Fill (Both People) & Copy Toolbar -->
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:12px; padding-top:12px; border-top:0.5px solid var(--separator);">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <select id="autofill-person" class="control" style="width:150px; min-height:36px; font-size:13px;">
-              <option value="both">Both (P1 &amp; P2)</option>
-              <option value="p1">Person 1 Only</option>
-              <option value="p2">Person 2 Only</option>
-            </select>
             <button type="button" class="btn btn-sm" onclick="smartAutoFill(true)">Fill Empty</button>
             <button type="button" class="btn btn-sm btn-tint-indigo" onclick="smartAutoFill(false)">Fill &amp; Balance</button>
             <button type="button" class="btn btn-sm btn-tint-blue" onclick="openCopyDialog()">Copy</button>
@@ -1496,11 +1502,8 @@
     <!-- 2. GROCERY LIST -->
     <section id="sec-grocery" class="hidden">
       <div class="prep-container">
-        <div class="ios-large-title no-print">
-          <div>
-            <h2>Groceries</h2>
-            <p>Shop by week or multi-week batch window with on-hand subtraction.</p>
-          </div>
+        <div class="section-toolbar no-print">
+          <span style="font-size:13px; color:var(--text-muted); font-weight:500;">Multi-week shopping list with pantry subtraction</span>
           <div style="display:flex; flex-wrap:wrap; gap:6px;">
             <button type="button" class="btn btn-sm btn-tint-blue" onclick="copyGroceryList()">Copy List</button>
             <button type="button" class="btn btn-sm" onclick="clearOnHandQuantities()">Clear Have</button>
@@ -1539,13 +1542,6 @@
     <!-- 3. PREP DAY & PORTION GUIDE -->
     <section id="sec-portions" class="hidden">
       <div class="prep-container">
-        <div class="ios-large-title no-print">
-          <div>
-            <h2>Prep Guide</h2>
-            <p>Batch recipes, cooking steps, and exact container weights for your selected dates.</p>
-          </div>
-        </div>
-
         <!-- Multi-Week Batch Window Selector -->
         <div id="portions-scope-bar" class="scope-bar no-print"></div>
 
@@ -1560,20 +1556,9 @@
 
     <!-- 4. RECIPES -->
     <section id="sec-recipes" class="stack hidden">
-      <div class="ios-large-title">
-        <div>
-          <h2>Recipes</h2>
-          <p>Tap any recipe to view full details, chat with Recipe Agent, or add a meal.</p>
-        </div>
-        <div style="display:flex; gap:8px;">
-          <button type="button" class="btn btn-tint-indigo" onclick="openAgentSheet()">✦ Recipe Agent</button>
-          <button type="button" class="btn btn-blue" onclick="openRecipeForm()">+ New Recipe</button>
-        </div>
-      </div>
-
-      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
-        <div style="display:flex; flex-wrap:wrap; gap:8px; flex:1;">
-          <input type="text" id="r-search" class="control" style="max-width:280px;" placeholder="Search meals or ingredients…" oninput="renderRecipes()" />
+      <div class="section-toolbar">
+        <div style="display:flex; flex-wrap:wrap; gap:8px; flex:1; min-width:220px;">
+          <input type="text" id="r-search" class="control" style="max-width:260px;" placeholder="Search meals or ingredients…" oninput="renderRecipes()" />
           <select id="r-filter" class="control" style="max-width:165px;" onchange="renderRecipes()">
             <option value="ALL">All Categories</option>
             <option value="Breakfast">Breakfast</option>
@@ -1582,7 +1567,11 @@
             <option value="Snack">Snack</option>
           </select>
         </div>
-        <button type="button" class="btn btn-sm btn-danger-tint" onclick="clearAllRecipes()">Clear All</button>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          <button type="button" class="btn btn-tint-indigo" onclick="openAgentSheet()">✦ Recipe Agent</button>
+          <button type="button" class="btn btn-blue" onclick="openRecipeForm()">+ New Recipe</button>
+          <button type="button" class="btn btn-sm btn-danger-tint" onclick="clearAllRecipes()">Clear All</button>
+        </div>
       </div>
 
       <div class="cols-3" id="recipes-list"></div>
@@ -1590,13 +1579,6 @@
 
     <!-- 5. PROFILE & SETTINGS -->
     <section id="sec-profile" class="stack hidden">
-      <div class="ios-large-title">
-        <div>
-          <h2>Profile</h2>
-          <p>Daily calorie &amp; macro goals, Gemini API key, and backup files.</p>
-        </div>
-      </div>
-
       <div id="profiles-grid" class="cols-2"></div>
 
       <div class="ios-card stack">
@@ -1897,6 +1879,14 @@
       portions: "Prep Guide",
       recipes: "Recipes",
       profile: "Profile"
+    };
+
+    const TAB_SUBTITLES = {
+      planner: "This Week",
+      grocery: "Shopping list",
+      portions: "Batch prep & containers",
+      recipes: "Meal library & AI agent",
+      profile: "Targets, API key & backups"
     };
 
     const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -2472,7 +2462,11 @@
     function syncTopHeaderTitle() {
       const pageLabel = TAB_TITLES[app.tab] || "Calendar";
       const h1 = document.getElementById("top-page-title");
+      const sub = document.getElementById("header-subtitle");
       if (h1) h1.textContent = pageLabel;
+      if (sub && app.tab !== "planner") {
+        sub.textContent = TAB_SUBTITLES[app.tab] || "";
+      }
       document.title = `${pageLabel} — Meal Prep`;
     }
 
@@ -2641,8 +2635,7 @@
 
     window.smartAutoFill = function(onlyEmpty = false) {
       if (!app.recipes.length) app.recipes = sampleRecipes();
-      const mode = document.getElementById("autofill-person")?.value || "both";
-      const people = mode === "both" ? ["p1", "p2"] : [mode];
+      const people = ["p1", "p2"];
       const hydrated = app.recipes.map(hydrateRecipe);
       let count = 0;
 
@@ -2697,7 +2690,6 @@
 
       const rangeText = `${formatHumanDate(dates[0])} – ${formatHumanDate(dates[6], true)}`;
       document.getElementById("active-week-range-label").textContent = rangeText;
-      document.getElementById("calendar-date-heading").textContent = rangeText;
       document.getElementById("header-subtitle").textContent = `${formatHumanDate(dates[0])} – ${formatHumanDate(dates[6])}`;
       document.getElementById("autofit-checkbox").checked = Boolean(app.autoFit);
 
@@ -2820,7 +2812,7 @@
                         <span class="${hasR ? "" : "placeholder"}">${hasR ? esc(r.name) : "Choose…"}</span>
                       </button>
                       <div style="display:flex; align-items:center; justify-content:space-between; gap:4px;">
-                        <input type="number" class="num" style="width:54px; height:28px; border-radius:7px; border:0.5px solid var(--separator-strong); text-align:center; font-weight:700; font-size:11.5px;"
+                        <input type="number" class="desktop-portion-input num"
                           min="0.25" max="20" step="0.25" value="${port}" ${hasR ? "" : "disabled"}
                           onchange="inlineSetPortions('${iso}', '${slot}', '${pk}', this.value, ${idx})" />
                         <button type="button" class="clear-circle-btn" style="width:28px; height:28px;" ${hasR || (isSnack && list.length > 1) ? "" : "disabled"}
@@ -3171,7 +3163,7 @@
     };
 
     /* =====================================================================
-       CONVERSATIONAL RECIPE AGENT (FIXED GEMINI REQUEST & JSON PARSING)
+       CONVERSATIONAL RECIPE AGENT (GEMINI 3.5 FLASH LITE & JSON PARSING)
        ===================================================================== */
     let agentHistory = [];
     let agentDraftRecipe = null;
@@ -3348,7 +3340,7 @@
           }
 
           const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -3572,10 +3564,10 @@
           <div><button type="button" class="btn btn-sm btn-danger-tint" onclick="this.closest('.ing-macro-card').remove(); recalcFormMacros();">✕</button></div>
         </div>
         <div class="ing-bottom-grid num">
-          <div class="mini-field"><span>Est. kcal</span><input type="number" class="control i-cal num" style="min-height:36px; font-size:13px;" min="0" step="1" value="${ing.calories ?? ""}" placeholder="0" oninput="recalcFormMacros()" /></div>
-          <div class="mini-field"><span>Protein (g)</span><input type="number" class="control i-pro num" style="min-height:36px; font-size:13px;" min="0" step="0.5" value="${ing.protein ?? ""}" placeholder="0" oninput="recalcFormMacros()" /></div>
-          <div class="mini-field"><span>Carbs (g)</span><input type="number" class="control i-carb num" style="min-height:36px; font-size:13px;" min="0" step="0.5" value="${ing.carbs ?? ""}" placeholder="0" oninput="recalcFormMacros()" /></div>
-          <div class="mini-field"><span>Fat (g)</span><input type="number" class="control i-fat num" style="min-height:36px; font-size:13px;" min="0" step="0.5" value="${ing.fat ?? ""}" placeholder="0" oninput="recalcFormMacros()" /></div>
+          <div class="mini-field"><span>Est. kcal</span><input type="number" class="control i-cal num" style="min-height:36px;" min="0" step="1" value="${ing.calories ?? ""}" placeholder="0" oninput="recalcFormMacros()" /></div>
+          <div class="mini-field"><span>Protein (g)</span><input type="number" class="control i-pro num" style="min-height:36px;" min="0" step="0.5" value="${ing.protein ?? ""}" placeholder="0" oninput="recalcFormMacros()" /></div>
+          <div class="mini-field"><span>Carbs (g)</span><input type="number" class="control i-carb num" style="min-height:36px;" min="0" step="0.5" value="${ing.carbs ?? ""}" placeholder="0" oninput="recalcFormMacros()" /></div>
+          <div class="mini-field"><span>Fat (g)</span><input type="number" class="control i-fat num" style="min-height:36px;" min="0" step="0.5" value="${ing.fat ?? ""}" placeholder="0" oninput="recalcFormMacros()" /></div>
         </div>
       `;
       wrap.appendChild(row);
@@ -3682,7 +3674,7 @@
             JSON.stringify(snap);
 
           const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -3841,7 +3833,7 @@
     };
 
     /* =====================================================================
-       PROFILE & TARGETS (COLORS ONLY — NO P1/P2 PILLS)
+       PROFILE & TARGETS
        ===================================================================== */
     function renderProfiles() {
       const wrap = document.getElementById("profiles-grid");
