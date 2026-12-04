@@ -1082,7 +1082,7 @@
       </div>
 
       <div class="topbar-actions">
-        <button type="button" id="sync-status-chip" class="sync-chip" onclick="goTab('profile')" title="Sync status (configured in Profile)">
+        <button type="button" id="sync-status-chip" class="sync-chip" onclick="goTab('profile')" title="Sync status & settings in Profile">
           <span class="sync-dot"></span>
           <span id="sync-status-label">Local</span>
         </button>
@@ -1104,7 +1104,7 @@
       <div class="page-head">
         <div>
           <h2>Meal Calendar</h2>
-          <p>Plan on real dates • Pin dates/weeks/months to keep forever; unpinned entries older than 6 months prune automatically.</p>
+          <p>Plan on real dates • Pin dates, weeks, or months to keep forever; unpinned entries older than 6 months prune automatically.</p>
         </div>
       </div>
 
@@ -1253,39 +1253,38 @@
       <div class="cols-3" id="recipes-list"></div>
     </section>
 
-    <!-- 5. PROFILE & SYNC / SMART AUTOFILL SETTINGS -->
+    <!-- 5. PROFILE & SETTINGS -->
     <section id="sec-profile" class="stack hidden">
       <div class="page-head">
         <div>
           <h2>Profile &amp; Settings</h2>
-          <p>Set calorie targets, cloud sync behavior, and optional Smart Autofill proxy endpoint.</p>
+          <p>Set calorie targets, add your Gemini API key for Smart Autofill, and manage sync.</p>
         </div>
       </div>
 
       <div id="profiles-grid" class="cols-2"></div>
 
-      <!-- Sync & Smart Autofill Settings Section inside Profile -->
       <div class="surface stack">
         <div>
-          <h3 style="margin:0; font-size:16px; font-weight:700;">Sync &amp; Smart Autofill Settings</h3>
+          <h3 style="margin:0; font-size:16px; font-weight:700;">Smart Autofill &amp; Sync Settings</h3>
           <p style="margin:3px 0 0; font-size:12.5px; color:var(--text-muted);">
-            Optional. Leaves blank to use local estimates or public sync without extra popups.
+            Paste your AI Studio API key here to enable live Gemini Smart Autofill on this device (saved locally; leave blank to use built-in estimates).
           </p>
         </div>
 
         <div class="cols-2">
           <div class="field">
-            <label for="profile-proxy-url">Gemini Proxy Endpoint URL (Optional)</label>
-            <input type="url" id="profile-proxy-url" class="control" placeholder="https://your-proxy.example.com/api/autofill" onchange="saveProfileSettings()" />
+            <label for="profile-gemini-key">Gemini API Key (Optional — saved on this device)</label>
+            <input type="password" id="profile-gemini-key" class="control" placeholder="AIzaSy..." onchange="saveProfileSettings()" />
           </div>
           <div class="field">
-            <label for="profile-household-id">Shared Sync Room / Key (Optional)</label>
+            <label for="profile-household-id">Shared Sync Room</label>
             <input type="text" id="profile-household-id" class="control" placeholder="shared_couple_v1" onchange="saveProfileSettings()" />
           </div>
         </div>
 
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding-top:8px; border-top:1px solid var(--border);">
-          <span id="sync-detail-text" style="font-size:12px; color:var(--text-secondary);">Active storage: Local + Firestore public/shared doc</span>
+          <span id="sync-detail-text" style="font-size:12px; color:var(--text-secondary);">Room: shared_couple_v1 • Autofill: Local Estimates</span>
           <div style="display:flex; gap:8px;">
             <button type="button" class="btn btn-sm" onclick="savePlanFile()">Export Backup</button>
             <button type="button" class="btn btn-sm btn-primary" onclick="saveProfileSettings(true)">Save Settings</button>
@@ -1375,7 +1374,6 @@
           Ingredients &amp; Estimated Macros
         </label>
         <div id="f-ingredients" class="stack" style="gap:8px;"></div>
-        <!-- Add Ingredient button placed right at the bottom of ingredients for mobile thumb access -->
         <button type="button" class="btn btn-sm btn-accent-soft" style="width:100%; margin-top:8px;" onclick="addIngredientField()">
           + Add Ingredient
         </button>
@@ -1464,9 +1462,7 @@
       appId: "1:1019197084580:web:cd1b38f435610760672731"
     };
 
-    // Optional: set a public proxy URL here if you want live AI autofill for everyone.
-    const DEFAULT_GEMINI_PROXY_URL = "";
-    const PROXY_STORAGE_KEY = "meal_prep_gemini_proxy_url_v1";
+    const GEMINI_KEY_STORAGE = "meal_prep_gemini_api_key_v1";
     const ROOM_STORAGE_KEY = "meal_prep_room_id_v1";
 
     const firebaseApp = initializeApp(firebaseConfig);
@@ -1729,7 +1725,7 @@
       ];
     }
 
-    const KEY = "meal_prep_mobile_v12_state";
+    const KEY = "meal_prep_mobile_v13_state";
     const todayIso = toIsoDate(new Date());
     const currentMondayIso = getMondayIso(todayIso);
 
@@ -1780,8 +1776,8 @@
       };
     }
 
-    function getProxyUrl() {
-      return (localStorage.getItem(PROXY_STORAGE_KEY) ?? DEFAULT_GEMINI_PROXY_URL).trim();
+    function getGeminiKey() {
+      return (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim();
     }
 
     function getRoomId() {
@@ -1884,24 +1880,23 @@
     }
 
     window.saveProfileSettings = async function(notify = false) {
-      const nextProxy = (document.getElementById("profile-proxy-url")?.value || "").trim();
+      const nextKey = (document.getElementById("profile-gemini-key")?.value || "").trim();
       const nextRoom = (document.getElementById("profile-household-id")?.value || "shared_couple_v1").trim();
-      localStorage.setItem(PROXY_STORAGE_KEY, nextProxy);
+      localStorage.setItem(GEMINI_KEY_STORAGE, nextKey);
       localStorage.setItem(ROOM_STORAGE_KEY, nextRoom || "shared_couple_v1");
-      document.getElementById("sync-detail-text").textContent =
-        `Room: ${getRoomId()} • Autofill: ${nextProxy ? "Proxy URL" : "Local Estimate"}`;
+      renderProfileSettingsFields();
       await bindCloudRoom();
       await pushCloud();
       if (notify) toast("Settings saved");
     };
 
     function renderProfileSettingsFields() {
-      const pEl = document.getElementById("profile-proxy-url");
+      const kEl = document.getElementById("profile-gemini-key");
       const rEl = document.getElementById("profile-household-id");
       const dEl = document.getElementById("sync-detail-text");
-      if (pEl) pEl.value = getProxyUrl();
+      if (kEl) kEl.value = getGeminiKey();
       if (rEl) rEl.value = getRoomId();
-      if (dEl) dEl.textContent = `Room: ${getRoomId()} • Autofill: ${getProxyUrl() ? "Proxy URL" : "Local Estimate"}`;
+      if (dEl) dEl.textContent = `Room: ${getRoomId()} • Autofill: ${getGeminiKey() ? "Gemini API Key Active" : "Local Estimates"}`;
     }
 
     /* Navigation */
@@ -2633,19 +2628,34 @@
       if (btn) { btn.disabled = true; btn.textContent = "Filling…"; }
 
       try {
-        const proxy = getProxyUrl();
+        const apiKey = getGeminiKey();
         let remote = null;
-        if (proxy) {
-          const res = await fetch(proxy, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ partialRecipe: snap })
-          });
+
+        if (apiKey) {
+          const prompt =
+            "Return ONLY valid JSON for this meal-prep recipe with realistic nutrition estimates (calories, protein, carbs, fat in grams) per ingredient. " +
+            "Use keys: name, category (Breakfast|Lunch|Dinner|Snack), servings, sourceUrl, videoQuery, steps, ingredients ([{name, qty, unit, aisle, calories, protein, carbs, fat}]).\n\n" +
+            JSON.stringify(snap);
+
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ role: "user", parts: [{ text: prompt }] }],
+                generationConfig: { responseMimeType: "application/json" }
+              })
+            }
+          );
+
           if (res.ok) {
-            const j = await res.json();
-            remote = j?.recipe || j;
+            const data = await res.json();
+            const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+            remote = JSON.parse(text);
           }
         }
+
         const merged = remote && typeof remote === "object"
           ? {
               ...snap,
@@ -2661,7 +2671,7 @@
 
         applyFormSnapshot(merged);
         document.getElementById("undo-autofill-btn")?.classList.remove("hidden");
-        toast(proxy ? "Filled via proxy (est.)" : "Filled smart estimates (est.)");
+        toast(apiKey && remote ? "Filled with Gemini (est.)" : "Filled smart estimates (est.)");
       } catch (_) {
         applyFormSnapshot(localEstimate(snap));
         document.getElementById("undo-autofill-btn")?.classList.remove("hidden");
@@ -2979,7 +2989,8 @@
       const r = new FileReader();
       r.onload = ev => {
         try {
-          const arr = Array.isArray(JSON.parse(ev.target.result)) ? JSON.parse(ev.target.result) : (JSON.parse(ev.target.result)?.recipes || []);
+          const parsed = JSON.parse(ev.target.result);
+          const arr = Array.isArray(parsed) ? parsed : (parsed?.recipes || []);
           arr.forEach((it, i) => app.recipes.push(hydrateRecipe({ ...it, id: `imp_${Date.now()}_${i}` })));
           persist(); renderRecipes(); toast(`Imported ${arr.length}`);
         } catch (_) { toast("Invalid JSON", true); }
