@@ -1346,8 +1346,9 @@
         <div class="field">
           <label for="f-cat">Category</label>
           <select id="f-cat" class="control">
+            <option value="" disabled selected>Select category…</option>
             <option value="Breakfast">Breakfast</option>
-            <option value="Lunch" selected>Lunch</option>
+            <option value="Lunch">Lunch</option>
             <option value="Dinner">Dinner</option>
             <option value="Snack">Snack</option>
           </select>
@@ -2529,21 +2530,34 @@
     }
 
     window.openRecipeForm = function(id = null) {
-      preAutofillSnapshot = null;
-      document.getElementById("undo-autofill-btn")?.classList.add("hidden");
-      document.getElementById("recipe-modal-backdrop").classList.remove("hidden");
-      const found = id ? app.recipes.find(x => x && x.id === id) : null;
-      if (found) {
-        const h = hydrateRecipe(found);
-        document.getElementById("recipe-form-title").textContent = `Edit: ${h.name}`;
-        document.getElementById("form-recipe-id").value = h.id;
-        applyFormSnapshot(h);
-      } else {
-        document.getElementById("recipe-form-title").textContent = "New Recipe";
-        document.getElementById("form-recipe-id").value = "";
-        applyFormSnapshot({ name: "", category: "Lunch", servings: 4, sourceUrl: "", videoQuery: "", steps: "", ingredients: [{}] });
-      }
-    };
+  preAutofillSnapshot = null;
+  document.getElementById("undo-autofill-btn")?.classList.add("hidden");
+  document.getElementById("recipe-modal-backdrop").classList.remove("hidden");
+
+  const found = id ? app.recipes.find(x => x && x.id === id) : null;
+  if (found) {
+    const h = hydrateRecipe(found);
+    document.getElementById("recipe-form-title").textContent = `Edit: ${h.name}`;
+    document.getElementById("form-recipe-id").value = h.id;
+    applyFormSnapshot(h);
+    return;
+  }
+
+  // Start fresh with blank/unset fields so Smart Autofill sets category, servings, ingredients & links cleanly
+  document.getElementById("recipe-form-title").textContent = "New Recipe";
+  document.getElementById("form-recipe-id").value = "";
+  document.getElementById("f-name").value = "";
+  document.getElementById("f-cat").value = "";
+  document.getElementById("f-servings").value = "";
+  document.getElementById("f-source-url").value = "";
+  document.getElementById("f-video-query").value = "";
+  document.getElementById("f-steps").value = "";
+
+  const wrap = document.getElementById("f-ingredients");
+  wrap.innerHTML = "";
+  addIngredientField({ name: "", qty: "", unit: "", aisle: "", calories: "", protein: "", carbs: "", fat: "" });
+  recalcFormMacros();
+};
 
     window.closeRecipeForm = function() { document.getElementById("recipe-modal-backdrop").classList.add("hidden"); };
 
@@ -2586,100 +2600,144 @@
       });
     };
 
-    function localEstimate(draft) {
-      const title = (draft.name || "Balanced Meal").trim();
-      const base = (draft.ingredients || []).filter(i => (i.name || "").trim() || Number(i.qty) > 0);
-      const list = base.length ? base : [
-        { name: "Lean Protein", qty: 16, unit: "oz", aisle: "Meat & Poultry", calories: 520, protein: 96, carbs: 0, fat: 11 },
-        { name: "Cooked Grains", qty: 240, unit: "g", aisle: "Pantry & Grains", calories: 310, protein: 6, carbs: 68, fat: 1 },
-        { name: "Vegetables", qty: 12, unit: "oz", aisle: "Produce", calories: 110, protein: 6, carbs: 22, fat: 1 }
-      ];
+   function localEstimate(draft) {
+  const title = (draft.name || "Balanced Meal").trim();
+  const lower = title.toLowerCase();
+  const servings = Math.max(1, Math.min(12, Math.round(Number(draft.servings) || 4)));
+
+  const inferredCategory =
+    MEAL_SLOTS.includes(draft.category) ? draft.category :
+    /oat|yogurt|egg|pancake|waffle|chia|breakfast|bagel/.test(lower) ? "Breakfast" :
+    /snack|bar|apple|nuts|trail|protein ball|yogurt cup/.test(lower) ? "Snack" :
+    /steak|salmon|roast|skillet|casserole|curry|lasagna|dinner/.test(lower) ? "Dinner" :
+    "Lunch";
+
+  const existing = (draft.ingredients || []).filter(i => (i.name || "").trim() || Number(i.qty) > 0);
+  const starter = existing.length ? existing : [
+    { name: "Boneless Skinless Chicken Breast", qty: servings * 5, unit: "oz", aisle: "Meat & Poultry", calories: servings * 165, protein: servings * 31, carbs: 0, fat: servings * 3.5 },
+    { name: "Jasmine Rice (uncooked)", qty: servings * 65, unit: "g", aisle: "Pantry & Grains", calories: servings * 235, protein: servings * 4.5, carbs: servings * 52, fat: servings * 0.5 },
+    { name: "Broccoli Florets", qty: servings * 85, unit: "g", aisle: "Produce", calories: servings * 30, protein: servings * 2.5, carbs: servings * 6, fat: servings * 0.3 },
+    { name: "Olive Oil", qty: Math.max(1, Math.round(servings * 0.5)), unit: "tbsp", aisle: "Sauces & Spices", calories: Math.max(1, Math.round(servings * 0.5)) * 120, protein: 0, carbs: 0, fat: Math.max(1, Math.round(servings * 0.5)) * 14 }
+  ];
+
+  return {
+    name: title,
+    category: inferredCategory,
+    servings,
+    sourceUrl: sanitizeUrl(draft.sourceUrl || ""),
+    videoQuery: (draft.videoQuery || `${title} meal prep recipe`).trim(),
+    steps: (draft.steps || "").trim() || `Prep ingredients, cook ${title} for ${servings} servings, and divide evenly into meal-prep containers.`,
+    ingredients: starter.map(ing => {
+      const unit = MEASURE_UNITS.includes(ing.unit) ? ing.unit : (ing.name && /rice|oats|pasta|quinoa|broccoli|spinach|flour/i.test(ing.name) ? "g" : "oz");
+      const defaultQty =
+        unit === "kg" ? Number((servings * 0.15).toFixed(2)) :
+        unit === "lb" ? Number((servings * 0.35).toFixed(2)) :
+        unit === "g" ? servings * 80 :
+        unit === "ml" ? servings * 60 :
+        unit === "l" ? Number((servings * 0.1).toFixed(2)) :
+        unit === "cup" ? Math.max(0.5, Number((servings * 0.5).toFixed(2))) :
+        unit === "tbsp" ? Math.max(1, servings) :
+        unit === "tsp" ? Math.max(1, servings * 2) :
+        unit === "pcs" ? servings :
+        unit === "servings" ? servings :
+        servings * 5;
+
+      const qty = Number(ing.qty) > 0 ? Number(ing.qty) : defaultQty;
+      const estCal = Number(ing.calories) > 0 ? Number(ing.calories) : Math.round(qty * (unit === "g" || unit === "ml" ? 1.5 : unit === "oz" ? 32 : 90));
       return {
-        name: title,
-        category: draft.category || "Lunch",
-        servings: Math.max(1, Number(draft.servings) || 4),
-        sourceUrl: sanitizeUrl(draft.sourceUrl || ""),
-        videoQuery: (draft.videoQuery || `how to make ${title}`).trim(),
-        steps: draft.steps?.trim() || `Prep ingredients, cook ${title}, and portion into containers.`,
-        ingredients: list.map(ing => {
-          const qty = Number(ing.qty) > 0 ? Number(ing.qty) : (ing.unit === "g" ? 200 : 8);
-          const unit = MEASURE_UNITS.includes(ing.unit) ? ing.unit : "oz";
-          const estCal = Number(ing.calories) > 0 ? Number(ing.calories) : Math.round(qty * 22);
-          return {
-            name: (ing.name || "Ingredient").trim(),
-            qty, unit,
-            aisle: AISLES.includes(ing.aisle) ? ing.aisle : "Pantry & Grains",
-            calories: estCal,
-            protein: Number(ing.protein) > 0 ? Number(ing.protein) : Math.round((estCal * 0.3) / 4),
-            carbs: Number(ing.carbs) > 0 ? Number(ing.carbs) : Math.round((estCal * 0.45) / 4),
-            fat: Number(ing.fat) > 0 ? Number(ing.fat) : Math.round((estCal * 0.25) / 9)
-          };
-        })
+        name: (ing.name || "Ingredient").trim(),
+        qty,
+        unit,
+        aisle: AISLES.includes(ing.aisle) ? ing.aisle : "Pantry & Grains",
+        calories: estCal,
+        protein: Number(ing.protein) > 0 ? Number(ing.protein) : Math.round((estCal * 0.3) / 4),
+        carbs: Number(ing.carbs) > 0 ? Number(ing.carbs) : Math.round((estCal * 0.45) / 4),
+        fat: Number(ing.fat) > 0 ? Number(ing.fat) : Math.round((estCal * 0.25) / 9)
       };
+    })
+  };
+}
+
+window.runSmartRecipeAutofill = async function() {
+  const snap = readFormSnapshot();
+  if (!snap.name.trim() && !snap.ingredients.some(i => i.name.trim())) {
+    return toast("Add a recipe name or ingredient first", true);
+  }
+  preAutofillSnapshot = JSON.parse(JSON.stringify(snap));
+  const btn = document.getElementById("smart-autofill-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "Filling…"; }
+
+  try {
+    const apiKey = getGeminiKey();
+    let remote = null;
+
+    if (apiKey) {
+      const prompt =
+        "You are a meal-prep nutrition assistant. Complete or improve the recipe below with realistic meal-prep proportions for the whole batch.\n" +
+        "Rules:\n" +
+        "1. Pick the best category from: Breakfast, Lunch, Dinner, Snack.\n" +
+        "2. Set realistic batch servings (e.g., 2 to 6) based on the dish and user input.\n" +
+        "3. Include all needed ingredients (add missing core ingredients like proteins, carbs/veggies, oils/seasonings if the user only typed a dish name or 1-2 items). Use realistic units (g, kg, oz, lb, ml, l, tsp, tbsp, cup, pcs, servings) and realistic quantities—never blindly use 8 unless genuinely appropriate.\n" +
+        "4. Set aisle to one of: Produce, Dairy & Eggs, Pantry & Grains, Sauces & Spices, Meat & Poultry, Frozen.\n" +
+        "5. Provide realistic total calories, protein, carbs, and fat (in grams) for each ingredient's quantity.\n" +
+        "6. Set videoQuery to a clean YouTube search query for making the dish, and set sourceUrl to a real, well-known recipe URL only if confident, otherwise \"\" (never guess or invent URLs).\n" +
+        "7. Return ONLY valid JSON matching: { name, category, servings, sourceUrl, videoQuery, steps, ingredients: [{ name, qty, unit, aisle, calories, protein, carbs, fat }] }.\n\n" +
+        JSON.stringify(snap);
+
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: "application/json" }
+          })
+        }
+      );
+
+      if (res.ok) {
+        const data = await res.json();
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+        remote = JSON.parse(text);
+      }
     }
 
-    window.runSmartRecipeAutofill = async function() {
-      const snap = readFormSnapshot();
-      if (!snap.name.trim() && !snap.ingredients.some(i => i.name.trim())) {
-        return toast("Add a recipe name or ingredient first", true);
-      }
-      preAutofillSnapshot = JSON.parse(JSON.stringify(snap));
-      const btn = document.getElementById("smart-autofill-btn");
-      if (btn) { btn.disabled = true; btn.textContent = "Filling…"; }
+    const fallback = localEstimate(snap);
+    const hasTypedName = Boolean(snap.name.trim());
+    const hasTypedCategory = MEAL_SLOTS.includes(snap.category);
+    const hasTypedServings = Number(snap.servings) > 0;
+    const hasTypedUrl = Boolean(sanitizeUrl(snap.sourceUrl));
+    const hasTypedVideo = Boolean(snap.videoQuery.trim());
+    const hasTypedSteps = Boolean(snap.steps.trim());
+    const hasTypedIngredients = snap.ingredients.some(i => i.name.trim() || Number(i.qty) > 0);
 
-      try {
-        const apiKey = getGeminiKey();
-        let remote = null;
-
-        if (apiKey) {
-          const prompt =
-            "Return ONLY valid JSON for this meal-prep recipe with realistic nutrition estimates (calories, protein, carbs, fat in grams) per ingredient. " +
-            "Use keys: name, category (Breakfast|Lunch|Dinner|Snack), servings, sourceUrl, videoQuery, steps, ingredients ([{name, qty, unit, aisle, calories, protein, carbs, fat}]).\n\n" +
-            JSON.stringify(snap);
-
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [{ role: "user", parts: [{ text: prompt }] }],
-                generationConfig: { responseMimeType: "application/json" }
-              })
-            }
-          );
-
-          if (res.ok) {
-            const data = await res.json();
-            const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-            remote = JSON.parse(text);
-          }
-        }
-
-        const merged = remote && typeof remote === "object"
-          ? {
-              ...snap,
-              name: snap.name.trim() || remote.name || "",
-              category: remote.category || snap.category,
-              servings: Number(snap.servings) > 0 ? snap.servings : (remote.servings || 4),
-              sourceUrl: sanitizeUrl(snap.sourceUrl || remote.sourceUrl || ""),
-              videoQuery: snap.videoQuery.trim() || remote.videoQuery || `how to make ${snap.name || remote.name || ""}`,
-              steps: snap.steps.trim() || remote.steps || "",
-              ingredients: Array.isArray(remote.ingredients) && remote.ingredients.length ? remote.ingredients : snap.ingredients
-            }
-          : localEstimate(snap);
-
-        applyFormSnapshot(merged);
-        document.getElementById("undo-autofill-btn")?.classList.remove("hidden");
-        toast(apiKey && remote ? "Filled with Gemini (est.)" : "Filled smart estimates (est.)");
-      } catch (_) {
-        applyFormSnapshot(localEstimate(snap));
-        document.getElementById("undo-autofill-btn")?.classList.remove("hidden");
-        toast("Filled local estimates (est.)");
-      } finally {
-        if (btn) { btn.disabled = false; btn.textContent = "✦ Smart Autofill"; }
-      }
+    const sourceObj = (remote && typeof remote === "object") ? remote : fallback;
+    const merged = {
+      name: hasTypedName ? snap.name.trim() : (sourceObj.name || fallback.name),
+      category: hasTypedCategory ? snap.category : (MEAL_SLOTS.includes(sourceObj.category) ? sourceObj.category : fallback.category),
+      servings: hasTypedServings ? Number(snap.servings) : (Number(sourceObj.servings) > 0 ? Number(sourceObj.servings) : fallback.servings),
+      sourceUrl: hasTypedUrl ? sanitizeUrl(snap.sourceUrl) : sanitizeUrl(sourceObj.sourceUrl || ""),
+      videoQuery: hasTypedVideo ? snap.videoQuery.trim() : (sourceObj.videoQuery || `${hasTypedName ? snap.name.trim() : (sourceObj.name || fallback.name)} meal prep`),
+      steps: hasTypedSteps ? snap.steps.trim() : (sourceObj.steps || fallback.steps),
+      ingredients: (!hasTypedIngredients && Array.isArray(sourceObj.ingredients) && sourceObj.ingredients.length)
+        ? sourceObj.ingredients
+        : (Array.isArray(sourceObj.ingredients) && sourceObj.ingredients.length >= snap.ingredients.filter(i => i.name.trim()).length
+            ? sourceObj.ingredients
+            : fallback.ingredients)
     };
+
+    applyFormSnapshot(merged);
+    document.getElementById("undo-autofill-btn")?.classList.remove("hidden");
+    toast(apiKey && remote ? "Filled with Gemini (est.)" : "Filled smart estimates (est.)");
+  } catch (_) {
+    applyFormSnapshot(localEstimate(snap));
+    document.getElementById("undo-autofill-btn")?.classList.remove("hidden");
+    toast("Filled local estimates (est.)");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "✦ Smart Autofill"; }
+  }
+};
 
     window.undoSmartAutofill = function() {
       if (!preAutofillSnapshot) return;
