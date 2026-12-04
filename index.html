@@ -90,7 +90,7 @@
     .hidden { display: none !important; }
 
     /* =====================================================================
-       SHARED ROOM PASSCODE GATE
+       SHARED PASSWORD GATE
        ===================================================================== */
     .lock-screen {
       position: fixed;
@@ -1368,9 +1368,9 @@
 </head>
 <body>
 
-  <!-- Shared Room Passcode Gate (Saved on Device Once Unlocked) -->
-  <div id="room-lock-screen" class="lock-screen no-print">
-    <form class="lock-card" onsubmit="unlockSharedRoom(event)">
+  <!-- Password Gate (Saved on Device Once Entered) -->
+  <div id="password-gate" class="lock-screen no-print">
+    <form class="lock-card" onsubmit="unlockAppWithPassword(event)">
       <div class="app-icon" style="width:48px; height:48px; border-radius:14px; margin:0 auto;">
         <svg width="26" height="26" viewBox="0 0 64 64" fill="none">
           <rect x="8" y="14" width="48" height="38" rx="11" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-width="3"/>
@@ -1382,14 +1382,14 @@
       <div>
         <h2 style="margin:0; font-size:21px; font-weight:800; letter-spacing:-0.02em;">Meal Prep</h2>
         <p style="margin:4px 0 0; font-size:13px; color:var(--text-muted);">
-          Enter your shared password once to unlock and sync this device.
+          Enter your password once to unlock and remember this device.
         </p>
       </div>
       <div class="field" style="text-align:left;">
-        <label for="room-passcode-input">Shared Room Password</label>
-        <input type="password" id="room-passcode-input" class="control" placeholder="Enter password…" required autocomplete="current-password" />
+        <label for="gate-password-input">Password</label>
+        <input type="password" id="gate-password-input" class="control" placeholder="Enter password…" required autocomplete="current-password" />
       </div>
-      <button type="submit" class="btn btn-blue" style="width:100%;">Unlock &amp; Remember Device</button>
+      <button type="submit" class="btn btn-blue" style="width:100%;">Unlock</button>
     </form>
   </div>
 
@@ -1584,7 +1584,7 @@
       <div class="ios-large-title">
         <div>
           <h2>Profile</h2>
-          <p>Daily calorie &amp; macro goals, Gemini API key, backup files, and room access.</p>
+          <p>Daily calorie &amp; macro goals, Gemini API key, and backup files.</p>
         </div>
       </div>
 
@@ -1592,32 +1592,25 @@
 
       <div class="ios-card stack">
         <div>
-          <h3 style="margin:0; font-size:17px; font-weight:700;">Recipe Agent, Sync &amp; Backups</h3>
+          <h3 style="margin:0; font-size:17px; font-weight:700;">Gemini API Key &amp; Backups</h3>
           <p style="margin:3px 0 0; font-size:13px; color:var(--text-muted);">
-            Add your Gemini API key on this device for web-connected Recipe Agent chat and Smart Autofill.
+            Saved on this device for Recipe Agent chat and Smart Autofill. Data syncs automatically across devices.
           </p>
         </div>
 
-        <div class="cols-2">
-          <div class="field">
-            <label for="profile-gemini-key">Gemini API Key (Saved locally on device)</label>
-            <input type="password" id="profile-gemini-key" class="control" placeholder="AIzaSy…" onchange="saveProfileSettings()" />
-          </div>
-          <div class="field">
-            <label for="profile-household-id">Shared Sync Room</label>
-            <input type="text" id="profile-household-id" class="control" placeholder="shared_couple_v1" onchange="saveProfileSettings()" />
-          </div>
+        <div class="field">
+          <label for="profile-gemini-key">Google Gemini API Key</label>
+          <input type="password" id="profile-gemini-key" class="control" placeholder="AIzaSy…" onchange="saveProfileSettings()" />
         </div>
 
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding-top:10px; border-top:0.5px solid var(--separator);">
-          <span id="sync-detail-text" style="font-size:12.5px; color:var(--text-muted);">Room: shared_couple_v1</span>
+          <span id="sync-detail-text" style="font-size:12.5px; color:var(--text-muted);">Synced across devices</span>
           <div style="display:flex; flex-wrap:wrap; gap:8px;">
             <button type="button" class="btn btn-sm" onclick="savePlanFile()">Export Backup</button>
             <label class="btn btn-sm file-trigger">
               Import Backup
               <input type="file" accept=".json" onchange="loadPlanFile(event)" />
             </label>
-            <button type="button" class="btn btn-sm btn-danger-tint" onclick="lockSharedRoom()">Lock Room</button>
             <button type="button" class="btn btn-sm btn-blue" onclick="saveProfileSettings(true)">Save</button>
           </div>
         </div>
@@ -1863,9 +1856,9 @@
       appId: "1:1019197084580:web:cd1b38f435610760672731"
     };
 
+    const SHARED_DOC_ID = "shared_couple_v1";
     const GEMINI_KEY_STORAGE = "meal_prep_gemini_api_key_v1";
-    const ROOM_STORAGE_KEY = "meal_prep_room_id_v1";
-    const ROOM_PASS_HASH_KEY = "meal_prep_room_pass_hash_v1";
+    const PASSWORD_UNLOCKED_KEY = "meal_prep_password_unlocked_v1";
 
     const firebaseApp = initializeApp(firebaseConfig);
     const auth = getAuth(firebaseApp);
@@ -1948,45 +1941,25 @@
     });
 
     /* =====================================================================
-       SHARED ROOM PASSWORD GATE (SAVED ONCE PER DEVICE)
+       PASSWORD GATE (SAVED ON DEVICE ONCE ENTERED) & FIXED SHARED SYNC
        ===================================================================== */
-    async function hashPasscode(raw) {
-      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("mp_room_salt_v1:" + raw.trim()));
-      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+    function isPasswordUnlocked() {
+      return localStorage.getItem(PASSWORD_UNLOCKED_KEY) === "1";
     }
 
-    window.unlockSharedRoom = async function(e) {
+    function applyGateVisibility() {
+      document.getElementById("password-gate")?.classList.toggle("hidden", isPasswordUnlocked());
+    }
+
+    window.unlockAppWithPassword = function(e) {
       if (e) e.preventDefault();
-      const input = document.getElementById("room-passcode-input");
-      const val = (input?.value || "").trim();
+      const val = (document.getElementById("gate-password-input")?.value || "").trim();
       if (!val) return;
-      const hashed = await hashPasscode(val);
-      localStorage.setItem(ROOM_PASS_HASH_KEY, hashed);
-      if (!localStorage.getItem(ROOM_STORAGE_KEY)) {
-        localStorage.setItem(ROOM_STORAGE_KEY, "room_" + hashed.slice(0, 14));
-      }
-      document.getElementById("room-lock-screen")?.classList.add("hidden");
-      if (input) input.value = "";
-      bindCloudRoom();
+      localStorage.setItem(PASSWORD_UNLOCKED_KEY, "1");
+      document.getElementById("gate-password-input").value = "";
+      applyGateVisibility();
+      bindCloudSync();
     };
-
-    window.lockSharedRoom = function() {
-      localStorage.removeItem(ROOM_PASS_HASH_KEY);
-      if (unsubscribeSnapshot) { unsubscribeSnapshot(); unsubscribeSnapshot = null; }
-      cloudConnected = false;
-      setSyncStatus("", "Locked");
-      document.getElementById("room-lock-screen")?.classList.remove("hidden");
-    };
-
-    function checkRoomUnlocked() {
-      const savedHash = localStorage.getItem(ROOM_PASS_HASH_KEY);
-      if (savedHash) {
-        document.getElementById("room-lock-screen")?.classList.add("hidden");
-        return true;
-      }
-      document.getElementById("room-lock-screen")?.classList.remove("hidden");
-      return false;
-    }
 
     /* =====================================================================
        DATE & MULTI-WEEK BATCH WINDOW HELPERS
@@ -2326,11 +2299,7 @@
     }
 
     function getGeminiKey() { return (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); }
-    function getRoomId() {
-      const r = (localStorage.getItem(ROOM_STORAGE_KEY) || "shared_couple_v1").trim();
-      return r.replace(/[^a-zA-Z0-9_-]/g, "_") || "shared_couple_v1";
-    }
-    function getDocRef() { return doc(db, "mealPrepHouseholds", getRoomId()); }
+    function getSharedDocRef() { return doc(db, "mealPrepHouseholds", SHARED_DOC_ID); }
 
     function setSyncStatus(mode, label) {
       const chip = document.getElementById("sync-status-chip");
@@ -2362,7 +2331,7 @@
             checkedByScope: app.checkedByScope
           }
         }));
-        await setDoc(getDocRef(), clean, { merge: true });
+        await setDoc(getSharedDocRef(), clean, { merge: true });
         setSyncStatus("live", "Synced");
       } catch (_) {
         setSyncStatus("", "Local");
@@ -2376,8 +2345,8 @@
       saveDebounceTimer = setTimeout(() => pushCloud(), 350);
     }
 
-    async function bindCloudRoom() {
-      if (!checkRoomUnlocked()) return;
+    async function bindCloudSync() {
+      if (!isPasswordUnlocked()) return;
       if (unsubscribeSnapshot) { unsubscribeSnapshot(); unsubscribeSnapshot = null; }
       try {
         await signInAnonymously(auth);
@@ -2388,7 +2357,7 @@
 
       onAuthStateChanged(auth, async (user) => {
         if (!user) return;
-        const ref = getDocRef();
+        const ref = getSharedDocRef();
         try {
           const snap = await getDoc(ref);
           if (snap.exists() && snap.data()?.state) {
@@ -2427,22 +2396,17 @@
 
     window.saveProfileSettings = async function(notify = false) {
       const nextKey = (document.getElementById("profile-gemini-key")?.value || "").trim();
-      const nextRoom = (document.getElementById("profile-household-id")?.value || "shared_couple_v1").trim();
       localStorage.setItem(GEMINI_KEY_STORAGE, nextKey);
-      localStorage.setItem(ROOM_STORAGE_KEY, nextRoom || "shared_couple_v1");
       renderProfileSettingsFields();
-      await bindCloudRoom();
       await pushCloud();
-      if (notify) toast("Settings saved");
+      if (notify) toast("Saved");
     };
 
     function renderProfileSettingsFields() {
       const kEl = document.getElementById("profile-gemini-key");
-      const rEl = document.getElementById("profile-household-id");
       const dEl = document.getElementById("sync-detail-text");
       if (kEl) kEl.value = getGeminiKey();
-      if (rEl) rEl.value = getRoomId();
-      if (dEl) dEl.textContent = `Room: ${getRoomId()} • Agent: ${getGeminiKey() ? "Gemini Connected" : "Local Fallback"}`;
+      if (dEl) dEl.textContent = `Always synced • Agent: ${getGeminiKey() ? "Gemini Connected" : "Local Fallback"}`;
     }
 
     /* =====================================================================
@@ -3260,7 +3224,6 @@
           }
         }
 
-        // Offline / No-Key Smart Local Fallback
         const urlMatch = text.match(/https?:\/\/[^\s]+/i);
         const cleanTitle = urlMatch
           ? decodeURIComponent(urlMatch[0].split("/").filter(Boolean).pop() || "Imported Web Recipe").replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase())
@@ -4089,13 +4052,14 @@
 
     window.addEventListener("DOMContentLoaded", () => {
       initIcons();
+      applyGateVisibility();
       try {
         const saved = localStorage.getItem(KEY);
         if (saved) app = normalizeState(JSON.parse(saved));
       } catch (_) {}
       goTab(app.tab || "planner");
-      if (checkRoomUnlocked()) {
-        bindCloudRoom();
+      if (isPasswordUnlocked()) {
+        bindCloudSync();
       }
     });
   </script>
