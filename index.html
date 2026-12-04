@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Meal Prep" />
   <meta name="theme-color" content="#f2f2f7" />
-  <title>Meal Prep</title>
+  <title>Calendar — Meal Prep</title>
   <link id="dynamic-favicon" rel="icon" type="image/svg+xml" href="" />
   <link id="dynamic-apple-icon" rel="apple-touch-icon" href="" />
   <style>
@@ -161,7 +161,7 @@
 
     .brand-text h1 {
       margin: 0;
-      font-size: 17px;
+      font-size: 18px;
       font-weight: 700;
       letter-spacing: -0.02em;
       line-height: 1.15;
@@ -445,11 +445,13 @@
       color: var(--text-muted);
     }
 
-    textarea.control {
-      min-height: 86px;
-      padding: 10px 12px;
+    textarea.control.directions-box {
+      min-height: 170px;
+      max-height: 280px;
+      padding: 12px 14px;
       resize: vertical;
-      line-height: 1.45;
+      line-height: 1.5;
+      overflow-y: auto;
     }
 
     /* Segmented Control */
@@ -484,7 +486,7 @@
     }
 
     /* =====================================================================
-       SCOPE BAR (MULTI-WEEK GROCERY & PREP RANGE)
+       SCOPE BAR (COMPACT MULTI-WEEK GROCERY & PREP RANGE)
        ===================================================================== */
     .scope-bar {
       background: var(--bg-surface);
@@ -503,13 +505,13 @@
     }
 
     .scope-chip {
-      min-height: 33px;
-      padding: 5px 12px;
+      min-height: 32px;
+      padding: 4px 11px;
       border-radius: var(--r-full);
       border: 0.5px solid var(--separator-strong);
       background: var(--bg-grouped);
       color: var(--text-secondary);
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 600;
       font-family: inherit;
       cursor: pointer;
@@ -519,6 +521,21 @@
       background: var(--accent);
       border-color: var(--accent);
       color: #ffffff;
+    }
+
+    .compact-date-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .compact-date-row .control.date-compact {
+      width: auto;
+      min-width: 148px;
+      min-height: 36px;
+      padding: 0 10px;
+      font-size: 13px;
     }
 
     /* =====================================================================
@@ -1021,6 +1038,12 @@
       flex-direction: column;
       justify-content: space-between;
       gap: 12px;
+      cursor: pointer;
+      transition: transform 0.12s ease, box-shadow 0.14s ease;
+    }
+
+    .recipe-card:active {
+      transform: scale(0.985);
     }
 
     .cat-pill {
@@ -1033,18 +1056,6 @@
       font-size: 11.5px;
       font-weight: 700;
     }
-
-    .person-tag {
-      display: inline-flex;
-      align-items: center;
-      padding: 3px 10px;
-      border-radius: var(--r-full);
-      font-size: 11.5px;
-      font-weight: 700;
-    }
-
-    .person-tag.p1 { background: var(--p1-soft); color: var(--p1-text); }
-    .person-tag.p2 { background: var(--p2-soft); color: var(--p2-text); }
 
     .portion-strip {
       display: grid;
@@ -1308,6 +1319,8 @@
       border-radius: var(--r-md);
       padding: 11px 12px;
       font-size: 12.5px;
+      max-height: 220px;
+      overflow-y: auto;
       display: flex;
       flex-direction: column;
       gap: 5px;
@@ -1406,8 +1419,8 @@
           </svg>
         </div>
         <div class="brand-text">
-          <h1>Meal Prep</h1>
-          <p id="header-subtitle">Calendar</p>
+          <h1 id="top-page-title">Calendar</h1>
+          <p id="header-subtitle">This Week</p>
         </div>
       </div>
 
@@ -1431,16 +1444,12 @@
           <h2>Calendar</h2>
           <p id="calendar-date-heading" class="num">This Week</p>
         </div>
-        <div style="display:flex; gap:6px;">
-          <button type="button" class="btn btn-sm btn-tint-blue" onclick="openCopyDialog()">Duplicate…</button>
-          <button type="button" class="btn btn-sm btn-tint-green" onclick="fitActiveWeekPortions()">✦ Fit Week</button>
-        </div>
       </div>
 
       <!-- Daily & Weekly Calorie Progress -->
       <div id="calendar-calorie-summary" class="ios-card num"></div>
 
-      <!-- Week Switcher, Day Strip & Quick Actions -->
+      <!-- Week Switcher, Day Strip & Action Controls -->
       <div class="ios-card no-print">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
           <div style="display:flex; align-items:center; gap:6px;">
@@ -1454,16 +1463,17 @@
         <!-- iOS 7-Day Horizontal Selector -->
         <div id="ios-day-strip" class="ios-day-strip"></div>
 
-        <!-- Auto-Fit & Smart Auto-Plan Toolbar -->
+        <!-- Auto-Fit, Smart Fill & Copy Toolbar -->
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:12px; padding-top:12px; border-top:0.5px solid var(--separator);">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <select id="autofill-person" class="control" style="width:155px; min-height:36px; font-size:13px;">
+            <select id="autofill-person" class="control" style="width:150px; min-height:36px; font-size:13px;">
               <option value="both">Both (P1 &amp; P2)</option>
               <option value="p1">Person 1 Only</option>
               <option value="p2">Person 2 Only</option>
             </select>
             <button type="button" class="btn btn-sm" onclick="smartAutoFill(true)">Fill Empty</button>
             <button type="button" class="btn btn-sm btn-tint-indigo" onclick="smartAutoFill(false)">Fill &amp; Balance</button>
+            <button type="button" class="btn btn-sm btn-tint-blue" onclick="openCopyDialog()">Copy</button>
           </div>
 
           <div style="display:flex; align-items:center; gap:8px;">
@@ -1532,9 +1542,8 @@
         <div class="ios-large-title no-print">
           <div>
             <h2>Prep Guide</h2>
-            <p>Batch recipes, cooking steps, and exact container weights for your selected weeks.</p>
+            <p>Batch recipes, cooking steps, and exact container weights for your selected dates.</p>
           </div>
-          <button type="button" class="btn btn-sm btn-primary" onclick="triggerPrint()">Print Guide</button>
         </div>
 
         <!-- Multi-Week Batch Window Selector -->
@@ -1554,7 +1563,7 @@
       <div class="ios-large-title">
         <div>
           <h2>Recipes</h2>
-          <p>Chat with the Recipe Agent to search/parse links or add meals manually.</p>
+          <p>Tap any recipe to view full details, chat with Recipe Agent, or add a meal.</p>
         </div>
         <div style="display:flex; gap:8px;">
           <button type="button" class="btn btn-tint-indigo" onclick="openAgentSheet()">✦ Recipe Agent</button>
@@ -1642,6 +1651,23 @@
       <span>Profile</span>
     </button>
   </nav>
+
+  <!-- Full Recipe Detail Sheet -->
+  <div id="recipe-detail-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'recipe-detail-backdrop')">
+    <div class="sheet">
+      <div class="sheet-header">
+        <div class="sheet-grabber"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <span class="cat-pill" id="detail-cat-pill">Lunch</span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-sm btn-tint-blue" id="detail-edit-btn">Edit</button>
+            <button type="button" class="btn btn-sm" onclick="closeSheet('recipe-detail-backdrop')">✕</button>
+          </div>
+        </div>
+      </div>
+      <div id="recipe-detail-body" class="sheet-body stack"></div>
+    </div>
+  </div>
 
   <!-- Conversational Recipe Agent Sheet -->
   <div id="agent-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'agent-backdrop')">
@@ -1737,7 +1763,7 @@
           </div>
         </div>
 
-        <div style="margin-bottom:12px;">
+        <div style="margin-bottom:14px;">
           <label style="display:block; font-size:12px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
             Ingredients &amp; Macros (Whole Batch)
           </label>
@@ -1747,14 +1773,9 @@
           </button>
         </div>
 
-        <div class="live-calorie-banner num" style="margin-bottom:10px;">
-          <span>Total: <strong id="f-total-cal-bottom">0 kcal</strong> (<span id="f-macro-totals-bottom">0g P • 0g C • 0g F</span>)</span>
-          <span id="f-per-serving-bottom">1 srv = 0 kcal</span>
-        </div>
-
         <div class="field">
-          <label for="f-steps">How to Cook &amp; Prep Instructions</label>
-          <textarea id="f-steps" class="control" placeholder="Step-by-step cooking instructions, temperature/time, and container packing notes…"></textarea>
+          <label for="f-steps">Directions &amp; Prep Notes</label>
+          <textarea id="f-steps" class="control directions-box" placeholder="Step-by-step cooking directions, temperature/time, and container packing notes…"></textarea>
         </div>
       </div>
 
@@ -1765,21 +1786,19 @@
     </div>
   </div>
 
-  <!-- Duplicate / Copy Sheet (Day or Meal Slot Only) -->
+  <!-- Simple 3-Tab Copy Sheet (Day / Week / Month — From -> To) -->
   <div id="copy-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'copy-backdrop')">
     <div class="sheet" style="max-width:560px;">
       <div class="sheet-header">
         <div class="sheet-grabber"></div>
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
-          <div>
-            <h3 style="margin:0; font-size:18px; font-weight:700;">Duplicate Meals</h3>
-            <div style="font-size:12px; color:var(--text-muted);">Copy a full day or a single meal slot onto other days.</div>
-          </div>
+          <h3 style="margin:0; font-size:18px; font-weight:700;">Copy Meals</h3>
           <button type="button" class="btn btn-sm" onclick="closeCopyDialog()">✕</button>
         </div>
         <div class="ios-segmented">
-          <button type="button" class="ios-seg-btn active" id="copy-mode-day" onclick="setCopyMode('day')">Copy Full Day</button>
-          <button type="button" class="ios-seg-btn" id="copy-mode-meal" onclick="setCopyMode('meal')">Copy Meal Slot</button>
+          <button type="button" class="ios-seg-btn active" id="copy-mode-day" onclick="setCopyMode('day')">Day</button>
+          <button type="button" class="ios-seg-btn" id="copy-mode-week" onclick="setCopyMode('week')">Week</button>
+          <button type="button" class="ios-seg-btn" id="copy-mode-month" onclick="setCopyMode('month')">Month</button>
         </div>
       </div>
 
@@ -1872,6 +1891,14 @@
     let preAutofillSnapshot = null;
     let lockedScrollY = 0;
 
+    const TAB_TITLES = {
+      planner: "Calendar",
+      grocery: "Groceries",
+      portions: "Prep Guide",
+      recipes: "Recipes",
+      profile: "Profile"
+    };
+
     const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     const MEAL_SLOTS = ["Breakfast", "Lunch", "Dinner", "Snack"];
@@ -1903,7 +1930,7 @@
        ACTION SHEET SCROLL LOCKING & DISMISSAL
        ===================================================================== */
     function anySheetOpen() {
-      return ["agent-backdrop", "recipe-modal-backdrop", "copy-backdrop", "picker-backdrop", "confirm-backdrop"]
+      return ["recipe-detail-backdrop", "agent-backdrop", "recipe-modal-backdrop", "copy-backdrop", "picker-backdrop", "confirm-backdrop"]
         .some(id => !document.getElementById(id)?.classList.contains("hidden"));
     }
 
@@ -1934,7 +1961,7 @@
 
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
-        ["confirm-backdrop", "picker-backdrop", "copy-backdrop", "agent-backdrop", "recipe-modal-backdrop"].forEach(id => {
+        ["confirm-backdrop", "picker-backdrop", "copy-backdrop", "agent-backdrop", "recipe-detail-backdrop", "recipe-modal-backdrop"].forEach(id => {
           if (!document.getElementById(id)?.classList.contains("hidden")) closeSheet(id);
         });
       }
@@ -1996,6 +2023,31 @@
       return Array.from({ length: 7 }, (_, i) => addDaysIso(mondayIso, i));
     }
 
+    function toYearMonth(iso) {
+      const s = String(iso || "");
+      return /^\d{4}-\d{2}/.test(s) ? s.slice(0, 7) : todayIso.slice(0, 7);
+    }
+
+    function addMonthsYm(ym, delta) {
+      const [y, m] = String(ym || todayIso.slice(0, 7)).split("-").map(Number);
+      const dt = new Date((y || 2026), ((m || 1) - 1) + delta, 1, 12, 0, 0);
+      return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+    }
+
+    function formatMonthLabel(ym) {
+      const [y, m] = String(ym || "").split("-").map(Number);
+      if (!y || !m) return ym;
+      return `${MONTH_SHORT[m - 1]} ${y}`;
+    }
+
+    function getMonthDates(ym) {
+      const [y, m] = String(ym || "").split("-").map(Number);
+      const daysInMonth = new Date(y, m, 0).getDate();
+      return Array.from({ length: daysInMonth }, (_, i) =>
+        `${y}-${String(m).padStart(2, "0")}-${String(i + 1).padStart(2, "0")}`
+      );
+    }
+
     function getActiveBatchRange() {
       const baseMon = app.activeWeekStart || currentMondayIso;
       const mode = app.batchScope?.mode || "1w";
@@ -2021,7 +2073,7 @@
       const out = [];
       let cur = startIso;
       let guard = 0;
-      while (cur <= endIso && guard < 120) {
+      while (cur <= endIso && guard < 180) {
         out.push(cur);
         cur = addDaysIso(cur, 1);
         guard++;
@@ -2034,7 +2086,7 @@
         ...(app.batchScope || {}),
         mode,
         customStart: app.batchScope?.customStart || app.activeWeekStart,
-        customEnd: app.batchScope?.customEnd || addDaysIso(app.activeWeekStart, 27)
+        customEnd: app.batchScope?.customEnd || addDaysIso(app.activeWeekStart, 13)
       };
       persist(false);
       if (app.tab === "grocery") renderGrocery();
@@ -2059,21 +2111,21 @@
         { id: "1w", label: "Active Week" },
         { id: "next1w", label: "Next Week" },
         { id: "2w", label: "2 Weeks" },
-        { id: "4w", label: "4 Weeks (Month)" },
-        { id: "custom", label: "Custom Range" }
+        { id: "4w", label: "4 Weeks" },
+        { id: "custom", label: "Custom" }
       ];
       el.innerHTML = `
         <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;">
-          <span style="font-size:12px; font-weight:700; color:var(--text-secondary);">Batch Window:</span>
-          <strong class="num" style="font-size:12.5px; color:var(--accent-blue);">${formatHumanDate(startIso)} – ${formatHumanDate(endIso, true)}</strong>
-        </div>
-        <div class="scope-pills">
-          ${presets.map(p => `<button type="button" class="scope-chip ${mode === p.id ? "active" : ""}" onclick="setBatchScopeMode('${p.id}')">${p.label}</button>`).join("")}
+          <div class="scope-pills">
+            ${presets.map(p => `<button type="button" class="scope-chip ${mode === p.id ? "active" : ""}" onclick="setBatchScopeMode('${p.id}')">${p.label}</button>`).join("")}
+          </div>
+          <strong class="num" style="font-size:12px; color:var(--text-secondary);">${formatHumanDate(startIso)} – ${formatHumanDate(endIso, true)}</strong>
         </div>
         ${mode === "custom" ? `
-          <div class="cols-2" style="margin-top:2px;">
-            <div class="field"><label>Start Date</label><input type="date" id="${targetId}-start" class="control" style="min-height:36px; font-size:13px;" value="${startIso}" onchange="setBatchCustomDates(this.value, document.getElementById('${targetId}-end').value)" /></div>
-            <div class="field"><label>End Date</label><input type="date" id="${targetId}-end" class="control" style="min-height:36px; font-size:13px;" value="${endIso}" onchange="setBatchCustomDates(document.getElementById('${targetId}-start').value, this.value)" /></div>
+          <div class="compact-date-row">
+            <input type="date" id="${targetId}-start" class="control date-compact" value="${startIso}" onchange="setBatchCustomDates(this.value, document.getElementById('${targetId}-end').value)" />
+            <span style="font-size:12px; color:var(--text-muted);">to</span>
+            <input type="date" id="${targetId}-end" class="control date-compact" value="${endIso}" onchange="setBatchCustomDates(document.getElementById('${targetId}-start').value, this.value)" />
           </div>
         ` : ""}
       `;
@@ -2252,7 +2304,7 @@
       ];
     }
 
-    const KEY = "meal_prep_mobile_v14_state";
+    const KEY = "meal_prep_mobile_v15_state";
     const todayIso = toIsoDate(new Date());
     const currentMondayIso = getMondayIso(todayIso);
 
@@ -2260,7 +2312,7 @@
       tab: "planner",
       activeWeekStart: currentMondayIso,
       selectedDayIso: todayIso,
-      batchScope: { mode: "1w", customStart: currentMondayIso, customEnd: addDaysIso(currentMondayIso, 27) },
+      batchScope: { mode: "1w", customStart: currentMondayIso, customEnd: addDaysIso(currentMondayIso, 13) },
       autoFit: false,
       people: {
         p1: { name: "Person 1", sex: "female", age: 30, weightLbs: 145, heightFt: 5, heightIn: 5, activity: 1.375, goal: "maintain", calories: 1850, protein: 145, carbs: 185, fat: 58 },
@@ -2285,7 +2337,7 @@
         tab: validTab,
         activeWeekStart: getMondayIso(d.activeWeekStart || currentMondayIso),
         selectedDayIso: /^\d{4}-\d{2}-\d{2}$/.test(String(d.selectedDayIso || "")) ? String(d.selectedDayIso) : getMondayIso(d.activeWeekStart || currentMondayIso),
-        batchScope: (d.batchScope && typeof d.batchScope === "object") ? d.batchScope : { mode: "1w", customStart: currentMondayIso, customEnd: addDaysIso(currentMondayIso, 27) },
+        batchScope: (d.batchScope && typeof d.batchScope === "object") ? d.batchScope : { mode: "1w", customStart: currentMondayIso, customEnd: addDaysIso(currentMondayIso, 13) },
         autoFit: Boolean(d.autoFit),
         people: {
           p1: { ...app.people.p1, ...(d.people?.p1 || {}) },
@@ -2410,14 +2462,22 @@
     }
 
     /* =====================================================================
-       NAVIGATION
+       NAVIGATION & DYNAMIC HEADER TITLE
        ===================================================================== */
     function updateRecipeBadge() {
       const el = document.getElementById("nav-recipe-count");
       if (el) el.textContent = String(app.recipes.length);
     }
 
+    function syncTopHeaderTitle() {
+      const pageLabel = TAB_TITLES[app.tab] || "Calendar";
+      const h1 = document.getElementById("top-page-title");
+      if (h1) h1.textContent = pageLabel;
+      document.title = `${pageLabel} — Meal Prep`;
+    }
+
     function renderCurrentTab() {
+      syncTopHeaderTitle();
       updateRecipeBadge();
       if (app.tab === "planner") renderPlanner();
       else if (app.tab === "grocery") renderGrocery();
@@ -2571,14 +2631,6 @@
       });
       return changed;
     }
-
-    window.fitActiveWeekPortions = function() {
-      let n = 0;
-      getWeekDates(app.activeWeekStart).forEach(iso => { n += fitDayForPerson(iso, "p1") + fitDayForPerson(iso, "p2"); });
-      persist();
-      renderPlanner();
-      toast(n ? `Fitted ${n} portion(s)` : "Already fitted");
-    };
 
     window.toggleAutoFit = function(en) {
       app.autoFit = Boolean(en);
@@ -2926,115 +2978,200 @@
     };
 
     /* =====================================================================
-       FOCUSED COPY SHEET (DAY OR MEAL SLOT ONLY)
+       SIMPLE 3-TAB COPY SHEET (DAY / WEEK / MONTH — FROM -> TO)
        ===================================================================== */
-    let copyCtx = { mode: "day", fromIso: todayIso, offsets: [1, 2, 3, 4], slot: "Lunch" };
+    let copyCtx = {
+      mode: "day",
+      fromDay: todayIso,
+      toDay: addDaysIso(todayIso, 1),
+      fromWeek: currentMondayIso,
+      toWeek: addDaysIso(currentMondayIso, 7),
+      fromMonth: toYearMonth(todayIso),
+      toMonth: addMonthsYm(toYearMonth(todayIso), 1)
+    };
+
     window.openCopyDialog = function() {
-      const dates = getWeekDates(app.activeWeekStart);
-      const fromIdx = Math.max(0, dates.indexOf(app.selectedDayIso));
+      const baseMon = app.activeWeekStart || currentMondayIso;
+      const baseDay = app.selectedDayIso || todayIso;
+      const baseYm = toYearMonth(baseDay);
       copyCtx = {
         mode: "day",
-        fromIso: dates[fromIdx] || dates[0],
-        offsets: [0, 1, 2, 3, 4].filter(i => i !== fromIdx),
-        slot: "Lunch"
+        fromDay: baseDay,
+        toDay: addDaysIso(baseDay, 1),
+        fromWeek: baseMon,
+        toWeek: addDaysIso(baseMon, 7),
+        fromMonth: baseYm,
+        toMonth: addMonthsYm(baseYm, 1)
       };
       setCopyMode("day");
       openSheet("copy-backdrop");
     };
+
     window.closeCopyDialog = function() { closeSheet("copy-backdrop"); };
+
     window.setCopyMode = function(m) {
       copyCtx.mode = m;
-      document.getElementById("copy-mode-day")?.classList.toggle("active", m === "day");
-      document.getElementById("copy-mode-meal")?.classList.toggle("active", m === "meal");
+      ["day", "week", "month"].forEach(k => {
+        document.getElementById(`copy-mode-${k}`)?.classList.toggle("active", k === m);
+      });
       renderCopyDialog();
     };
-    function summarizeDaySlotText(rec, slot, pk) {
-      const list = getPersonSlotList(rec?.[slot], pk, slot).filter(e => e?.recipeId);
-      if (!list.length) return "Empty";
-      return list.map(e => {
-        const r = app.recipes.find(x => x && x.id === e.recipeId);
-        return r ? `${r.name} (${e.portions} srv)` : "Meal";
-      }).join(" + ");
-    }
-    window.renderCopyDialog = function() {
-      const dates = getWeekDates(app.activeWeekStart);
-      if (!dates.includes(copyCtx.fromIso)) copyCtx.fromIso = dates[0];
+
+    function formatDayMealsList(iso) {
+      const rec = app.days?.[iso] || {};
       const p1n = displayPersonName("p1"), p2n = displayPersonName("p2");
+      const lines = [];
+      MEAL_SLOTS.forEach(s => {
+        const m1 = getPersonSlotList(rec[s], "p1", s).filter(e => e?.recipeId).map(e => app.recipes.find(r => r?.id === e.recipeId)?.name || "Meal");
+        const m2 = getPersonSlotList(rec[s], "p2", s).filter(e => e?.recipeId).map(e => app.recipes.find(r => r?.id === e.recipeId)?.name || "Meal");
+        if (m1.length || m2.length) {
+          const parts = [];
+          if (m1.length) parts.push(`${p1n}: ${m1.join(", ")}`);
+          if (m2.length) parts.push(`${p2n}: ${m2.join(", ")}`);
+          lines.push(`<div><strong>${s}:</strong> ${esc(parts.join(" • "))}</div>`);
+        }
+      });
+      return lines.join("");
+    }
 
-      const srcRec = app.days?.[copyCtx.fromIso] || {};
-      const previewHtml = copyCtx.mode === "day"
-        ? MEAL_SLOTS.map(s => `
-            <div style="display:flex; justify-content:space-between; gap:8px; padding:3px 0; border-bottom:0.5px solid var(--separator);">
-              <strong style="min-width:68px;">${s}</strong>
-              <span style="flex:1; color:var(--p1-text);">${esc(summarizeDaySlotText(srcRec, s, "p1"))}</span>
-              <span style="flex:1; color:var(--p2-text); text-align:right;">${esc(summarizeDaySlotText(srcRec, s, "p2"))}</span>
+    window.renderCopyDialog = function() {
+      const body = document.getElementById("copy-dialog-body");
+      if (!body) return;
+
+      if (copyCtx.mode === "day") {
+        const listHtml = formatDayMealsList(copyCtx.fromDay) || `<div style="color:var(--text-muted);">No meals scheduled on ${formatHumanDate(copyCtx.fromDay, true)}.</div>`;
+        body.innerHTML = `
+          <div class="cols-2">
+            <div class="field"><label>From Day</label>
+              <input type="date" class="control" value="${copyCtx.fromDay}" onchange="copyCtx.fromDay=this.value; renderCopyDialog();" />
             </div>
-          `).join("")
-        : `<div style="color:var(--p1-text);">${esc(p1n)}: ${esc(summarizeDaySlotText(srcRec, copyCtx.slot, "p1"))}</div>
-           <div style="color:var(--p2-text);">${esc(p2n)}: ${esc(summarizeDaySlotText(srcRec, copyCtx.slot, "p2"))}</div>`;
+            <div class="field"><label>To Day</label>
+              <input type="date" class="control" value="${copyCtx.toDay}" onchange="copyCtx.toDay=this.value;" />
+            </div>
+          </div>
+          <div class="copy-preview">
+            <div style="font-weight:700; color:var(--text-secondary);">Meals in ${formatHumanDate(copyCtx.fromDay, true)}:</div>
+            ${listHtml}
+          </div>
+        `;
+        return;
+      }
 
-      document.getElementById("copy-dialog-body").innerHTML = `
+      if (copyCtx.mode === "week") {
+        const srcMon = getMondayIso(copyCtx.fromWeek);
+        const dstMon = getMondayIso(copyCtx.toWeek);
+        const wDates = getWeekDates(srcMon);
+        const rows = wDates.map((iso, i) => {
+          const inner = formatDayMealsList(iso);
+          return `<div style="padding:3px 0; border-bottom:0.5px solid var(--separator);">
+            <strong>${DAY_NAMES[i].slice(0, 3)} ${formatHumanDate(iso)}:</strong>
+            ${inner ? `<div style="padding-left:8px;">${inner}</div>` : `<span style="color:var(--text-muted);"> Empty</span>`}
+          </div>`;
+        }).join("");
+
+        body.innerHTML = `
+          <div class="cols-2">
+            <div class="field"><label>From Week (any day in week)</label>
+              <input type="date" class="control" value="${srcMon}" onchange="copyCtx.fromWeek=getMondayIso(this.value); renderCopyDialog();" />
+            </div>
+            <div class="field"><label>To Week (any day in week)</label>
+              <input type="date" class="control" value="${dstMon}" onchange="copyCtx.toWeek=getMondayIso(this.value); renderCopyDialog();" />
+            </div>
+          </div>
+          <div class="copy-preview">
+            <div style="font-weight:700; color:var(--text-secondary);">
+              From ${formatHumanDate(srcMon)} – ${formatHumanDate(addDaysIso(srcMon, 6))} → To ${formatHumanDate(dstMon)} – ${formatHumanDate(addDaysIso(dstMon, 6), true)}
+            </div>
+            ${rows}
+          </div>
+        `;
+        return;
+      }
+
+      const mDates = getMonthDates(copyCtx.fromMonth);
+      const scheduledDays = mDates.filter(iso => formatDayMealsList(iso) !== "");
+      const previewItems = scheduledDays.slice(0, 14).map(iso =>
+        `<div style="padding:2px 0;"><strong>${formatHumanDate(iso)}:</strong> ${formatDayMealsList(iso)}</div>`
+      ).join("");
+
+      body.innerHTML = `
         <div class="cols-2">
-          <div class="field"><label>From Day</label>
-            <select class="control" onchange="copyCtx.fromIso=this.value; renderCopyDialog();">
-              ${dates.map((iso, i) => `<option value="${iso}" ${copyCtx.fromIso === iso ? "selected" : ""}>${DAY_NAMES[i].slice(0, 3)}, ${formatHumanDate(iso)}</option>`).join("")}
-            </select>
+          <div class="field"><label>From Month</label>
+            <input type="month" class="control" value="${copyCtx.fromMonth}" onchange="copyCtx.fromMonth=this.value; renderCopyDialog();" />
           </div>
-          ${copyCtx.mode === "meal" ? `<div class="field"><label>Which Meal</label>
-            <select class="control" onchange="copyCtx.slot=this.value; renderCopyDialog();">
-              ${MEAL_SLOTS.map(s => `<option value="${s}" ${copyCtx.slot === s ? "selected" : ""}>${s}</option>`).join("")}
-            </select></div>` : ""}
+          <div class="field"><label>To Month</label>
+            <input type="month" class="control" value="${copyCtx.toMonth}" onchange="copyCtx.toMonth=this.value;" />
+          </div>
         </div>
-
         <div class="copy-preview">
-          <div style="font-weight:700; color:var(--text-secondary);">Copying These Meals:</div>
-          ${previewHtml}
-        </div>
-
-        <div class="field">
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px;">
-            <label>To Which Days This Week?</label>
-            <div style="display:flex; gap:4px;">
-              <button type="button" class="btn btn-sm" style="min-height:28px; font-size:11.5px;" onclick="copyCtx.offsets=[0,1,2,3,4]; renderCopyDialog();">Mon–Fri</button>
-              <button type="button" class="btn btn-sm" style="min-height:28px; font-size:11.5px;" onclick="copyCtx.offsets=[0,1,2,3,4,5,6]; renderCopyDialog();">All 7 Days</button>
-            </div>
+          <div style="font-weight:700; color:var(--text-secondary);">
+            ${formatMonthLabel(copyCtx.fromMonth)} → ${formatMonthLabel(copyCtx.toMonth)} (${scheduledDays.length} scheduled day${scheduledDays.length === 1 ? "" : "s"})
           </div>
-          <div class="chip-grid">
-            ${dates.map((iso, i) => {
-              const on = copyCtx.offsets.includes(i);
-              const isSrc = iso === copyCtx.fromIso;
-              return `<button type="button" class="choice-chip ${on ? "active" : ""}" ${isSrc ? "disabled" : ""} onclick="toggleCopyDay(${i})">
-                ${DAY_NAMES[i].slice(0, 3)} ${parseIsoDate(iso).getDate()}
-              </button>`;
-            }).join("")}
-          </div>
+          ${previewItems || `<div style="color:var(--text-muted);">No meals scheduled in ${formatMonthLabel(copyCtx.fromMonth)}.</div>`}
+          ${scheduledDays.length > 14 ? `<div style="color:var(--text-muted);">…and ${scheduledDays.length - 14} more day(s)</div>` : ""}
         </div>
       `;
     };
-    window.toggleCopyDay = function(i) {
-      const idx = copyCtx.offsets.indexOf(i);
-      if (idx >= 0) copyCtx.offsets.splice(idx, 1); else copyCtx.offsets.push(i);
-      renderCopyDialog();
-    };
+
     window.executeCopyDialog = function() {
-      const dates = getWeekDates(app.activeWeekStart);
-      if (!app.days[copyCtx.fromIso]) app.days[copyCtx.fromIso] = emptyDayRecord();
-      const src = app.days[copyCtx.fromIso];
-      const targets = copyCtx.offsets.map(o => dates[o]).filter(Boolean).filter(d => d !== copyCtx.fromIso);
-      if (!targets.length) return toast("Pick at least one target day", true);
-      targets.forEach(dest => {
-        if (!app.days[dest]) app.days[dest] = emptyDayRecord();
-        if (copyCtx.mode === "day") MEAL_SLOTS.forEach(s => { app.days[dest][s] = JSON.parse(JSON.stringify(src[s])); });
-        else app.days[dest][copyCtx.slot] = JSON.parse(JSON.stringify(src[copyCtx.slot]));
-      });
+      if (copyCtx.mode === "day") {
+        if (!copyCtx.fromDay || !copyCtx.toDay) return toast("Pick both From and To days", true);
+        if (!app.days[copyCtx.fromDay]) app.days[copyCtx.fromDay] = emptyDayRecord();
+        if (!app.days[copyCtx.toDay]) app.days[copyCtx.toDay] = emptyDayRecord();
+        MEAL_SLOTS.forEach(s => {
+          app.days[copyCtx.toDay][s] = JSON.parse(JSON.stringify(app.days[copyCtx.fromDay][s]));
+        });
+        app.activeWeekStart = getMondayIso(copyCtx.toDay);
+        app.selectedDayIso = copyCtx.toDay;
+        closeCopyDialog();
+        persist();
+        renderPlanner();
+        toast(`Copied ${formatHumanDate(copyCtx.fromDay)} to ${formatHumanDate(copyCtx.toDay)}`);
+        return;
+      }
+
+      if (copyCtx.mode === "week") {
+        const srcDates = getWeekDates(getMondayIso(copyCtx.fromWeek));
+        const dstDates = getWeekDates(getMondayIso(copyCtx.toWeek));
+        srcDates.forEach((sIso, idx) => {
+          const dIso = dstDates[idx];
+          if (!app.days[sIso]) app.days[sIso] = emptyDayRecord();
+          if (!app.days[dIso]) app.days[dIso] = emptyDayRecord();
+          MEAL_SLOTS.forEach(s => {
+            app.days[dIso][s] = JSON.parse(JSON.stringify(app.days[sIso][s]));
+          });
+        });
+        app.activeWeekStart = dstDates[0];
+        app.selectedDayIso = dstDates[0];
+        closeCopyDialog();
+        persist();
+        renderPlanner();
+        toast(`Copied week to ${formatHumanDate(dstDates[0])}`);
+        return;
+      }
+
+      const srcDates = getMonthDates(copyCtx.fromMonth);
+      const dstDates = getMonthDates(copyCtx.toMonth);
+      const count = Math.min(srcDates.length, dstDates.length);
+      for (let i = 0; i < count; i++) {
+        const sIso = srcDates[i];
+        const dIso = dstDates[i];
+        if (!app.days[sIso]) continue;
+        if (!app.days[dIso]) app.days[dIso] = emptyDayRecord();
+        MEAL_SLOTS.forEach(s => {
+          app.days[dIso][s] = JSON.parse(JSON.stringify(app.days[sIso][s]));
+        });
+      }
+      app.activeWeekStart = getMondayIso(dstDates[0]);
+      app.selectedDayIso = dstDates[0];
       closeCopyDialog();
       persist();
       renderPlanner();
-      toast(`Copied to ${targets.length} day(s)`);
+      toast(`Copied ${formatMonthLabel(copyCtx.fromMonth)} to ${formatMonthLabel(copyCtx.toMonth)}`);
     };
 
     /* =====================================================================
-       CONVERSATIONAL RECIPE AGENT (CHAT + URL/IMAGE PARSE + APPROVE CARD)
+       CONVERSATIONAL RECIPE AGENT (FIXED GEMINI REQUEST & JSON PARSING)
        ===================================================================== */
     let agentHistory = [];
     let agentDraftRecipe = null;
@@ -3047,6 +3184,22 @@
           text: "Hi! Tell me what kind of batch meal prep recipe you want, paste a recipe URL or ingredient text, or snap a photo of a recipe/ingredients. I'll draft it with batch portions and macros so you can tweak it and approve before adding."
         }
       ];
+    }
+
+    function extractJsonPayload(rawText) {
+      const trimmed = String(rawText || "").trim();
+      if (!trimmed) return {};
+      const stripped = trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+      try {
+        return JSON.parse(stripped);
+      } catch (_) {
+        const firstBrace = stripped.indexOf("{");
+        const lastBrace = stripped.lastIndexOf("}");
+        if (firstBrace >= 0 && lastBrace > firstBrace) {
+          return JSON.parse(stripped.slice(firstBrace, lastBrace + 1));
+        }
+        return { reply: trimmed };
+      }
     }
 
     window.openAgentSheet = function() {
@@ -3174,12 +3327,11 @@
             "You are a batch meal-prep chef and nutrition assistant for a 2-person household planning multi-week batches.\n" +
             "Your job:\n" +
             "- Help discover high-protein, reheat-friendly meal prep recipes, parse URLs/text/images the user shares, and refine draft recipes based on feedback.\n" +
-            "- If the user asks for general ideas first, suggest 2-3 crisp options and ask which one they want drafted.\n" +
             "- Whenever you propose or update a concrete recipe, populate the `recipe` object in your JSON response and ask in `reply` if they want to approve and add it or adjust servings/ingredients.\n" +
             "- Use ONLY these categories: Breakfast, Lunch, Dinner, Snack.\n" +
             "- Use ONLY these units: g, kg, oz, lb, ml, l, tsp, tbsp, cup, pcs, servings.\n" +
             "- Use ONLY these aisles: Produce, Dairy & Eggs, Pantry & Grains, Sauces & Spices, Meat & Poultry, Frozen.\n" +
-            "- Never invent URLs. Only populate `sourceUrl` if the user provided that exact URL or it came directly from verified search grounding; otherwise set `sourceUrl` to \"\".\n" +
+            "- Never invent URLs. Only populate `sourceUrl` if the user provided that exact URL; otherwise set `sourceUrl` to \"\".\n" +
             "- Return ONLY valid JSON with shape: { \"reply\": string, \"recipe\": null | { \"name\": string, \"category\": string, \"servings\": number, \"sourceUrl\": string, \"videoQuery\": string, \"steps\": string, \"ingredients\": [{ \"name\": string, \"qty\": number, \"unit\": string, \"aisle\": string, \"calories\": number, \"protein\": number, \"carbs\": number, \"fat\": number }] } }.";
 
           const contextLines = [
@@ -3202,26 +3354,31 @@
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 contents: [{ role: "user", parts: userParts }],
-                tools: [{ googleSearch: {} }, { urlContext: {} }],
                 generationConfig: { responseMimeType: "application/json" }
               })
             }
           );
 
-          if (res.ok) {
-            const data = await res.json();
-            const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-            const parsed = JSON.parse(rawText);
-            if (parsed.recipe && typeof parsed.recipe === "object") {
-              agentDraftRecipe = hydrateRecipe(parsed.recipe);
-            }
-            agentHistory.push({
-              role: "agent",
-              text: String(parsed.reply || (agentDraftRecipe ? `Here is a draft for ${agentDraftRecipe.name}. Would you like to add it or tweak anything?` : "How would you like to adjust this recipe?"))
-            });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            const apiMsg = errData?.error?.message || `HTTP ${res.status}`;
+            agentHistory.push({ role: "agent", text: `Gemini API error: ${apiMsg}. Check your key in Profile.` });
             renderAgentSheet();
             return;
           }
+
+          const data = await res.json();
+          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+          const parsed = extractJsonPayload(rawText);
+          if (parsed.recipe && typeof parsed.recipe === "object") {
+            agentDraftRecipe = hydrateRecipe(parsed.recipe);
+          }
+          agentHistory.push({
+            role: "agent",
+            text: String(parsed.reply || (agentDraftRecipe ? `Here is a draft for ${agentDraftRecipe.name}. Want me to add it or tweak anything?` : "How would you like to adjust this recipe?"))
+          });
+          renderAgentSheet();
+          return;
         }
 
         const urlMatch = text.match(/https?:\/\/[^\s]+/i);
@@ -3236,11 +3393,11 @@
         agentDraftRecipe = hydrateRecipe(est);
         agentHistory.push({
           role: "agent",
-          text: `${apiKey ? "Could not reach Gemini right now, so I created a local batch estimate" : "Tip: Add your Gemini API key in Profile for live web/URL/image parsing! Here is a local batch draft"} for "${agentDraftRecipe.name}". Want me to add it or open it in the editor?`
+          text: `No Gemini API key saved on this device yet—add it in Profile to connect Gemini. In the meantime, here is a local batch draft for "${agentDraftRecipe.name}".`
         });
         renderAgentSheet();
-      } catch (_) {
-        agentHistory.push({ role: "agent", text: "Something went wrong parsing that message. Try rephrasing or use + New Recipe." });
+      } catch (err) {
+        agentHistory.push({ role: "agent", text: `Connection error: ${err?.message || "Could not reach Gemini."}` });
         renderAgentSheet();
       } finally {
         if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = "Send"; }
@@ -3248,8 +3405,74 @@
     };
 
     /* =====================================================================
-       MANUAL RECIPE EDITOR & SMART AUTOFILL
+       FULL RECIPE DETAIL VIEW + MANUAL RECIPE EDITOR & SMART AUTOFILL
        ===================================================================== */
+    window.openRecipeDetail = function(id) {
+      const raw = app.recipes.find(x => x && x.id === id);
+      if (!raw) return;
+      const r = hydrateRecipe(raw);
+      const s = r.servings > 0 ? r.servings : 1;
+      const yt = ytSearchUrl(r.videoQuery || `how to make ${r.name}`);
+
+      document.getElementById("detail-cat-pill").textContent = `${r.category} • ${s} Batch Servings`;
+      document.getElementById("detail-edit-btn").onclick = () => {
+        closeSheet("recipe-detail-backdrop");
+        openRecipeForm(r.id);
+      };
+
+      const ingHtml = (r.ingredients || []).map(i => {
+        const norm = toNorm(i.qty, i.unit);
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; padding:6px 0; border-bottom:0.5px solid var(--separator);">
+            <div>
+              <strong>${esc(i.name)}</strong>
+              <span style="font-size:11.5px; color:var(--text-muted); margin-left:4px;">(${esc(i.aisle)})</span>
+            </div>
+            <div class="num" style="font-size:13px; font-weight:700; text-align:right;">
+              ${esc(readoutFor(norm.family, norm.amount))}
+              <div style="font-size:11px; font-weight:500; color:var(--text-muted);">${Math.round(i.calories)} kcal • ${Math.round(i.protein)}g P</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      document.getElementById("recipe-detail-body").innerHTML = `
+        <div>
+          <h2 style="margin:0; font-size:22px; font-weight:800; letter-spacing:-0.02em;">${esc(r.name)}</h2>
+          <div class="link-pills">
+            ${r.sourceUrl ? `<a class="ext-link" href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Original Recipe ↗</a>` : ""}
+            ${yt ? `<a class="ext-link" href="${esc(yt)}" target="_blank" rel="noopener noreferrer">Video Guide ↗</a>` : ""}
+          </div>
+        </div>
+
+        <div class="portion-strip num">
+          <div><div class="val">${Math.round(r.totalCalories / s)}</div><div class="lbl">kcal / srv</div></div>
+          <div><div class="val" style="color:var(--p1-deep);">${Math.round(r.totalProtein / s)}g</div><div class="lbl">Protein / srv</div></div>
+          <div><div class="val">${Math.round(r.totalCarbs / s)}g</div><div class="lbl">Carbs / srv</div></div>
+          <div><div class="val">${Math.round(r.totalFat / s)}g</div><div class="lbl">Fat / srv</div></div>
+        </div>
+
+        <div class="prep-sub-block">
+          <div class="prep-sub-title">Batch Totals (${s} Servings)</div>
+          <div class="num" style="font-size:13.5px; font-weight:700;">
+            ${r.totalCalories.toLocaleString()} kcal • ${r.totalProtein}g Protein • ${r.totalCarbs}g Carbs • ${r.totalFat}g Fat
+          </div>
+        </div>
+
+        <div class="prep-sub-block">
+          <div class="prep-sub-title">Ingredients</div>
+          ${ingHtml || `<div style="font-size:13px; color:var(--text-muted);">No ingredients listed.</div>`}
+        </div>
+
+        <div class="prep-sub-block">
+          <div class="prep-sub-title">Directions</div>
+          <div style="font-size:14px; color:var(--text-primary); white-space:pre-line; line-height:1.5;">${esc(r.steps || "No directions added yet.")}</div>
+        </div>
+      `;
+
+      openSheet("recipe-detail-backdrop");
+    };
+
     function readFormSnapshot() {
       const ingredients = [];
       document.querySelectorAll("#f-ingredients .ing-macro-card").forEach(c => {
@@ -3368,11 +3591,9 @@
       });
       const tc = Math.round(cal), tp = Number(pro.toFixed(1)), tc2 = Number(carb.toFixed(1)), tf = Number(fat.toFixed(1));
       const s = Math.max(0.1, Number(document.getElementById("f-servings").value) || 1);
-      ["top", "bottom"].forEach(pos => {
-        document.getElementById(`f-total-cal-${pos}`).textContent = `${tc.toLocaleString()} kcal`;
-        document.getElementById(`f-macro-totals-${pos}`).textContent = `${tp}g P • ${tc2}g C • ${tf}g F`;
-        document.getElementById(`f-per-serving-${pos}`).textContent = `1 srv = ${Math.round(tc / s)} kcal`;
-      });
+      document.getElementById("f-total-cal-top").textContent = `${tc.toLocaleString()} kcal`;
+      document.getElementById("f-macro-totals-top").textContent = `${tp}g P • ${tc2}g C • ${tf}g F`;
+      document.getElementById("f-per-serving-top").textContent = `1 srv = ${Math.round(tc / s)} kcal`;
     };
 
     function localEstimate(draft) {
@@ -3475,7 +3696,7 @@
           if (res.ok) {
             const data = await res.json();
             const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-            remote = JSON.parse(text);
+            remote = extractJsonPayload(text);
           }
         }
 
@@ -3555,7 +3776,8 @@
       toast(`Saved "${name}"`);
     };
 
-    window.deleteRecipe = function(id) {
+    window.deleteRecipe = function(e, id) {
+      if (e) e.stopPropagation();
       const r = app.recipes.find(x => x && x.id === id);
       if (!r) return;
       confirmAction("Delete Recipe?", `Remove "${r.name}"?`, () => {
@@ -3590,9 +3812,8 @@
       }
       wrap.innerHTML = list.map(r => {
         const s = r.servings > 0 ? r.servings : 1;
-        const yt = ytSearchUrl(r.videoQuery || `how to make ${r.name}`);
         return `
-          <div class="recipe-card">
+          <div class="recipe-card" onclick="openRecipeDetail('${r.id}')">
             <div>
               <div style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-muted); font-weight:600;" class="num">
                 <span class="cat-pill">${esc(r.category)}</span>
@@ -3600,10 +3821,6 @@
                 <span>• ${r.totalCalories} kcal</span>
               </div>
               <h3 style="margin:6px 0 4px; font-size:17px; font-weight:700;">${esc(r.name)}</h3>
-              <div class="link-pills">
-                ${r.sourceUrl ? `<a class="ext-link" href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Recipe Link ↗</a>` : ""}
-                ${yt ? `<a class="ext-link" href="${esc(yt)}" target="_blank" rel="noopener noreferrer">Video Search ↗</a>` : ""}
-              </div>
             </div>
             <div class="portion-strip num">
               <div><div class="val">${Math.round(r.totalCalories / s)}</div><div class="lbl">kcal/srv</div></div>
@@ -3614,9 +3831,9 @@
             <div style="font-size:12.5px; color:var(--text-secondary);">
               ${esc((r.ingredients || []).map(i => `${i.name} (${i.qty} ${i.unit})`).join(", ") || "No ingredients")}
             </div>
-            <div style="display:flex; justify-content:space-between; gap:8px; padding-top:8px; border-top:0.5px solid var(--separator);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-top:8px; border-top:0.5px solid var(--separator);" onclick="event.stopPropagation()">
               <button type="button" class="btn btn-sm" onclick="openRecipeForm('${r.id}')">Edit</button>
-              <button type="button" class="btn btn-sm btn-danger-tint" onclick="deleteRecipe('${r.id}')">Delete</button>
+              <button type="button" class="btn btn-sm btn-danger-tint" onclick="deleteRecipe(event, '${r.id}')">Delete</button>
             </div>
           </div>
         `;
@@ -3624,7 +3841,7 @@
     };
 
     /* =====================================================================
-       PROFILE & TARGETS
+       PROFILE & TARGETS (COLORS ONLY — NO P1/P2 PILLS)
        ===================================================================== */
     function renderProfiles() {
       const wrap = document.getElementById("profiles-grid");
@@ -3637,8 +3854,8 @@
         const fat = Math.max(0, Number(p.fat) || 0);
         return `
           <div class="person-card ${k}">
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span class="person-tag ${k}">${k === "p1" ? "Person 1" : "Person 2"}</span>
+            <div class="field">
+              <label>Name</label>
               <input type="text" class="control" style="font-weight:700;" value="${esc(p.name)}" onchange="setPersonField('${k}','name',this.value)" />
             </div>
             <div class="prep-sub-block stack" style="gap:10px;">
@@ -3903,7 +4120,7 @@
           return `
             <div class="portion-person-card ${pk} num">
               <div style="display:flex; align-items:center; justify-content:space-between;">
-                <span class="person-tag ${pk}">${esc(personName)}</span>
+                <strong style="font-size:13px; color:${pk === "p1" ? "var(--p1-text)" : "var(--p2-text)"};">${esc(personName)}</strong>
                 <span style="font-size:11.5px; color:var(--text-muted);">Total: ${Number(personTotalSrv.toFixed(2))} srv</span>
               </div>
               <div style="font-size:20px; font-weight:800; color:${pk === "p1" ? "var(--p1-text)" : "var(--p2-text)"};">
