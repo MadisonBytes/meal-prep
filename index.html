@@ -42,17 +42,12 @@
       --p2-border: #c7d2fe;
       --p2-text: #3730a3;
 
-      --pin-bg: #fef9c3;
-      --pin-border: #fde047;
-      --pin-text: #854d0e;
-
       --danger: #ff3b30;
       --danger-soft: #fff1f0;
 
       --r-sm: 10px;
       --r-md: 14px;
       --r-lg: 20px;
-      --r-xl: 24px;
       --r-full: 9999px;
 
       --tabbar-h: 64px;
@@ -83,8 +78,43 @@
       flex-direction: column;
     }
 
+    body.sheet-open {
+      overflow: hidden !important;
+      position: fixed;
+      left: 0;
+      right: 0;
+      width: 100%;
+    }
+
     .num { font-variant-numeric: tabular-nums; }
     .hidden { display: none !important; }
+
+    /* =====================================================================
+       SHARED ROOM PASSCODE GATE
+       ===================================================================== */
+    .lock-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: var(--bg-canvas);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .lock-card {
+      width: 100%;
+      max-width: 390px;
+      background: var(--bg-surface);
+      border-radius: 24px;
+      padding: 26px 22px;
+      box-shadow: var(--shadow-float);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      text-align: center;
+    }
 
     /* =====================================================================
        iOS FROSTED NAVIGATION BAR
@@ -125,7 +155,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.14);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
       flex-shrink: 0;
     }
 
@@ -220,10 +250,6 @@
       border-radius: var(--r-sm);
     }
 
-    .btn-pill {
-      border-radius: var(--r-full);
-    }
-
     .btn-primary {
       background: var(--accent);
       border-color: var(--accent);
@@ -252,12 +278,6 @@
       background: var(--p2-soft);
       border-color: var(--p2-border);
       color: var(--p2-text);
-    }
-
-    .btn-pin {
-      background: var(--pin-bg);
-      border-color: var(--pin-border);
-      color: var(--pin-text);
     }
 
     .btn-danger-tint {
@@ -394,16 +414,6 @@
       box-shadow: var(--shadow-card);
     }
 
-    .section-eyebrow {
-      font-size: 11.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-muted);
-      padding: 0 4px;
-      margin-bottom: -6px;
-    }
-
     .cols-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
     .cols-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
     .cols-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
@@ -458,10 +468,10 @@
       background: transparent;
       color: var(--text-secondary);
       font-family: inherit;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       min-height: 32px;
-      padding: 4px 10px;
+      padding: 4px 8px;
       border-radius: 8.5px;
       cursor: pointer;
       transition: background 0.15s, color 0.15s, box-shadow 0.15s;
@@ -471,6 +481,44 @@
       background: var(--bg-surface);
       color: var(--text-primary);
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+    }
+
+    /* =====================================================================
+       SCOPE BAR (MULTI-WEEK GROCERY & PREP RANGE)
+       ===================================================================== */
+    .scope-bar {
+      background: var(--bg-surface);
+      border-radius: var(--r-lg);
+      padding: 12px 14px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .scope-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .scope-chip {
+      min-height: 33px;
+      padding: 5px 12px;
+      border-radius: var(--r-full);
+      border: 0.5px solid var(--separator-strong);
+      background: var(--bg-grouped);
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .scope-chip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
     }
 
     /* =====================================================================
@@ -505,7 +553,6 @@
 
     .meter-fill { height: 100%; border-radius: var(--r-full); transition: width 0.25s ease; }
 
-    /* iOS Horizontal 7-Day Selector Strip */
     .ios-day-strip {
       display: grid;
       grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -526,7 +573,6 @@
       cursor: pointer;
       font-family: inherit;
       transition: all 0.14s ease;
-      position: relative;
     }
 
     .ios-day-pill .dow {
@@ -569,7 +615,6 @@
     .ios-day-pill.selected .dow { color: rgba(255, 255, 255, 0.72); }
     .ios-day-pill.selected .dom { color: #ffffff; }
 
-    /* Mobile-First Daily Agenda Cards */
     .mobile-day-agenda {
       display: flex;
       flex-direction: column;
@@ -732,7 +777,6 @@
       cursor: pointer;
     }
 
-    /* Desktop 7-Day Grid (Shown on >= 1060px screens) */
     .desktop-week-grid-wrap {
       display: none;
       background: var(--bg-surface);
@@ -902,7 +946,6 @@
       font-weight: 600;
     }
 
-    /* Prep Day & Portion Guide Cards */
     .prep-guide-card {
       background: var(--bg-surface);
       border-radius: var(--r-lg);
@@ -967,7 +1010,7 @@
     }
 
     /* =====================================================================
-       RECIPES & PROFILE
+       RECIPES & AGENT CHAT
        ===================================================================== */
     .recipe-card {
       background: var(--bg-surface);
@@ -1104,13 +1147,59 @@
       font-weight: 700;
     }
 
+    /* Agent Chat Messages */
+    .chat-feed {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 52dvh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 4px 2px;
+    }
+
+    .chat-msg {
+      max-width: 88%;
+      padding: 10px 13px;
+      border-radius: 16px;
+      font-size: 14px;
+      line-height: 1.45;
+      white-space: pre-line;
+    }
+
+    .chat-msg.user {
+      align-self: flex-end;
+      background: var(--accent-blue);
+      color: #ffffff;
+      border-bottom-right-radius: 5px;
+    }
+
+    .chat-msg.agent {
+      align-self: flex-start;
+      background: var(--bg-grouped);
+      color: var(--text-primary);
+      border: 0.5px solid var(--separator);
+      border-bottom-left-radius: 5px;
+    }
+
+    .agent-draft-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--p2-border);
+      border-radius: var(--r-md);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      box-shadow: var(--shadow-card);
+    }
+
     /* =====================================================================
-       iOS BOTTOM SHEETS & MODALS
+       iOS BOTTOM SHEETS & PROPER SCROLL LOCKING
        ===================================================================== */
     .backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.42);
+      background: rgba(0, 0, 0, 0.44);
       backdrop-filter: blur(4px);
       -webkit-backdrop-filter: blur(4px);
       z-index: 60;
@@ -1118,17 +1207,26 @@
       align-items: flex-end;
       justify-content: center;
       padding: 0;
+      overscroll-behavior: contain;
     }
 
     .sheet {
       width: 100%;
       max-width: 680px;
       max-height: 90dvh;
-      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
       background: var(--bg-surface);
       border-radius: 22px 22px 0 0;
-      padding: 10px 18px calc(18px + env(safe-area-inset-bottom, 0px));
       box-shadow: var(--shadow-sheet);
+      overflow: hidden;
+    }
+
+    .sheet-header {
+      padding: 10px 18px 10px;
+      background: var(--bg-surface);
+      border-bottom: 0.5px solid var(--separator);
+      flex-shrink: 0;
     }
 
     .sheet-grabber {
@@ -1136,27 +1234,31 @@
       height: 5px;
       border-radius: var(--r-full);
       background: rgba(60, 60, 67, 0.25);
-      margin: 0 auto 12px;
+      margin: 0 auto 10px;
+    }
+
+    .sheet-body {
+      padding: 14px 18px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      flex: 1;
     }
 
     .sheet-footer {
-      position: sticky;
-      bottom: 0;
       background: var(--bg-surface);
-      padding: 12px 0 4px;
-      margin-top: 12px;
+      padding: 10px 18px calc(12px + env(safe-area-inset-bottom, 0px));
       border-top: 0.5px solid var(--separator);
       display: flex;
       justify-content: flex-end;
       gap: 8px;
+      flex-shrink: 0;
     }
 
     .picker-list {
       display: flex;
       flex-direction: column;
       gap: 8px;
-      max-height: 350px;
-      overflow-y: auto;
       margin-top: 10px;
     }
 
@@ -1178,13 +1280,13 @@
     .picker-option.selected { border-color: var(--accent-blue); background: rgba(0, 122, 255, 0.08); }
 
     .choice-chip {
-      min-height: 36px;
-      padding: 6px 12px;
+      min-height: 34px;
+      padding: 5px 11px;
       border-radius: 10px;
       border: 1px solid transparent;
       background: var(--bg-fill-secondary);
       color: var(--text-secondary);
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 600;
       font-family: inherit;
       cursor: pointer;
@@ -1197,7 +1299,7 @@
 
     .chip-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
       gap: 6px;
     }
 
@@ -1241,8 +1343,9 @@
 
     @media (min-width: 768px) {
       .backdrop { align-items: center; padding: 20px; }
-      .sheet { border-radius: 22px; padding-bottom: 18px; }
+      .sheet { border-radius: 22px; }
       .sheet-grabber { display: none; }
+      .sheet-footer { padding-bottom: 12px; }
       .page { padding: 20px 20px calc(var(--tabbar-h) + 34px); }
     }
 
@@ -1255,16 +1358,40 @@
       .slot-people-grid, .ing-bottom-grid { grid-template-columns: 1fr; }
       .ing-top-grid { grid-template-columns: 1fr 1fr; }
       .ing-top-grid .full { grid-column: 1 / -1; }
-      .nav-actions .hide-xs { display: none; }
     }
 
     @media print {
-      .no-print, .ios-navbar, .ios-tabbar, .toasts, .backdrop, .pantry-pill { display: none !important; }
+      .no-print, .ios-navbar, .ios-tabbar, .toasts, .backdrop, .pantry-pill, .scope-bar { display: none !important; }
       .page { padding: 0 !important; max-width: 100% !important; }
     }
   </style>
 </head>
 <body>
+
+  <!-- Shared Room Passcode Gate (Saved on Device Once Unlocked) -->
+  <div id="room-lock-screen" class="lock-screen no-print">
+    <form class="lock-card" onsubmit="unlockSharedRoom(event)">
+      <div class="app-icon" style="width:48px; height:48px; border-radius:14px; margin:0 auto;">
+        <svg width="26" height="26" viewBox="0 0 64 64" fill="none">
+          <rect x="8" y="14" width="48" height="38" rx="11" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-width="3"/>
+          <path d="M8 26H56M32 26V52" stroke="#ffffff" stroke-width="3"/>
+          <circle cx="20" cy="39" r="5.5" fill="#10b981"/>
+          <circle cx="44" cy="39" r="5.5" fill="#818cf8"/>
+        </svg>
+      </div>
+      <div>
+        <h2 style="margin:0; font-size:21px; font-weight:800; letter-spacing:-0.02em;">Meal Prep</h2>
+        <p style="margin:4px 0 0; font-size:13px; color:var(--text-muted);">
+          Enter your shared password once to unlock and sync this device.
+        </p>
+      </div>
+      <div class="field" style="text-align:left;">
+        <label for="room-passcode-input">Shared Room Password</label>
+        <input type="password" id="room-passcode-input" class="control" placeholder="Enter password…" required autocomplete="current-password" />
+      </div>
+      <button type="submit" class="btn btn-blue" style="width:100%;">Unlock &amp; Remember Device</button>
+    </form>
+  </div>
 
   <!-- iOS Frosted Top Bar -->
   <header class="ios-navbar no-print">
@@ -1289,11 +1416,6 @@
           <span class="sync-dot"></span>
           <span id="sync-status-label">Local</span>
         </button>
-        <button type="button" class="btn btn-sm hide-xs" onclick="savePlanFile()">Export</button>
-        <label class="btn btn-sm file-trigger hide-xs">
-          Import
-          <input type="file" accept=".json" onchange="loadPlanFile(event)" />
-        </label>
         <button type="button" class="btn btn-sm btn-primary" onclick="triggerPrint()">Print</button>
       </div>
     </div>
@@ -1332,12 +1454,16 @@
         <!-- iOS 7-Day Horizontal Selector -->
         <div id="ios-day-strip" class="ios-day-strip"></div>
 
-        <!-- Pinning & Auto-Fit Toolbar -->
+        <!-- Auto-Fit & Smart Auto-Plan Toolbar -->
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:12px; padding-top:12px; border-top:0.5px solid var(--separator);">
-          <div style="display:flex; flex-wrap:wrap; gap:6px;">
-            <button type="button" id="pin-day-btn" class="btn btn-sm" onclick="togglePinSelectedDay()">Pin Day</button>
-            <button type="button" id="pin-week-btn" class="btn btn-sm" onclick="togglePinActiveWeek()">Pin Week</button>
-            <button type="button" id="pin-month-btn" class="btn btn-sm" onclick="togglePinActiveMonth()">Pin Month</button>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <select id="autofill-person" class="control" style="width:155px; min-height:36px; font-size:13px;">
+              <option value="both">Both (P1 &amp; P2)</option>
+              <option value="p1">Person 1 Only</option>
+              <option value="p2">Person 2 Only</option>
+            </select>
+            <button type="button" class="btn btn-sm" onclick="smartAutoFill(true)">Fill Empty</button>
+            <button type="button" class="btn btn-sm btn-tint-indigo" onclick="smartAutoFill(false)">Fill &amp; Balance</button>
           </div>
 
           <div style="display:flex; align-items:center; gap:8px;">
@@ -1346,19 +1472,6 @@
               <span>Auto-Fit</span>
             </label>
             <button type="button" class="btn btn-sm btn-danger-tint" onclick="clearCurrentWeek()">Clear</button>
-          </div>
-        </div>
-
-        <!-- Smart Auto-Plan Bar -->
-        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; padding-top:10px; border-top:0.5px solid var(--separator);">
-          <select id="autofill-person" class="control" style="width:165px; min-height:36px; font-size:13px;">
-            <option value="both">Both (P1 &amp; P2)</option>
-            <option value="p1">Person 1 Only</option>
-            <option value="p2">Person 2 Only</option>
-          </select>
-          <div style="display:flex; gap:6px;">
-            <button type="button" class="btn btn-sm" onclick="smartAutoFill(true)">Fill Empty</button>
-            <button type="button" class="btn btn-sm btn-tint-indigo" onclick="smartAutoFill(false)">Fill &amp; Balance</button>
           </div>
         </div>
       </div>
@@ -1376,7 +1489,7 @@
         <div class="ios-large-title no-print">
           <div>
             <h2>Groceries</h2>
-            <p>Aggregated across scheduled dates with multi-unit conversions &amp; on-hand subtraction.</p>
+            <p>Shop by week or multi-week batch window with on-hand subtraction.</p>
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:6px;">
             <button type="button" class="btn btn-sm btn-tint-blue" onclick="copyGroceryList()">Copy List</button>
@@ -1385,8 +1498,11 @@
           </div>
         </div>
 
+        <!-- Multi-Week Batch Window Selector -->
+        <div id="grocery-scope-bar" class="scope-bar no-print"></div>
+
         <div id="grocery-empty" class="ios-card hidden" style="text-align:center; padding:36px;">
-          <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled yet.</p>
+          <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled in this date window.</p>
           <button type="button" class="btn btn-primary" onclick="goTab('planner')">Open Calendar</button>
         </div>
 
@@ -1416,13 +1532,16 @@
         <div class="ios-large-title no-print">
           <div>
             <h2>Prep Guide</h2>
-            <p>Batch recipes, cooking steps, whole-batch totals, and per-person container weights.</p>
+            <p>Batch recipes, cooking steps, and exact container weights for your selected weeks.</p>
           </div>
           <button type="button" class="btn btn-sm btn-primary" onclick="triggerPrint()">Print Guide</button>
         </div>
 
+        <!-- Multi-Week Batch Window Selector -->
+        <div id="portions-scope-bar" class="scope-bar no-print"></div>
+
         <div id="portions-empty" class="ios-card hidden" style="text-align:center; padding:36px;">
-          <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled yet.</p>
+          <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled in this date window.</p>
           <button type="button" class="btn btn-primary" onclick="goTab('planner')">Open Calendar</button>
         </div>
 
@@ -1435,9 +1554,12 @@
       <div class="ios-large-title">
         <div>
           <h2>Recipes</h2>
-          <p>Build meals with live calorie totals, smart autofill, and cooking notes.</p>
+          <p>Chat with the Recipe Agent to search/parse links or add meals manually.</p>
         </div>
-        <button type="button" class="btn btn-blue" onclick="openRecipeForm()">+ New Recipe</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-tint-indigo" onclick="openAgentSheet()">✦ Recipe Agent</button>
+          <button type="button" class="btn btn-blue" onclick="openRecipeForm()">+ New Recipe</button>
+        </div>
       </div>
 
       <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
@@ -1462,7 +1584,7 @@
       <div class="ios-large-title">
         <div>
           <h2>Profile</h2>
-          <p>Daily calorie &amp; macro goals, Gemini Smart Autofill key, and cloud room sync.</p>
+          <p>Daily calorie &amp; macro goals, Gemini API key, backup files, and room access.</p>
         </div>
       </div>
 
@@ -1470,9 +1592,9 @@
 
       <div class="ios-card stack">
         <div>
-          <h3 style="margin:0; font-size:17px; font-weight:700;">Smart Autofill &amp; Sync</h3>
+          <h3 style="margin:0; font-size:17px; font-weight:700;">Recipe Agent, Sync &amp; Backups</h3>
           <p style="margin:3px 0 0; font-size:13px; color:var(--text-muted);">
-            Add your Gemini API key for live AI recipe autofill on this device, or leave blank for built-in estimates.
+            Add your Gemini API key on this device for web-connected Recipe Agent chat and Smart Autofill.
           </p>
         </div>
 
@@ -1489,8 +1611,13 @@
 
         <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding-top:10px; border-top:0.5px solid var(--separator);">
           <span id="sync-detail-text" style="font-size:12.5px; color:var(--text-muted);">Room: shared_couple_v1</span>
-          <div style="display:flex; gap:8px;">
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
             <button type="button" class="btn btn-sm" onclick="savePlanFile()">Export Backup</button>
+            <label class="btn btn-sm file-trigger">
+              Import Backup
+              <input type="file" accept=".json" onchange="loadPlanFile(event)" />
+            </label>
+            <button type="button" class="btn btn-sm btn-danger-tint" onclick="lockSharedRoom()">Lock Room</button>
             <button type="button" class="btn btn-sm btn-blue" onclick="saveProfileSettings(true)">Save</button>
           </div>
         </div>
@@ -1523,76 +1650,119 @@
     </button>
   </nav>
 
-  <!-- Recipe Editor Sheet -->
-  <div id="recipe-modal-backdrop" class="backdrop hidden no-print">
+  <!-- Conversational Recipe Agent Sheet -->
+  <div id="agent-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'agent-backdrop')">
+    <div class="sheet" style="max-width:660px;">
+      <div class="sheet-header">
+        <div class="sheet-grabber"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <div>
+            <h3 style="margin:0; font-size:17px; font-weight:700;">✦ Recipe Agent</h3>
+            <div style="font-size:12px; color:var(--text-muted);">Ask for ideas, paste a recipe URL/text, or attach a food photo.</div>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-sm" onclick="resetAgentChat()">New Chat</button>
+            <button type="button" class="btn btn-sm" onclick="closeSheet('agent-backdrop')">✕</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sheet-body" style="display:flex; flex-direction:column; gap:12px;">
+        <div id="agent-chat-feed" class="chat-feed"></div>
+        <div id="agent-draft-slot"></div>
+      </div>
+
+      <div class="sheet-footer" style="flex-direction:column; align-items:stretch; gap:8px;">
+        <div id="agent-image-preview" class="hidden" style="display:flex; align-items:center; justify-content:space-between; background:var(--bg-grouped); padding:6px 10px; border-radius:10px; font-size:12px;">
+          <span id="agent-image-name">Photo attached</span>
+          <button type="button" class="btn btn-sm btn-danger-tint" style="min-height:26px; padding:0 8px;" onclick="clearAgentImage()">Remove</button>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <label class="btn btn-sm file-trigger" title="Attach recipe or food image" style="flex-shrink:0;">
+            📷
+            <input type="file" id="agent-image-input" accept="image/*" onchange="handleAgentImageSelect(event)" />
+          </label>
+          <input type="text" id="agent-input" class="control" style="flex:1;" placeholder="Ask for a recipe, paste URL, or request tweaks…" onkeydown="if(event.key==='Enter'){event.preventDefault();sendAgentMessage();}" />
+          <button type="button" id="agent-send-btn" class="btn btn-sm btn-blue" onclick="sendAgentMessage()">Send</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manual Recipe Editor Sheet -->
+  <div id="recipe-modal-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'recipe-modal-backdrop')">
     <div class="sheet">
-      <div class="sheet-grabber"></div>
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
-        <h3 id="recipe-form-title" style="margin:0; font-size:18px; font-weight:700;">New Recipe</h3>
-        <div style="display:flex; gap:6px;">
-          <button type="button" id="smart-autofill-btn" class="btn btn-sm btn-tint-indigo" onclick="runSmartRecipeAutofill()">✦ Smart Autofill</button>
-          <button type="button" id="undo-autofill-btn" class="btn btn-sm hidden" onclick="undoSmartAutofill()">↶ Undo</button>
-          <button type="button" class="btn btn-sm" onclick="closeRecipeForm()">✕</button>
+      <div class="sheet-header">
+        <div class="sheet-grabber"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <h3 id="recipe-form-title" style="margin:0; font-size:18px; font-weight:700;">New Recipe</h3>
+          <div style="display:flex; gap:6px;">
+            <button type="button" id="smart-autofill-btn" class="btn btn-sm btn-tint-indigo" onclick="runSmartRecipeAutofill()">✦ Smart Autofill</button>
+            <button type="button" id="undo-autofill-btn" class="btn btn-sm hidden" onclick="undoSmartAutofill()">↶ Undo</button>
+            <button type="button" class="btn btn-sm" onclick="closeRecipeForm()">✕</button>
+          </div>
         </div>
       </div>
 
-      <div class="live-calorie-banner num" style="margin-bottom:12px;">
-        <span>Total: <strong id="f-total-cal-top">0 kcal</strong> (<span id="f-macro-totals-top">0g P • 0g C • 0g F</span>)</span>
-        <span id="f-per-serving-top">1 srv = 0 kcal</span>
-      </div>
-
-      <input type="hidden" id="form-recipe-id" />
-
-      <div class="cols-4" style="margin-bottom:10px;">
-        <div class="field" style="grid-column: span 2;">
-          <label for="f-name">Recipe Name</label>
-          <input type="text" id="f-name" class="control" placeholder="e.g., Garlic Chicken & Rice" />
+      <div class="sheet-body">
+        <div class="live-calorie-banner num" style="margin-bottom:12px;">
+          <span>Total: <strong id="f-total-cal-top">0 kcal</strong> (<span id="f-macro-totals-top">0g P • 0g C • 0g F</span>)</span>
+          <span id="f-per-serving-top">1 srv = 0 kcal</span>
         </div>
+
+        <input type="hidden" id="form-recipe-id" />
+
+        <div class="cols-4" style="margin-bottom:10px;">
+          <div class="field" style="grid-column: span 2;">
+            <label for="f-name">Recipe Name</label>
+            <input type="text" id="f-name" class="control" placeholder="e.g., Garlic Chicken & Rice" />
+          </div>
+          <div class="field">
+            <label for="f-cat">Category</label>
+            <select id="f-cat" class="control blank-select" onchange="this.classList.toggle('blank-select', !this.value)">
+              <option value="" disabled selected>Category…</option>
+              <option value="Breakfast">Breakfast</option>
+              <option value="Lunch">Lunch</option>
+              <option value="Dinner">Dinner</option>
+              <option value="Snack">Snack</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="f-servings">Batch Servings</label>
+            <input type="number" id="f-servings" class="control num" min="0.25" step="0.25" placeholder="e.g., 4" oninput="recalcFormMacros()" />
+          </div>
+        </div>
+
+        <div class="cols-2" style="margin-bottom:12px;">
+          <div class="field">
+            <label for="f-source-url">Recipe Link (Optional URL)</label>
+            <input type="url" id="f-source-url" class="control" placeholder="https://…" />
+          </div>
+          <div class="field">
+            <label for="f-video-query">How-To Video Search</label>
+            <input type="text" id="f-video-query" class="control" placeholder="e.g., garlic chicken rice meal prep" />
+          </div>
+        </div>
+
+        <div style="margin-bottom:12px;">
+          <label style="display:block; font-size:12px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
+            Ingredients &amp; Macros (Whole Batch)
+          </label>
+          <div id="f-ingredients" class="stack" style="gap:8px;"></div>
+          <button type="button" class="btn btn-sm btn-tint-blue" style="width:100%; margin-top:8px;" onclick="addIngredientField()">
+            + Add Ingredient
+          </button>
+        </div>
+
+        <div class="live-calorie-banner num" style="margin-bottom:10px;">
+          <span>Total: <strong id="f-total-cal-bottom">0 kcal</strong> (<span id="f-macro-totals-bottom">0g P • 0g C • 0g F</span>)</span>
+          <span id="f-per-serving-bottom">1 srv = 0 kcal</span>
+        </div>
+
         <div class="field">
-          <label for="f-cat">Category</label>
-          <select id="f-cat" class="control blank-select" onchange="this.classList.toggle('blank-select', !this.value)">
-            <option value="" disabled selected>Category…</option>
-            <option value="Breakfast">Breakfast</option>
-            <option value="Lunch">Lunch</option>
-            <option value="Dinner">Dinner</option>
-            <option value="Snack">Snack</option>
-          </select>
+          <label for="f-steps">How to Cook &amp; Prep Instructions</label>
+          <textarea id="f-steps" class="control" placeholder="Step-by-step cooking instructions, temperature/time, and container packing notes…"></textarea>
         </div>
-        <div class="field">
-          <label for="f-servings">Batch Servings</label>
-          <input type="number" id="f-servings" class="control num" min="0.25" step="0.25" placeholder="e.g., 4" oninput="recalcFormMacros()" />
-        </div>
-      </div>
-
-      <div class="cols-2" style="margin-bottom:12px;">
-        <div class="field">
-          <label for="f-source-url">Recipe Link (Optional URL)</label>
-          <input type="url" id="f-source-url" class="control" placeholder="https://…" />
-        </div>
-        <div class="field">
-          <label for="f-video-query">How-To Video Search</label>
-          <input type="text" id="f-video-query" class="control" placeholder="e.g., garlic chicken rice meal prep" />
-        </div>
-      </div>
-
-      <div style="margin-bottom:12px;">
-        <label style="display:block; font-size:12px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
-          Ingredients &amp; Macros (Whole Batch)
-        </label>
-        <div id="f-ingredients" class="stack" style="gap:8px;"></div>
-        <button type="button" class="btn btn-sm btn-tint-blue" style="width:100%; margin-top:8px;" onclick="addIngredientField()">
-          + Add Ingredient
-        </button>
-      </div>
-
-      <div class="live-calorie-banner num" style="margin-bottom:10px;">
-        <span>Total: <strong id="f-total-cal-bottom">0 kcal</strong> (<span id="f-macro-totals-bottom">0g P • 0g C • 0g F</span>)</span>
-        <span id="f-per-serving-bottom">1 srv = 0 kcal</span>
-      </div>
-
-      <div class="field">
-        <label for="f-steps">How to Cook &amp; Prep Instructions</label>
-        <textarea id="f-steps" class="control" placeholder="Step-by-step cooking instructions, temperature/time, and container packing notes…"></textarea>
       </div>
 
       <div class="sheet-footer">
@@ -1602,25 +1772,25 @@
     </div>
   </div>
 
-  <!-- Duplicate / Copy Sheet -->
-  <div id="copy-backdrop" class="backdrop hidden no-print">
+  <!-- Duplicate / Copy Sheet (Day or Meal Slot Only) -->
+  <div id="copy-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'copy-backdrop')">
     <div class="sheet" style="max-width:560px;">
-      <div class="sheet-grabber"></div>
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px;">
-        <div>
-          <h3 style="margin:0; font-size:18px; font-weight:700;">Duplicate Schedule</h3>
-          <div style="font-size:12.5px; color:var(--text-muted);">Copy a day, a single meal slot, or the entire week to other dates.</div>
+      <div class="sheet-header">
+        <div class="sheet-grabber"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
+          <div>
+            <h3 style="margin:0; font-size:18px; font-weight:700;">Duplicate Meals</h3>
+            <div style="font-size:12px; color:var(--text-muted);">Copy a full day or a single meal slot onto other days.</div>
+          </div>
+          <button type="button" class="btn btn-sm" onclick="closeCopyDialog()">✕</button>
         </div>
-        <button type="button" class="btn btn-sm" onclick="closeCopyDialog()">✕</button>
+        <div class="ios-segmented">
+          <button type="button" class="ios-seg-btn active" id="copy-mode-day" onclick="setCopyMode('day')">Copy Full Day</button>
+          <button type="button" class="ios-seg-btn" id="copy-mode-meal" onclick="setCopyMode('meal')">Copy Meal Slot</button>
+        </div>
       </div>
 
-      <div class="ios-segmented" style="margin-bottom:12px;">
-        <button type="button" class="ios-seg-btn active" id="copy-mode-day" onclick="setCopyMode('day')">Copy Day</button>
-        <button type="button" class="ios-seg-btn" id="copy-mode-meal" onclick="setCopyMode('meal')">Copy Meal Slot</button>
-        <button type="button" class="ios-seg-btn" id="copy-mode-week" onclick="setCopyMode('week')">Copy Week</button>
-      </div>
-
-      <div id="copy-dialog-body" class="stack" style="gap:12px;"></div>
+      <div id="copy-dialog-body" class="sheet-body stack" style="gap:12px;"></div>
 
       <div class="sheet-footer">
         <button type="button" class="btn btn-sm" onclick="closeCopyDialog()">Cancel</button>
@@ -1629,33 +1799,48 @@
     </div>
   </div>
 
-  <!-- Meal Picker Sheet -->
-  <div id="picker-backdrop" class="backdrop hidden no-print">
+  <!-- Meal Picker Sheet (With Remaining Budget & Quick Multi-Day Batch Assign) -->
+  <div id="picker-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'picker-backdrop')">
     <div class="sheet" style="max-width:560px;">
-      <div class="sheet-grabber"></div>
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px;">
-        <div>
-          <h3 id="picker-title" style="margin:0; font-size:17px; font-weight:700;">Select Meal</h3>
-          <div id="picker-sub" style="font-size:12px; color:var(--text-muted);"></div>
+      <div class="sheet-header">
+        <div class="sheet-grabber"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
+          <div>
+            <h3 id="picker-title" style="margin:0; font-size:17px; font-weight:700;">Select Meal</h3>
+            <div id="picker-sub" class="num" style="font-size:12px; color:var(--text-muted);"></div>
+          </div>
+          <button type="button" class="btn btn-sm" onclick="closeMealPicker()">✕</button>
         </div>
-        <button type="button" class="btn btn-sm" onclick="closeMealPicker()">✕</button>
+        <div style="display:flex; gap:6px; margin-bottom:8px;">
+          <input type="text" id="picker-search" class="control" style="flex:1;" placeholder="Search meals or ingredients…" oninput="renderMealPickerList()" />
+          <button type="button" class="btn btn-sm btn-danger-tint" onclick="clearPickerSlot()">Clear</button>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px;" id="picker-cat-pills"></div>
       </div>
-      <div style="display:flex; gap:6px; margin-bottom:8px;">
-        <input type="text" id="picker-search" class="control" style="flex:1;" placeholder="Search meals or ingredients…" oninput="renderMealPickerList()" />
-        <button type="button" class="btn btn-sm btn-danger-tint" onclick="clearPickerSlot()">Clear</button>
+
+      <div class="sheet-body">
+        <div style="background:var(--bg-grouped); border-radius:12px; padding:9px 11px; margin-bottom:8px;">
+          <div style="font-size:11.5px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
+            Also assign this meal to other days this week (batch prep):
+          </div>
+          <div id="picker-batch-days" class="chip-grid"></div>
+        </div>
+        <div class="picker-list" id="picker-results"></div>
       </div>
-      <div style="display:flex; flex-wrap:wrap; gap:5px;" id="picker-cat-pills"></div>
-      <div class="picker-list" id="picker-results"></div>
     </div>
   </div>
 
   <!-- Confirm Sheet -->
-  <div id="confirm-backdrop" class="backdrop hidden no-print">
+  <div id="confirm-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'confirm-backdrop')">
     <div class="sheet" style="max-width:420px;">
-      <div class="sheet-grabber"></div>
-      <h3 id="conf-title" style="margin:0 0 6px; font-size:17px; font-weight:700;">Confirm</h3>
-      <p id="conf-body" style="margin:0 0 16px; font-size:14px; color:var(--text-secondary);"></p>
-      <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <div class="sheet-header">
+        <div class="sheet-grabber"></div>
+        <h3 id="conf-title" style="margin:0; font-size:17px; font-weight:700;">Confirm</h3>
+      </div>
+      <div class="sheet-body">
+        <p id="conf-body" style="margin:0; font-size:14px; color:var(--text-secondary);"></p>
+      </div>
+      <div class="sheet-footer">
         <button type="button" class="btn btn-sm" id="conf-cancel">Cancel</button>
         <button type="button" class="btn btn-sm btn-primary" id="conf-ok">Confirm</button>
       </div>
@@ -1680,6 +1865,7 @@
 
     const GEMINI_KEY_STORAGE = "meal_prep_gemini_api_key_v1";
     const ROOM_STORAGE_KEY = "meal_prep_room_id_v1";
+    const ROOM_PASS_HASH_KEY = "meal_prep_room_pass_hash_v1";
 
     const firebaseApp = initializeApp(firebaseConfig);
     const auth = getAuth(firebaseApp);
@@ -1691,6 +1877,7 @@
     let isApplyingRemote = false;
     let cloudConnected = false;
     let preAutofillSnapshot = null;
+    let lockedScrollY = 0;
 
     const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
     const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -1719,6 +1906,91 @@
       pcs: 115, servings: 250
     };
 
+    /* =====================================================================
+       ACTION SHEET SCROLL LOCKING & DISMISSAL
+       ===================================================================== */
+    function anySheetOpen() {
+      return ["agent-backdrop", "recipe-modal-backdrop", "copy-backdrop", "picker-backdrop", "confirm-backdrop"]
+        .some(id => !document.getElementById(id)?.classList.contains("hidden"));
+    }
+
+    function openSheet(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (!document.body.classList.contains("sheet-open")) {
+        lockedScrollY = window.scrollY || 0;
+        document.body.style.top = `-${lockedScrollY}px`;
+        document.body.classList.add("sheet-open");
+      }
+      el.classList.remove("hidden");
+    }
+
+    window.closeSheet = function(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add("hidden");
+      if (!anySheetOpen() && document.body.classList.contains("sheet-open")) {
+        document.body.classList.remove("sheet-open");
+        document.body.style.top = "";
+        window.scrollTo(0, lockedScrollY);
+      }
+    };
+
+    window.handleBackdropClick = function(e, id) {
+      if (e.target && e.target.id === id) closeSheet(id);
+    };
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        ["confirm-backdrop", "picker-backdrop", "copy-backdrop", "agent-backdrop", "recipe-modal-backdrop"].forEach(id => {
+          if (!document.getElementById(id)?.classList.contains("hidden")) closeSheet(id);
+        });
+      }
+    });
+
+    /* =====================================================================
+       SHARED ROOM PASSWORD GATE (SAVED ONCE PER DEVICE)
+       ===================================================================== */
+    async function hashPasscode(raw) {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("mp_room_salt_v1:" + raw.trim()));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    window.unlockSharedRoom = async function(e) {
+      if (e) e.preventDefault();
+      const input = document.getElementById("room-passcode-input");
+      const val = (input?.value || "").trim();
+      if (!val) return;
+      const hashed = await hashPasscode(val);
+      localStorage.setItem(ROOM_PASS_HASH_KEY, hashed);
+      if (!localStorage.getItem(ROOM_STORAGE_KEY)) {
+        localStorage.setItem(ROOM_STORAGE_KEY, "room_" + hashed.slice(0, 14));
+      }
+      document.getElementById("room-lock-screen")?.classList.add("hidden");
+      if (input) input.value = "";
+      bindCloudRoom();
+    };
+
+    window.lockSharedRoom = function() {
+      localStorage.removeItem(ROOM_PASS_HASH_KEY);
+      if (unsubscribeSnapshot) { unsubscribeSnapshot(); unsubscribeSnapshot = null; }
+      cloudConnected = false;
+      setSyncStatus("", "Locked");
+      document.getElementById("room-lock-screen")?.classList.remove("hidden");
+    };
+
+    function checkRoomUnlocked() {
+      const savedHash = localStorage.getItem(ROOM_PASS_HASH_KEY);
+      if (savedHash) {
+        document.getElementById("room-lock-screen")?.classList.add("hidden");
+        return true;
+      }
+      document.getElementById("room-lock-screen")?.classList.remove("hidden");
+      return false;
+    }
+
+    /* =====================================================================
+       DATE & MULTI-WEEK BATCH WINDOW HELPERS
+       ===================================================================== */
     function toIsoDate(dt) {
       return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
     }
@@ -1751,28 +2023,87 @@
       return Array.from({ length: 7 }, (_, i) => addDaysIso(mondayIso, i));
     }
 
-    function monthKeyFromIso(iso) { return String(iso || "").slice(0, 7); }
-    function weekKeyFromMondayIso(mon) { return `W:${mon}`; }
-
-    function isDatePinned(iso, pins) {
-      if (!pins) return false;
-      if (pins.days?.includes(iso)) return true;
-      if (pins.months?.includes(monthKeyFromIso(iso))) return true;
-      if (pins.weeks?.includes(weekKeyFromMondayIso(getMondayIso(iso)))) return true;
-      return false;
+    function getActiveBatchRange() {
+      const baseMon = app.activeWeekStart || currentMondayIso;
+      const mode = app.batchScope?.mode || "1w";
+      if (mode === "next1w") {
+        const s = addDaysIso(baseMon, 7);
+        return { startIso: s, endIso: addDaysIso(s, 6), key: `next1w_${s}` };
+      }
+      if (mode === "2w") {
+        return { startIso: baseMon, endIso: addDaysIso(baseMon, 13), key: `2w_${baseMon}` };
+      }
+      if (mode === "4w") {
+        return { startIso: baseMon, endIso: addDaysIso(baseMon, 27), key: `4w_${baseMon}` };
+      }
+      if (mode === "custom") {
+        const s = app.batchScope?.customStart || baseMon;
+        const e = app.batchScope?.customEnd && app.batchScope.customEnd >= s ? app.batchScope.customEnd : addDaysIso(s, 6);
+        return { startIso: s, endIso: e, key: `custom_${s}_${e}` };
+      }
+      return { startIso: baseMon, endIso: addDaysIso(baseMon, 6), key: `1w_${baseMon}` };
     }
 
-    function pruneOldUnpinnedEntries(daysMap, pins) {
-      if (!daysMap || typeof daysMap !== "object") return {};
-      const cutoff = new Date();
-      cutoff.setMonth(cutoff.getMonth() - 6);
-      cutoff.setHours(0, 0, 0, 0);
-      const cutoffIso = toIsoDate(cutoff);
-      const out = {};
-      Object.entries(daysMap).forEach(([iso, rec]) => {
-        if (iso >= cutoffIso || isDatePinned(iso, pins)) out[iso] = rec;
-      });
+    function getDatesInRange(startIso, endIso) {
+      const out = [];
+      let cur = startIso;
+      let guard = 0;
+      while (cur <= endIso && guard < 120) {
+        out.push(cur);
+        cur = addDaysIso(cur, 1);
+        guard++;
+      }
       return out;
+    }
+
+    window.setBatchScopeMode = function(mode) {
+      app.batchScope = {
+        ...(app.batchScope || {}),
+        mode,
+        customStart: app.batchScope?.customStart || app.activeWeekStart,
+        customEnd: app.batchScope?.customEnd || addDaysIso(app.activeWeekStart, 27)
+      };
+      persist(false);
+      if (app.tab === "grocery") renderGrocery();
+      if (app.tab === "portions") renderPortions();
+    };
+
+    window.setBatchCustomDates = function(startVal, endVal) {
+      const s = startVal || app.activeWeekStart;
+      const e = (endVal && endVal >= s) ? endVal : s;
+      app.batchScope = { mode: "custom", customStart: s, customEnd: e };
+      persist(false);
+      if (app.tab === "grocery") renderGrocery();
+      if (app.tab === "portions") renderPortions();
+    };
+
+    function renderScopeBar(targetId) {
+      const el = document.getElementById(targetId);
+      if (!el) return;
+      const mode = app.batchScope?.mode || "1w";
+      const { startIso, endIso } = getActiveBatchRange();
+      const presets = [
+        { id: "1w", label: "Active Week" },
+        { id: "next1w", label: "Next Week" },
+        { id: "2w", label: "2 Weeks" },
+        { id: "4w", label: "4 Weeks (Month)" },
+        { id: "custom", label: "Custom Range" }
+      ];
+      el.innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+          <span style="font-size:12px; font-weight:700; color:var(--text-secondary);">Batch Window:</span>
+          <strong class="num" style="font-size:12.5px; color:var(--accent-blue);">${formatHumanDate(startIso)} – ${formatHumanDate(endIso, true)}</strong>
+        </div>
+        <div class="scope-pills">
+          ${presets.map(p => `<button type="button" class="scope-chip ${mode === p.id ? "active" : ""}" onclick="setBatchScopeMode('${p.id}')">${p.label}</button>`).join("")}
+        </div>
+        ${mode === "custom" ? `
+          <div class="cols-2" style="margin-top:2px;">
+            <div class="field"><label>Start Date</label><input type="date" id="${targetId}-start" class="control" style="min-height:36px; font-size:13px;" value="${startIso}" onchange="setBatchCustomDates(this.value, document.getElementById('${targetId}-end').value)" /></div>
+            <div class="field"><label>End Date</label><input type="date" id="${targetId}-end" class="control" style="min-height:36px; font-size:13px;" value="${endIso}" onchange="setBatchCustomDates(document.getElementById('${targetId}-start').value, this.value)" /></div>
+          </div>
+        ` : ""}
+      `;
     }
 
     function emptyDayRecord() {
@@ -1948,7 +2279,7 @@
       ];
     }
 
-    const KEY = "meal_prep_mobile_v13_state";
+    const KEY = "meal_prep_mobile_v14_state";
     const todayIso = toIsoDate(new Date());
     const currentMondayIso = getMondayIso(todayIso);
 
@@ -1956,26 +2287,21 @@
       tab: "planner",
       activeWeekStart: currentMondayIso,
       selectedDayIso: todayIso,
+      batchScope: { mode: "1w", customStart: currentMondayIso, customEnd: addDaysIso(currentMondayIso, 27) },
       autoFit: false,
-      pins: { days: [], weeks: [], months: [] },
       people: {
         p1: { name: "Person 1", sex: "female", age: 30, weightLbs: 145, heightFt: 5, heightIn: 5, activity: 1.375, goal: "maintain", calories: 1850, protein: 145, carbs: 185, fat: 58 },
         p2: { name: "Person 2", sex: "male", age: 32, weightLbs: 190, heightFt: 5, heightIn: 11, activity: 1.55, goal: "maintain", calories: 2500, protein: 195, carbs: 255, fat: 76 }
       },
       recipes: sampleRecipes(),
       days: {},
-      onHand: {},
-      checked: {}
+      onHandByScope: {},
+      checkedByScope: {}
     };
 
     function normalizeState(cand) {
       const d = (cand && typeof cand === "object") ? cand : {};
       const validTab = ["planner", "grocery", "portions", "recipes", "profile"].includes(d.tab) ? d.tab : "planner";
-      const pins = {
-        days: Array.isArray(d.pins?.days) ? Array.from(new Set(d.pins.days)) : [],
-        weeks: Array.isArray(d.pins?.weeks) ? Array.from(new Set(d.pins.weeks)) : [],
-        months: Array.isArray(d.pins?.months) ? Array.from(new Set(d.pins.months)) : []
-      };
       const rawDays = {};
       if (d.days && typeof d.days === "object") {
         Object.entries(d.days).forEach(([iso, rec]) => {
@@ -1986,16 +2312,16 @@
         tab: validTab,
         activeWeekStart: getMondayIso(d.activeWeekStart || currentMondayIso),
         selectedDayIso: /^\d{4}-\d{2}-\d{2}$/.test(String(d.selectedDayIso || "")) ? String(d.selectedDayIso) : getMondayIso(d.activeWeekStart || currentMondayIso),
+        batchScope: (d.batchScope && typeof d.batchScope === "object") ? d.batchScope : { mode: "1w", customStart: currentMondayIso, customEnd: addDaysIso(currentMondayIso, 27) },
         autoFit: Boolean(d.autoFit),
-        pins,
         people: {
           p1: { ...app.people.p1, ...(d.people?.p1 || {}) },
           p2: { ...app.people.p2, ...(d.people?.p2 || {}) }
         },
         recipes: Array.isArray(d.recipes) && d.recipes.length ? d.recipes.map(hydrateRecipe) : sampleRecipes(),
-        days: pruneOldUnpinnedEntries(rawDays, pins),
-        onHand: (d.onHand && typeof d.onHand === "object") ? d.onHand : {},
-        checked: (d.checked && typeof d.checked === "object") ? d.checked : {}
+        days: rawDays,
+        onHandByScope: (d.onHandByScope && typeof d.onHandByScope === "object") ? d.onHandByScope : {},
+        checkedByScope: (d.checkedByScope && typeof d.checkedByScope === "object") ? d.checkedByScope : {}
       };
     }
 
@@ -2014,7 +2340,6 @@
     }
 
     function persist(syncRemote = true) {
-      app.days = pruneOldUnpinnedEntries(app.days, app.pins);
       try { localStorage.setItem(KEY, JSON.stringify(app)); } catch (_) {}
       if (syncRemote) scheduleCloudSave();
     }
@@ -2030,12 +2355,11 @@
             activeWeekStart: app.activeWeekStart,
             selectedDayIso: app.selectedDayIso,
             autoFit: app.autoFit,
-            pins: app.pins,
             people: app.people,
             recipes: app.recipes,
             days: app.days,
-            onHand: app.onHand,
-            checked: app.checked
+            onHandByScope: app.onHandByScope,
+            checkedByScope: app.checkedByScope
           }
         }));
         await setDoc(getDocRef(), clean, { merge: true });
@@ -2053,6 +2377,7 @@
     }
 
     async function bindCloudRoom() {
+      if (!checkRoomUnlocked()) return;
       if (unsubscribeSnapshot) { unsubscribeSnapshot(); unsubscribeSnapshot = null; }
       try {
         await signInAnonymously(auth);
@@ -2069,8 +2394,10 @@
           if (snap.exists() && snap.data()?.state) {
             isApplyingRemote = true;
             const curTab = app.tab;
+            const curScope = app.batchScope;
             app = normalizeState(snap.data().state);
             app.tab = curTab;
+            app.batchScope = curScope;
             try { localStorage.setItem(KEY, JSON.stringify(app)); } catch (_) {}
             isApplyingRemote = false;
             renderCurrentTab();
@@ -2082,8 +2409,10 @@
             if (!s.exists() || s.data()?.updatedBy === DEVICE_ID || !s.data()?.state) return;
             isApplyingRemote = true;
             const curTab = app.tab;
+            const curScope = app.batchScope;
             app = normalizeState(s.data().state);
             app.tab = curTab;
+            app.batchScope = curScope;
             try { localStorage.setItem(KEY, JSON.stringify(app)); } catch (_) {}
             isApplyingRemote = false;
             renderCurrentTab();
@@ -2113,7 +2442,7 @@
       const dEl = document.getElementById("sync-detail-text");
       if (kEl) kEl.value = getGeminiKey();
       if (rEl) rEl.value = getRoomId();
-      if (dEl) dEl.textContent = `Room: ${getRoomId()} • Autofill: ${getGeminiKey() ? "Gemini Key Active" : "Local Estimates"}`;
+      if (dEl) dEl.textContent = `Room: ${getRoomId()} • Agent: ${getGeminiKey() ? "Gemini Connected" : "Local Fallback"}`;
     }
 
     /* =====================================================================
@@ -2246,30 +2575,6 @@
       renderPlanner();
     };
 
-    window.togglePinSelectedDay = function() {
-      const iso = app.selectedDayIso;
-      const i = app.pins.days.indexOf(iso);
-      if (i >= 0) app.pins.days.splice(i, 1); else app.pins.days.push(iso);
-      persist();
-      renderPlanner();
-    };
-
-    window.togglePinActiveWeek = function() {
-      const k = weekKeyFromMondayIso(app.activeWeekStart);
-      const i = app.pins.weeks.indexOf(k);
-      if (i >= 0) app.pins.weeks.splice(i, 1); else app.pins.weeks.push(k);
-      persist();
-      renderPlanner();
-    };
-
-    window.togglePinActiveMonth = function() {
-      const m = monthKeyFromIso(app.selectedDayIso || app.activeWeekStart);
-      const i = app.pins.months.indexOf(m);
-      if (i >= 0) app.pins.months.splice(i, 1); else app.pins.months.push(m);
-      persist();
-      renderPlanner();
-    };
-
     function snapPortions(raw) {
       return Math.round(Math.min(4, Math.max(0.25, Number(raw) || 1)) * 4) / 4;
     }
@@ -2378,26 +2683,14 @@
       document.getElementById("active-week-range-label").textContent = rangeText;
       document.getElementById("calendar-date-heading").textContent = rangeText;
       document.getElementById("header-subtitle").textContent = `${formatHumanDate(dates[0])} – ${formatHumanDate(dates[6])}`;
-
-      const dayPinned = app.pins.days.includes(app.selectedDayIso);
-      const wKey = weekKeyFromMondayIso(app.activeWeekStart);
-      const mKey = monthKeyFromIso(app.selectedDayIso);
-      const pd = document.getElementById("pin-day-btn");
-      const pw = document.getElementById("pin-week-btn");
-      const pm = document.getElementById("pin-month-btn");
-      if (pd) { pd.className = `btn btn-sm ${dayPinned ? "btn-pin" : ""}`; pd.textContent = dayPinned ? `📌 ${formatHumanDate(app.selectedDayIso)}` : `Pin ${formatHumanDate(app.selectedDayIso)}`; }
-      if (pw) { const on = app.pins.weeks.includes(wKey); pw.className = `btn btn-sm ${on ? "btn-pin" : ""}`; pw.textContent = on ? "📌 Week" : "Pin Week"; }
-      if (pm) { const on = app.pins.months.includes(mKey); pm.className = `btn btn-sm ${on ? "btn-pin" : ""}`; pm.textContent = on ? `📌 ${mKey}` : `Pin ${mKey}`; }
       document.getElementById("autofit-checkbox").checked = Boolean(app.autoFit);
 
-      // Render iOS 7-Day Selector Strip
       document.getElementById("ios-day-strip").innerHTML = dates.map((iso, i) => {
         const dt = dayTotals(iso);
         const has1 = dt.p1.calories > 0;
         const has2 = dt.p2.calories > 0;
         const isSel = iso === app.selectedDayIso;
         const isToday = iso === todayIso;
-        const pinned = isDatePinned(iso, app.pins);
         return `
           <button type="button" class="ios-day-pill ${isSel ? "selected" : ""} ${isToday ? "today" : ""}" onclick="selectCalendarDay('${iso}')">
             <span class="dow">${DAY_NAMES[i].slice(0, 3)}</span>
@@ -2405,7 +2698,6 @@
             <span class="dots">
               ${has1 ? `<span class="dot-p1"></span>` : ""}
               ${has2 ? `<span class="dot-p2"></span>` : ""}
-              ${pinned ? `<span style="font-size:8px; line-height:1;">📌</span>` : ""}
             </span>
           </button>
         `;
@@ -2414,7 +2706,6 @@
       const p1n = displayPersonName("p1");
       const p2n = displayPersonName("p2");
 
-      // Render Mobile-First Selected Day Agenda Cards
       const selIso = app.selectedDayIso;
       document.getElementById("mobile-day-agenda").innerHTML = MEAL_SLOTS.map(slot => {
         const rec = app.days?.[selIso]?.[slot] || {};
@@ -2475,7 +2766,6 @@
         `;
       }).join("");
 
-      // Render Desktop 7-Day Grid
       const topRow = `
         <tr class="num">
           <td style="background:var(--bg-grouped); font-weight:700; font-size:12px;">Totals</td>
@@ -2539,7 +2829,7 @@
               ${dates.map((iso, i) => `
                 <th>
                   <button type="button" style="background:none; border:none; padding:0; font:inherit; color:inherit; cursor:pointer;" onclick="selectCalendarDay('${iso}')">
-                    ${DAY_NAMES[i].slice(0, 3)} ${formatHumanDate(iso)} ${isDatePinned(iso, app.pins) ? "📌" : ""}
+                    ${DAY_NAMES[i].slice(0, 3)} ${formatHumanDate(iso)}
                   </button>
                 </th>
               `).join("")}
@@ -2551,25 +2841,46 @@
     }
 
     /* =====================================================================
-       MEAL PICKER & CLEAR DUPLICATE / COPY SHEET
+       MEAL PICKER (WITH REMAINING MACROS & MULTI-DAY BATCH ASSIGN)
        ===================================================================== */
     let pickerCtx = null, pickerCat = "ALL";
     window.openMealPicker = function(iso, slot, pk, idx = 0) {
-      pickerCtx = { iso, slot, pk, idx };
+      pickerCtx = { iso, slot, pk, idx, extraDates: [] };
       pickerCat = slot === "Snack" ? "Snack" : "ALL";
+      const goal = Number(app.people?.[pk]?.calories) || 0;
+      const used = Math.round(dayTotals(iso)[pk].calories);
+      const rem = goal - used;
       document.getElementById("picker-title").textContent = `${slot} • ${displayPersonName(pk)}`;
-      document.getElementById("picker-sub").textContent = formatHumanDate(iso, true);
+      document.getElementById("picker-sub").textContent = `${formatHumanDate(iso)} • ${goal ? `${rem >= 0 ? rem + " kcal remaining" : Math.abs(rem) + " kcal over"}` : `${used} kcal scheduled`}`;
       document.getElementById("picker-search").value = "";
       renderPickerPills();
+      renderPickerBatchDays();
       renderMealPickerList();
-      document.getElementById("picker-backdrop").classList.remove("hidden");
+      openSheet("picker-backdrop");
     };
-    window.closeMealPicker = function() { document.getElementById("picker-backdrop").classList.add("hidden"); pickerCtx = null; };
+    window.closeMealPicker = function() { closeSheet("picker-backdrop"); pickerCtx = null; };
     window.setPickerCat = function(c) { pickerCat = c; renderPickerPills(); renderMealPickerList(); };
     function renderPickerPills() {
       document.getElementById("picker-cat-pills").innerHTML = ["ALL", ...MEAL_SLOTS].map(c =>
-        `<button type="button" class="choice-chip ${pickerCat === c ? "active" : ""}" style="min-height:32px; padding:4px 11px;" onclick="setPickerCat('${c}')">${c === "ALL" ? "All" : c}</button>`
+        `<button type="button" class="choice-chip ${pickerCat === c ? "active" : ""}" style="min-height:30px; padding:4px 10px;" onclick="setPickerCat('${c}')">${c === "ALL" ? "All" : c}</button>`
       ).join("");
+    }
+    window.togglePickerExtraDay = function(iso) {
+      if (!pickerCtx) return;
+      const i = pickerCtx.extraDates.indexOf(iso);
+      if (i >= 0) pickerCtx.extraDates.splice(i, 1); else pickerCtx.extraDates.push(iso);
+      renderPickerBatchDays();
+    };
+    function renderPickerBatchDays() {
+      if (!pickerCtx) return;
+      const dates = getWeekDates(app.activeWeekStart);
+      document.getElementById("picker-batch-days").innerHTML = dates.map((iso, i) => {
+        const isPrimary = iso === pickerCtx.iso;
+        const on = isPrimary || pickerCtx.extraDates.includes(iso);
+        return `<button type="button" class="choice-chip ${on ? "active" : ""}" ${isPrimary ? "disabled" : ""} onclick="togglePickerExtraDay('${iso}')">
+          ${DAY_NAMES[i].slice(0, 3)} ${parseIsoDate(iso).getDate()}
+        </button>`;
+      }).join("");
     }
     window.renderMealPickerList = function() {
       if (!pickerCtx) return;
@@ -2590,19 +2901,25 @@
     };
     window.choosePickerMeal = function(rid) {
       if (!pickerCtx) return;
-      const { iso, slot, pk, idx } = pickerCtx;
-      if (!app.days[iso]) app.days[iso] = emptyDayRecord();
-      if (slot === "Snack") {
-        const arr = [...getPersonSlotList(app.days[iso][slot], pk, "Snack")];
-        arr[idx] = { recipeId: rid, portions: arr[idx]?.portions || 1 };
-        app.days[iso][slot][pk] = arr;
-      } else {
-        app.days[iso][slot][pk] = { recipeId: rid, portions: app.days[iso][slot][pk]?.portions || 1 };
-      }
-      if (app.autoFit) fitDayForPerson(iso, pk);
+      const { iso, slot, pk, idx, extraDates } = pickerCtx;
+      const targetDays = Array.from(new Set([iso, ...extraDates]));
+      targetDays.forEach(dIso => {
+        if (!app.days[dIso]) app.days[dIso] = emptyDayRecord();
+        if (slot === "Snack") {
+          const arr = [...getPersonSlotList(app.days[dIso][slot], pk, "Snack")];
+          const targetIdx = dIso === iso ? idx : Math.max(0, arr.findIndex(x => !x?.recipeId));
+          const useIdx = targetIdx >= 0 ? targetIdx : arr.length;
+          arr[useIdx] = { recipeId: rid, portions: arr[useIdx]?.portions || 1 };
+          app.days[dIso][slot][pk] = arr;
+        } else {
+          app.days[dIso][slot][pk] = { recipeId: rid, portions: app.days[dIso][slot][pk]?.portions || 1 };
+        }
+        if (app.autoFit) fitDayForPerson(dIso, pk);
+      });
       closeMealPicker();
       persist();
       renderPlanner();
+      if (targetDays.length > 1) toast(`Assigned to ${targetDays.length} days`);
     };
     window.clearPickerSlot = function() { if (pickerCtx) { clearSlotMeal(pickerCtx.iso, pickerCtx.slot, pickerCtx.pk, pickerCtx.idx); closeMealPicker(); } };
     window.addSnackItem = function(iso, pk) {
@@ -2630,8 +2947,7 @@
       if (!rec) return;
       const entry = slot === "Snack" ? getPersonSlotList(rec, pk, "Snack")[idx] : rec[pk];
       if (!entry?.recipeId) return;
-      const next = Math.max(0.25, Math.min(20, Math.round(((Number(entry.portions) || 1) + delta) * 4) / 4));
-      entry.portions = next;
+      entry.portions = Math.max(0.25, Math.min(20, Math.round(((Number(entry.portions) || 1) + delta) * 4) / 4));
       persist();
       renderPlanner();
     };
@@ -2645,8 +2961,10 @@
       renderPlanner();
     };
 
-    /* Intuitive Duplicate / Copy Sheet */
-    let copyCtx = { mode: "day", fromIso: todayIso, offsets: [1, 2, 3, 4], slot: "Lunch", weekOffsets: [1] };
+    /* =====================================================================
+       FOCUSED COPY SHEET (DAY OR MEAL SLOT ONLY)
+       ===================================================================== */
+    let copyCtx = { mode: "day", fromIso: todayIso, offsets: [1, 2, 3, 4], slot: "Lunch" };
     window.openCopyDialog = function() {
       const dates = getWeekDates(app.activeWeekStart);
       const fromIdx = Math.max(0, dates.indexOf(app.selectedDayIso));
@@ -2654,18 +2972,16 @@
         mode: "day",
         fromIso: dates[fromIdx] || dates[0],
         offsets: [0, 1, 2, 3, 4].filter(i => i !== fromIdx),
-        slot: "Lunch",
-        weekOffsets: [1]
+        slot: "Lunch"
       };
-      renderCopyDialog();
-      document.getElementById("copy-backdrop").classList.remove("hidden");
+      setCopyMode("day");
+      openSheet("copy-backdrop");
     };
-    window.closeCopyDialog = function() { document.getElementById("copy-backdrop").classList.add("hidden"); };
+    window.closeCopyDialog = function() { closeSheet("copy-backdrop"); };
     window.setCopyMode = function(m) {
       copyCtx.mode = m;
       document.getElementById("copy-mode-day")?.classList.toggle("active", m === "day");
       document.getElementById("copy-mode-meal")?.classList.toggle("active", m === "meal");
-      document.getElementById("copy-mode-week")?.classList.toggle("active", m === "week");
       renderCopyDialog();
     };
     function summarizeDaySlotText(rec, slot, pk) {
@@ -2680,29 +2996,6 @@
       const dates = getWeekDates(app.activeWeekStart);
       if (!dates.includes(copyCtx.fromIso)) copyCtx.fromIso = dates[0];
       const p1n = displayPersonName("p1"), p2n = displayPersonName("p2");
-
-      if (copyCtx.mode === "week") {
-        const upcomingWeeks = [1, 2, 3, 4].map(offset => {
-          const mon = addDaysIso(app.activeWeekStart, offset * 7);
-          const sun = addDaysIso(mon, 6);
-          const on = copyCtx.weekOffsets.includes(offset);
-          return `<button type="button" class="choice-chip ${on ? "active" : ""}" style="text-align:left;" onclick="toggleCopyWeek(${offset})">
-            +${offset} wk • ${formatHumanDate(mon)} – ${formatHumanDate(sun)}
-          </button>`;
-        }).join("");
-
-        document.getElementById("copy-dialog-body").innerHTML = `
-          <div class="copy-preview">
-            <strong>Source Week: ${formatHumanDate(dates[0])} – ${formatHumanDate(dates[6])}</strong>
-            <span style="color:var(--text-secondary);">Duplicates all 7 days (Breakfast, Lunch, Dinner &amp; Snacks) for both ${esc(p1n)} and ${esc(p2n)}.</span>
-          </div>
-          <div class="field">
-            <label>Copy Into Future Weeks</label>
-            <div class="stack" style="gap:6px;">${upcomingWeeks}</div>
-          </div>
-        `;
-        return;
-      }
 
       const srcRec = app.days?.[copyCtx.fromIso] || {};
       const previewHtml = copyCtx.mode === "day"
@@ -2759,30 +3052,8 @@
       if (idx >= 0) copyCtx.offsets.splice(idx, 1); else copyCtx.offsets.push(i);
       renderCopyDialog();
     };
-    window.toggleCopyWeek = function(off) {
-      const idx = copyCtx.weekOffsets.indexOf(off);
-      if (idx >= 0) copyCtx.weekOffsets.splice(idx, 1); else copyCtx.weekOffsets.push(off);
-      renderCopyDialog();
-    };
     window.executeCopyDialog = function() {
       const dates = getWeekDates(app.activeWeekStart);
-      if (copyCtx.mode === "week") {
-        if (!copyCtx.weekOffsets.length) return toast("Select at least one target week", true);
-        copyCtx.weekOffsets.forEach(off => {
-          const destStart = addDaysIso(app.activeWeekStart, off * 7);
-          const destDates = getWeekDates(destStart);
-          dates.forEach((srcIso, idx) => {
-            const srcRec = app.days?.[srcIso] || emptyDayRecord();
-            app.days[destDates[idx]] = JSON.parse(JSON.stringify(srcRec));
-          });
-        });
-        closeCopyDialog();
-        persist();
-        renderPlanner();
-        toast(`Copied week to ${copyCtx.weekOffsets.length} week(s)`);
-        return;
-      }
-
       if (!app.days[copyCtx.fromIso]) app.days[copyCtx.fromIso] = emptyDayRecord();
       const src = app.days[copyCtx.fromIso];
       const targets = copyCtx.offsets.map(o => dates[o]).filter(Boolean).filter(d => d !== copyCtx.fromIso);
@@ -2799,95 +3070,222 @@
     };
 
     /* =====================================================================
-       PROFILE & TARGETS
+       CONVERSATIONAL RECIPE AGENT (CHAT + URL/IMAGE PARSE + APPROVE CARD)
        ===================================================================== */
-    function renderProfiles() {
-      const wrap = document.getElementById("profiles-grid");
-      if (!wrap) return;
-      wrap.innerHTML = ["p1", "p2"].map(k => {
-        const p = app.people[k] || {};
-        const cal = Math.max(0, Number(p.calories) || 0);
-        const pro = Math.max(0, Number(p.protein) || 0);
-        const carb = Math.max(0, Number(p.carbs) || 0);
-        const fat = Math.max(0, Number(p.fat) || 0);
-        return `
-          <div class="person-card ${k}">
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span class="person-tag ${k}">${k === "p1" ? "Person 1" : "Person 2"}</span>
-              <input type="text" class="control" style="font-weight:700;" value="${esc(p.name)}" onchange="setPersonField('${k}','name',this.value)" />
-            </div>
-            <div class="prep-sub-block stack" style="gap:10px;">
-              <div style="font-size:12px; font-weight:700; color:var(--text-secondary);">Quick Target Estimator</div>
-              <div class="cols-4">
-                <div class="field"><label>Sex</label>
-                  <select class="control" onchange="setPersonField('${k}','sex',this.value)">
-                    <option value="female" ${p.sex === "female" ? "selected" : ""}>Female</option>
-                    <option value="male" ${p.sex === "male" ? "selected" : ""}>Male</option>
-                  </select></div>
-                <div class="field"><label>Age</label><input type="number" class="control num" value="${esc(p.age ?? 30)}" onchange="setPersonField('${k}','age',Number(this.value))" /></div>
-                <div class="field"><label>Weight (lb)</label><input type="number" class="control num" value="${esc(p.weightLbs ?? 150)}" onchange="setPersonField('${k}','weightLbs',Number(this.value))" /></div>
-                <div class="field"><label>Height (ft/in)</label>
-                  <div style="display:flex; gap:4px;">
-                    <input type="number" class="control num" style="padding:0 6px;" value="${esc(p.heightFt ?? 5)}" onchange="setPersonField('${k}','heightFt',Number(this.value))" />
-                    <input type="number" class="control num" style="padding:0 6px;" value="${esc(p.heightIn ?? 6)}" onchange="setPersonField('${k}','heightIn',Number(this.value))" />
-                  </div></div>
-              </div>
-              <div class="cols-2">
-                <div class="field"><label>Activity</label>
-                  <select class="control" onchange="setPersonField('${k}','activity',Number(this.value))">
-                    <option value="1.2" ${p.activity === 1.2 ? "selected" : ""}>Sedentary (1.2×)</option>
-                    <option value="1.375" ${p.activity === 1.375 ? "selected" : ""}>Light (1.375×)</option>
-                    <option value="1.55" ${p.activity === 1.55 ? "selected" : ""}>Moderate (1.55×)</option>
-                    <option value="1.725" ${p.activity === 1.725 ? "selected" : ""}>Active (1.725×)</option>
-                  </select></div>
-                <div class="field"><label>Goal</label>
-                  <select class="control" onchange="setPersonField('${k}','goal',this.value)">
-                    <option value="lose" ${p.goal === "lose" ? "selected" : ""}>Cut (-450)</option>
-                    <option value="maintain" ${p.goal === "maintain" ? "selected" : ""}>Maintain</option>
-                    <option value="gain" ${p.goal === "gain" ? "selected" : ""}>Gain (+300)</option>
-                  </select></div>
-              </div>
-              <button type="button" class="btn btn-sm btn-primary" onclick="calcPersonMacros('${k}')">Apply Estimated Targets</button>
-            </div>
-            <div class="macro-grid num">
-              <div class="macro-cell"><label>Daily kcal</label><input type="number" min="0" step="10" value="${cal}" onchange="setPersonField('${k}','calories',Math.max(0,Number(this.value)||0))" /></div>
-              <div class="macro-cell"><label>Protein (g)</label><input type="number" min="0" step="1" value="${pro}" onchange="setPersonField('${k}','protein',Math.max(0,Number(this.value)||0))" /></div>
-              <div class="macro-cell"><label>Carbs (g)</label><input type="number" min="0" step="1" value="${carb}" onchange="setPersonField('${k}','carbs',Math.max(0,Number(this.value)||0))" /></div>
-              <div class="macro-cell"><label>Fat (g)</label><input type="number" min="0" step="1" value="${fat}" onchange="setPersonField('${k}','fat',Math.max(0,Number(this.value)||0))" /></div>
-            </div>
-          </div>
-        `;
-      }).join("");
+    let agentHistory = [];
+    let agentDraftRecipe = null;
+    let agentPendingImage = null;
+
+    function initialAgentMessages() {
+      return [
+        {
+          role: "agent",
+          text: "Hi! Tell me what kind of batch meal prep recipe you want, paste a recipe URL or ingredient text, or snap a photo of a recipe/ingredients. I'll draft it with batch portions and macros so you can tweak it and approve before adding."
+        }
+      ];
     }
 
-    window.setPersonField = function(k, field, val) {
-      app.people[k][field] = val;
-      if (app.autoFit) getWeekDates(app.activeWeekStart).forEach(iso => fitDayForPerson(iso, k));
-      persist();
-      renderProfiles();
+    window.openAgentSheet = function() {
+      if (!agentHistory.length) agentHistory = initialAgentMessages();
+      renderAgentSheet();
+      openSheet("agent-backdrop");
     };
 
-    window.calcPersonMacros = function(k) {
-      const p = app.people[k];
-      const kg = (Number(p.weightLbs) || 150) * 0.453592;
-      const cm = (((Number(p.heightFt) || 5) * 12) + (Number(p.heightIn) || 6)) * 2.54;
-      const age = Number(p.age) || 30;
-      let tdee = ((10 * kg) + (6.25 * cm) - (5 * age) + (p.sex === "male" ? 5 : -161)) * (Number(p.activity) || 1.375);
-      if (p.goal === "lose") tdee -= 450;
-      if (p.goal === "gain") tdee += 300;
-      const cal = Math.max(1200, Math.round(tdee / 10) * 10);
-      p.calories = cal;
-      p.protein = Math.round((cal * 0.35) / 4);
-      p.carbs = Math.round((cal * 0.40) / 4);
-      p.fat = Math.round((cal * 0.25) / 9);
-      if (app.autoFit) getWeekDates(app.activeWeekStart).forEach(iso => fitDayForPerson(iso, k));
+    window.resetAgentChat = function() {
+      agentHistory = initialAgentMessages();
+      agentDraftRecipe = null;
+      clearAgentImage();
+      renderAgentSheet();
+    };
+
+    window.handleAgentImageSelect = function(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const dataUrl = String(ev.target.result || "");
+        const comma = dataUrl.indexOf(",");
+        if (comma > -1) {
+          agentPendingImage = {
+            mimeType: file.type || "image/jpeg",
+            data: dataUrl.slice(comma + 1),
+            name: file.name || "Photo"
+          };
+          document.getElementById("agent-image-name").textContent = `📷 ${agentPendingImage.name}`;
+          document.getElementById("agent-image-preview")?.classList.remove("hidden");
+        }
+      };
+      reader.readAsDataURL(file);
+    };
+
+    window.clearAgentImage = function() {
+      agentPendingImage = null;
+      const inp = document.getElementById("agent-image-input");
+      if (inp) inp.value = "";
+      document.getElementById("agent-image-preview")?.classList.add("hidden");
+    };
+
+    function renderAgentSheet() {
+      const feed = document.getElementById("agent-chat-feed");
+      if (feed) {
+        feed.innerHTML = agentHistory.map(m => `
+          <div class="chat-msg ${m.role === "user" ? "user" : "agent"}">${esc(m.text)}</div>
+        `).join("");
+        feed.scrollTop = feed.scrollHeight;
+      }
+
+      const slot = document.getElementById("agent-draft-slot");
+      if (!slot) return;
+      if (!agentDraftRecipe) {
+        slot.innerHTML = "";
+        return;
+      }
+
+      const r = hydrateRecipe(agentDraftRecipe);
+      const s = r.servings > 0 ? r.servings : 1;
+      slot.innerHTML = `
+        <div class="agent-draft-card">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <div>
+              <span class="cat-pill">${esc(r.category)}</span>
+              <span class="cat-pill num">${s} batch srv • ${Math.round(r.totalCalories / s)} kcal/srv</span>
+            </div>
+            <span style="font-size:11px; font-weight:700; color:var(--p2-text);">Draft Ready</span>
+          </div>
+          <strong style="font-size:16px;">${esc(r.name)}</strong>
+          <div style="font-size:12.5px; color:var(--text-secondary);">
+            ${esc((r.ingredients || []).map(i => `${i.qty} ${i.unit} ${i.name}`).join(" • "))}
+          </div>
+          ${r.sourceUrl ? `<a class="ext-link" style="align-self:flex-start;" href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Source Link ↗</a>` : ""}
+          <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:4px;">
+            <button type="button" class="btn btn-sm btn-blue" onclick="approveAgentRecipe()">✓ Approve &amp; Add Recipe</button>
+            <button type="button" class="btn btn-sm" onclick="openAgentDraftInEditor()">Open in Editor</button>
+          </div>
+        </div>
+      `;
+    }
+
+    window.approveAgentRecipe = function() {
+      if (!agentDraftRecipe) return;
+      const item = hydrateRecipe({
+        ...agentDraftRecipe,
+        id: `r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+      });
+      app.recipes.push(item);
       persist();
-      renderProfiles();
-      toast(`Updated ${displayPersonName(k)} targets`);
+      renderRecipes();
+      agentHistory.push({ role: "agent", text: `Added "${item.name}" to your Recipes! Want to find or tweak another meal?` });
+      agentDraftRecipe = null;
+      renderAgentSheet();
+      toast(`Added "${item.name}"`);
+    };
+
+    window.openAgentDraftInEditor = function() {
+      if (!agentDraftRecipe) return;
+      const draft = JSON.parse(JSON.stringify(agentDraftRecipe));
+      closeSheet("agent-backdrop");
+      openRecipeForm();
+      applyFormSnapshot(draft);
+    };
+
+    window.sendAgentMessage = async function() {
+      const inp = document.getElementById("agent-input");
+      const text = (inp?.value || "").trim();
+      if (!text && !agentPendingImage) return;
+
+      const userLabel = text || `[Sent image: ${agentPendingImage?.name || "Photo"}]`;
+      agentHistory.push({ role: "user", text: userLabel });
+      if (inp) inp.value = "";
+      const attachedImg = agentPendingImage;
+      clearAgentImage();
+      renderAgentSheet();
+
+      const sendBtn = document.getElementById("agent-send-btn");
+      if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = "…"; }
+
+      try {
+        const apiKey = getGeminiKey();
+        if (apiKey) {
+          const systemPrompt =
+            "You are a batch meal-prep chef and nutrition assistant for a 2-person household planning multi-week batches.\n" +
+            "Your job:\n" +
+            "- Help discover high-protein, reheat-friendly meal prep recipes, parse URLs/text/images the user shares, and refine draft recipes based on feedback.\n" +
+            "- If the user asks for general ideas first, suggest 2-3 crisp options and ask which one they want drafted.\n" +
+            "- Whenever you propose or update a concrete recipe, populate the `recipe` object in your JSON response and ask in `reply` if they want to approve and add it or adjust servings/ingredients.\n" +
+            "- Use ONLY these categories: Breakfast, Lunch, Dinner, Snack.\n" +
+            "- Use ONLY these units: g, kg, oz, lb, ml, l, tsp, tbsp, cup, pcs, servings.\n" +
+            "- Use ONLY these aisles: Produce, Dairy & Eggs, Pantry & Grains, Sauces & Spices, Meat & Poultry, Frozen.\n" +
+            "- Never invent URLs. Only populate `sourceUrl` if the user provided that exact URL or it came directly from verified search grounding; otherwise set `sourceUrl` to \"\".\n" +
+            "- Return ONLY valid JSON with shape: { \"reply\": string, \"recipe\": null | { \"name\": string, \"category\": string, \"servings\": number, \"sourceUrl\": string, \"videoQuery\": string, \"steps\": string, \"ingredients\": [{ \"name\": string, \"qty\": number, \"unit\": string, \"aisle\": string, \"calories\": number, \"protein\": number, \"carbs\": number, \"fat\": number }] } }.";
+
+          const contextLines = [
+            `Person 1 target: ${app.people.p1.calories} kcal, ${app.people.p1.protein}g protein.`,
+            `Person 2 target: ${app.people.p2.calories} kcal, ${app.people.p2.protein}g protein.`,
+            agentDraftRecipe ? `Current draft recipe being discussed: ${JSON.stringify(agentDraftRecipe)}` : "",
+            "Recent conversation:",
+            ...agentHistory.slice(-6).map(m => `${m.role.toUpperCase()}: ${m.text}`)
+          ].filter(Boolean).join("\n");
+
+          const userParts = [{ text: `${systemPrompt}\n\n${contextLines}` }];
+          if (attachedImg) {
+            userParts.push({ inlineData: { mimeType: attachedImg.mimeType, data: attachedImg.data } });
+          }
+
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contents: [{ role: "user", parts: userParts }],
+                tools: [{ googleSearch: {} }, { urlContext: {} }],
+                generationConfig: { responseMimeType: "application/json" }
+              })
+            }
+          );
+
+          if (res.ok) {
+            const data = await res.json();
+            const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+            const parsed = JSON.parse(rawText);
+            if (parsed.recipe && typeof parsed.recipe === "object") {
+              agentDraftRecipe = hydrateRecipe(parsed.recipe);
+            }
+            agentHistory.push({
+              role: "agent",
+              text: String(parsed.reply || (agentDraftRecipe ? `Here is a draft for ${agentDraftRecipe.name}. Would you like to add it or tweak anything?` : "How would you like to adjust this recipe?"))
+            });
+            renderAgentSheet();
+            return;
+          }
+        }
+
+        // Offline / No-Key Smart Local Fallback
+        const urlMatch = text.match(/https?:\/\/[^\s]+/i);
+        const cleanTitle = urlMatch
+          ? decodeURIComponent(urlMatch[0].split("/").filter(Boolean).pop() || "Imported Web Recipe").replace(/[-_]+/g, " ").replace(/\b\w/g, c => c.toUpperCase())
+          : (text.slice(0, 48) || "Batch Prep Meal");
+        const est = localEstimate({
+          name: cleanTitle,
+          sourceUrl: urlMatch ? urlMatch[0] : "",
+          servings: agentDraftRecipe?.servings || 6
+        });
+        agentDraftRecipe = hydrateRecipe(est);
+        agentHistory.push({
+          role: "agent",
+          text: `${apiKey ? "Could not reach Gemini right now, so I created a local batch estimate" : "Tip: Add your Gemini API key in Profile for live web/URL/image parsing! Here is a local batch draft"} for "${agentDraftRecipe.name}". Want me to add it or open it in the editor?`
+        });
+        renderAgentSheet();
+      } catch (_) {
+        agentHistory.push({ role: "agent", text: "Something went wrong parsing that message. Try rephrasing or use + New Recipe." });
+        renderAgentSheet();
+      } finally {
+        if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = "Send"; }
+      }
     };
 
     /* =====================================================================
-       RECIPES & SMART AUTOFILL (ALL DROPDOWNS PROPERLY CLEARED ON NEW)
+       MANUAL RECIPE EDITOR & SMART AUTOFILL
        ===================================================================== */
     function readFormSnapshot() {
       const ingredients = [];
@@ -2933,7 +3331,7 @@
     window.openRecipeForm = function(id = null) {
       preAutofillSnapshot = null;
       document.getElementById("undo-autofill-btn")?.classList.add("hidden");
-      document.getElementById("recipe-modal-backdrop").classList.remove("hidden");
+      openSheet("recipe-modal-backdrop");
 
       const found = id ? app.recipes.find(x => x && x.id === id) : null;
       if (found) {
@@ -2944,7 +3342,6 @@
         return;
       }
 
-      // Clear ALL fields & ALL dropdowns (Category, Unit, Aisle) cleanly
       document.getElementById("recipe-form-title").textContent = "New Recipe";
       document.getElementById("form-recipe-id").value = "";
       document.getElementById("f-name").value = "";
@@ -2962,7 +3359,7 @@
       recalcFormMacros();
     };
 
-    window.closeRecipeForm = function() { document.getElementById("recipe-modal-backdrop").classList.add("hidden"); };
+    window.closeRecipeForm = function() { closeSheet("recipe-modal-backdrop"); };
 
     window.addIngredientField = function(ing = {}) {
       const wrap = document.getElementById("f-ingredients");
@@ -3018,7 +3415,7 @@
     function localEstimate(draft) {
       const title = (draft.name || "Balanced Meal").trim();
       const lower = title.toLowerCase();
-      const servings = Math.max(1, Math.min(12, Math.round(Number(draft.servings) || 4)));
+      const servings = Math.max(1, Math.min(16, Math.round(Number(draft.servings) || 6)));
 
       const inferredCategory =
         MEAL_SLOTS.includes(draft.category) ? draft.category :
@@ -3088,15 +3485,15 @@
 
         if (apiKey) {
           const prompt =
-            "You are a meal-prep chef and nutritionist. Complete or improve the recipe below with realistic meal-prep proportions for the whole batch.\n" +
+            "You are a meal-prep chef and nutritionist. Complete or improve the recipe below with realistic batch meal-prep proportions.\n" +
             "Rules:\n" +
             "1. Pick the best category from: Breakfast, Lunch, Dinner, Snack.\n" +
-            "2. Set realistic batch servings (e.g., 2 to 6).\n" +
+            "2. Set realistic batch servings (e.g., 4 to 8).\n" +
             "3. Include all needed ingredients with realistic units (g, kg, oz, lb, ml, l, tsp, tbsp, cup, pcs, servings) and quantities.\n" +
             "4. Set aisle to one of: Produce, Dairy & Eggs, Pantry & Grains, Sauces & Spices, Meat & Poultry, Frozen.\n" +
             "5. Provide realistic total calories, protein, carbs, and fat (in grams) for each ingredient's batch quantity.\n" +
             "6. Write clear step-by-step cooking and prep instructions in 'steps'.\n" +
-            "7. Set videoQuery to a clean YouTube search query, and set sourceUrl to \"\" unless you are 100% certain of a real URL.\n" +
+            "7. Set videoQuery to a clean YouTube search query, and set sourceUrl to \"\" unless the user already supplied a URL.\n" +
             "8. Return ONLY valid JSON matching: { name, category, servings, sourceUrl, videoQuery, steps, ingredients: [{ name, qty, unit, aisle, calories, protein, carbs, fat }] }.\n\n" +
             JSON.stringify(snap);
 
@@ -3264,11 +3661,102 @@
     };
 
     /* =====================================================================
-       GROCERY LIST & PREP DAY / PORTION GUIDE
+       PROFILE & TARGETS
        ===================================================================== */
-    function batchDemand() {
+    function renderProfiles() {
+      const wrap = document.getElementById("profiles-grid");
+      if (!wrap) return;
+      wrap.innerHTML = ["p1", "p2"].map(k => {
+        const p = app.people[k] || {};
+        const cal = Math.max(0, Number(p.calories) || 0);
+        const pro = Math.max(0, Number(p.protein) || 0);
+        const carb = Math.max(0, Number(p.carbs) || 0);
+        const fat = Math.max(0, Number(p.fat) || 0);
+        return `
+          <div class="person-card ${k}">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="person-tag ${k}">${k === "p1" ? "Person 1" : "Person 2"}</span>
+              <input type="text" class="control" style="font-weight:700;" value="${esc(p.name)}" onchange="setPersonField('${k}','name',this.value)" />
+            </div>
+            <div class="prep-sub-block stack" style="gap:10px;">
+              <div style="font-size:12px; font-weight:700; color:var(--text-secondary);">Quick Target Estimator</div>
+              <div class="cols-4">
+                <div class="field"><label>Sex</label>
+                  <select class="control" onchange="setPersonField('${k}','sex',this.value)">
+                    <option value="female" ${p.sex === "female" ? "selected" : ""}>Female</option>
+                    <option value="male" ${p.sex === "male" ? "selected" : ""}>Male</option>
+                  </select></div>
+                <div class="field"><label>Age</label><input type="number" class="control num" value="${esc(p.age ?? 30)}" onchange="setPersonField('${k}','age',Number(this.value))" /></div>
+                <div class="field"><label>Weight (lb)</label><input type="number" class="control num" value="${esc(p.weightLbs ?? 150)}" onchange="setPersonField('${k}','weightLbs',Number(this.value))" /></div>
+                <div class="field"><label>Height (ft/in)</label>
+                  <div style="display:flex; gap:4px;">
+                    <input type="number" class="control num" style="padding:0 6px;" value="${esc(p.heightFt ?? 5)}" onchange="setPersonField('${k}','heightFt',Number(this.value))" />
+                    <input type="number" class="control num" style="padding:0 6px;" value="${esc(p.heightIn ?? 6)}" onchange="setPersonField('${k}','heightIn',Number(this.value))" />
+                  </div></div>
+              </div>
+              <div class="cols-2">
+                <div class="field"><label>Activity</label>
+                  <select class="control" onchange="setPersonField('${k}','activity',Number(this.value))">
+                    <option value="1.2" ${p.activity === 1.2 ? "selected" : ""}>Sedentary (1.2×)</option>
+                    <option value="1.375" ${p.activity === 1.375 ? "selected" : ""}>Light (1.375×)</option>
+                    <option value="1.55" ${p.activity === 1.55 ? "selected" : ""}>Moderate (1.55×)</option>
+                    <option value="1.725" ${p.activity === 1.725 ? "selected" : ""}>Active (1.725×)</option>
+                  </select></div>
+                <div class="field"><label>Goal</label>
+                  <select class="control" onchange="setPersonField('${k}','goal',this.value)">
+                    <option value="lose" ${p.goal === "lose" ? "selected" : ""}>Cut (-450)</option>
+                    <option value="maintain" ${p.goal === "maintain" ? "selected" : ""}>Maintain</option>
+                    <option value="gain" ${p.goal === "gain" ? "selected" : ""}>Gain (+300)</option>
+                  </select></div>
+              </div>
+              <button type="button" class="btn btn-sm btn-primary" onclick="calcPersonMacros('${k}')">Apply Estimated Targets</button>
+            </div>
+            <div class="macro-grid num">
+              <div class="macro-cell"><label>Daily kcal</label><input type="number" min="0" step="10" value="${cal}" onchange="setPersonField('${k}','calories',Math.max(0,Number(this.value)||0))" /></div>
+              <div class="macro-cell"><label>Protein (g)</label><input type="number" min="0" step="1" value="${pro}" onchange="setPersonField('${k}','protein',Math.max(0,Number(this.value)||0))" /></div>
+              <div class="macro-cell"><label>Carbs (g)</label><input type="number" min="0" step="1" value="${carb}" onchange="setPersonField('${k}','carbs',Math.max(0,Number(this.value)||0))" /></div>
+              <div class="macro-cell"><label>Fat (g)</label><input type="number" min="0" step="1" value="${fat}" onchange="setPersonField('${k}','fat',Math.max(0,Number(this.value)||0))" /></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    window.setPersonField = function(k, field, val) {
+      app.people[k][field] = val;
+      if (app.autoFit) getWeekDates(app.activeWeekStart).forEach(iso => fitDayForPerson(iso, k));
+      persist();
+      renderProfiles();
+    };
+
+    window.calcPersonMacros = function(k) {
+      const p = app.people[k];
+      const kg = (Number(p.weightLbs) || 150) * 0.453592;
+      const cm = (((Number(p.heightFt) || 5) * 12) + (Number(p.heightIn) || 6)) * 2.54;
+      const age = Number(p.age) || 30;
+      let tdee = ((10 * kg) + (6.25 * cm) - (5 * age) + (p.sex === "male" ? 5 : -161)) * (Number(p.activity) || 1.375);
+      if (p.goal === "lose") tdee -= 450;
+      if (p.goal === "gain") tdee += 300;
+      const cal = Math.max(1200, Math.round(tdee / 10) * 10);
+      p.calories = cal;
+      p.protein = Math.round((cal * 0.35) / 4);
+      p.carbs = Math.round((cal * 0.40) / 4);
+      p.fat = Math.round((cal * 0.25) / 9);
+      if (app.autoFit) getWeekDates(app.activeWeekStart).forEach(iso => fitDayForPerson(iso, k));
+      persist();
+      renderProfiles();
+      toast(`Updated ${displayPersonName(k)} targets`);
+    };
+
+    /* =====================================================================
+       MULTI-WEEK GROCERY LIST & PREP DAY / PORTION GUIDE
+       ===================================================================== */
+    function batchDemandForScope() {
+      const { startIso, endIso } = getActiveBatchRange();
+      const scopeDates = getDatesInRange(startIso, endIso);
       const map = new Map();
-      Object.values(app.days || {}).forEach(dayRec => {
+      scopeDates.forEach(iso => {
+        const dayRec = app.days?.[iso];
         if (!dayRec) return;
         MEAL_SLOTS.forEach(s => {
           ["p1", "p2"].forEach(pk => {
@@ -3325,8 +3813,15 @@
       return `${Number(n.toFixed(2))} ${family === "count_srv" ? "servings" : "pcs"}`;
     }
 
+    function getScopedMap(rootObj, scopeKey) {
+      if (!rootObj[scopeKey] || typeof rootObj[scopeKey] !== "object") rootObj[scopeKey] = {};
+      return rootObj[scopeKey];
+    }
+
     function computeGroceryItems() {
-      const batches = batchDemand();
+      const scopeKey = getActiveBatchRange().key;
+      const scopeOnHand = getScopedMap(app.onHandByScope, scopeKey);
+      const batches = batchDemandForScope();
       const gMap = new Map();
       batches.forEach(({ recipe, totalSrv }) => {
         const mult = totalSrv / (recipe.servings > 0 ? recipe.servings : 1);
@@ -3343,7 +3838,7 @@
       });
 
       return Array.from(gMap.values()).map(it => {
-        const oh = app.onHand[it.id] || { qty: 0, unit: it.unit };
+        const oh = scopeOnHand[it.id] || { qty: 0, unit: it.unit };
         const ohUnit = MEASURE_UNITS.includes(oh.unit) ? oh.unit : it.unit;
         const ohNorm = toNorm(Number(oh.qty) || 0, ohUnit);
         const ohBase = ohNorm.family === it.family ? ohNorm.amount : 0;
@@ -3353,7 +3848,10 @@
     }
 
     function renderGrocery() {
-      const batches = batchDemand();
+      renderScopeBar("grocery-scope-bar");
+      const scopeKey = getActiveBatchRange().key;
+      const scopeChecked = getScopedMap(app.checkedByScope, scopeKey);
+      const batches = batchDemandForScope();
       const empty = document.getElementById("grocery-empty");
       const content = document.getElementById("grocery-content");
       if (!batches.length) { empty.classList.remove("hidden"); content.classList.add("hidden"); return; }
@@ -3373,7 +3871,7 @@
         <div class="aisle-card">
           <div class="aisle-header"><h4>${esc(a)}</h4><span class="cat-pill num">${byAisle[a].length}</span></div>
           ${byAisle[a].map(item => {
-            const done = Boolean(app.checked[item.id]);
+            const done = Boolean(scopeChecked[item.id]);
             const units = MEASURE_UNITS.filter(u => UNIT_META[u]?.family === item.family);
             return `
               <div class="grocery-row ${done ? "done" : ""}">
@@ -3399,7 +3897,8 @@
     }
 
     function renderPortions() {
-      const batches = batchDemand();
+      renderScopeBar("portions-scope-bar");
+      const batches = batchDemandForScope();
       const empty = document.getElementById("portions-empty");
       const content = document.getElementById("portions-content");
       if (!batches.length) { empty.classList.remove("hidden"); content.classList.add("hidden"); return; }
@@ -3412,7 +3911,6 @@
         const totalContainers = p1Count + p2Count;
         const yt = ytSearchUrl(recipe.videoQuery || `how to make ${recipe.name}`);
 
-        // Whole batch ingredients scaled to total scheduled servings with multi-unit readout
         const batchIngHtml = (recipe.ingredients || []).map(ing => {
           const scaledQty = (Number(ing.qty) || 0) * batchMult;
           const norm = toNorm(scaledQty, ing.unit);
@@ -3421,7 +3919,6 @@
           return `<li><strong class="num">${esc(readout)}</strong> ${esc(ing.name)} <span style="color:var(--text-muted); font-size:12px;">(${scaledCal} kcal)</span></li>`;
         }).join("");
 
-        // Per-person container & ingredient weight breakdown
         const buildPersonPortionCard = (pk, personName, containerCount, personTotalSrv) => {
           const avgSrvPerContainer = containerCount > 0 ? personTotalSrv / containerCount : 0;
           const perContainerFactor = avgSrvPerContainer / baseSrv;
@@ -3500,21 +3997,41 @@
       }).join("");
     }
 
-    window.setOnHandQty = function(k, v) { app.onHand[k] = { ...(app.onHand[k] || { unit: "oz" }), qty: Math.max(0, Number(v) || 0) }; persist(); renderGrocery(); };
-    window.setOnHandUnit = function(k, u) {
-      const prev = app.onHand[k] || { qty: 0, unit: "oz" };
-      const a = UNIT_META[prev.unit], b = UNIT_META[u];
-      const nextQ = (a && b && a.family === b.family) ? Number(((prev.qty * a.toBase) / b.toBase).toFixed(2)) : prev.qty;
-      app.onHand[k] = { qty: nextQ, unit: u };
+    window.setOnHandQty = function(k, v) {
+      const sk = getActiveBatchRange().key;
+      const m = getScopedMap(app.onHandByScope, sk);
+      m[k] = { ...(m[k] || { unit: "oz" }), qty: Math.max(0, Number(v) || 0) };
       persist(); renderGrocery();
     };
-    window.clearOnHandQuantities = function() { app.onHand = {}; persist(); renderGrocery(); toast("Cleared on-hand"); };
-    window.toggleCheck = function(k, c) { app.checked[k] = Boolean(c); persist(); renderGrocery(); };
-    window.resetGroceryChecks = function() { app.checked = {}; persist(); renderGrocery(); toast("Unchecked all"); };
+    window.setOnHandUnit = function(k, u) {
+      const sk = getActiveBatchRange().key;
+      const m = getScopedMap(app.onHandByScope, sk);
+      const prev = m[k] || { qty: 0, unit: "oz" };
+      const a = UNIT_META[prev.unit], b = UNIT_META[u];
+      const nextQ = (a && b && a.family === b.family) ? Number(((prev.qty * a.toBase) / b.toBase).toFixed(2)) : prev.qty;
+      m[k] = { qty: nextQ, unit: u };
+      persist(); renderGrocery();
+    };
+    window.clearOnHandQuantities = function() {
+      const sk = getActiveBatchRange().key;
+      app.onHandByScope[sk] = {};
+      persist(); renderGrocery(); toast("Cleared on-hand");
+    };
+    window.toggleCheck = function(k, c) {
+      const sk = getActiveBatchRange().key;
+      getScopedMap(app.checkedByScope, sk)[k] = Boolean(c);
+      persist(); renderGrocery();
+    };
+    window.resetGroceryChecks = function() {
+      const sk = getActiveBatchRange().key;
+      app.checkedByScope[sk] = {};
+      persist(); renderGrocery(); toast("Unchecked all");
+    };
     window.copyGroceryList = function() {
+      const { startIso, endIso } = getActiveBatchRange();
       const items = computeGroceryItems().filter(i => i.buyBase > 0);
       if (!items.length) return toast("Nothing to buy", true);
-      navigator.clipboard?.writeText(["Groceries:", ...items.map(i => `- ${i.buyLabel} ${i.name}`)].join("\n"))
+      navigator.clipboard?.writeText([`Groceries (${formatHumanDate(startIso)} – ${formatHumanDate(endIso)}):`, ...items.map(i => `- ${i.buyLabel} ${i.name}`)].join("\n"))
         .then(() => toast("Copied grocery list")).catch(() => toast("Copy failed", true));
     };
 
@@ -3542,12 +4059,11 @@
     window.triggerPrint = function() { window.print(); };
 
     function confirmAction(title, body, cb) {
-      const bd = document.getElementById("confirm-backdrop");
       document.getElementById("conf-title").textContent = title;
       document.getElementById("conf-body").textContent = body;
-      document.getElementById("conf-cancel").onclick = () => bd.classList.add("hidden");
-      document.getElementById("conf-ok").onclick = () => { bd.classList.add("hidden"); cb(); };
-      bd.classList.remove("hidden");
+      document.getElementById("conf-cancel").onclick = () => closeSheet("confirm-backdrop");
+      document.getElementById("conf-ok").onclick = () => { closeSheet("confirm-backdrop"); cb(); };
+      openSheet("confirm-backdrop");
     }
 
     function esc(v) {
@@ -3578,7 +4094,9 @@
         if (saved) app = normalizeState(JSON.parse(saved));
       } catch (_) {}
       goTab(app.tab || "planner");
-      bindCloudRoom();
+      if (checkRoomUnlocked()) {
+        bindCloudRoom();
+      }
     });
   </script>
 </body>
