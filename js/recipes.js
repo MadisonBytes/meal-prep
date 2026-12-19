@@ -1,4 +1,4 @@
-import { AISLES, MEASURE_UNITS, RECIPE_CATEGORIES } from "./config.js";
+import { AISLES, APPROX_GRAMS_PER_UNIT, MEASURE_UNITS, RECIPE_CATEGORIES } from "./config.js";
 import { confirmAction, esc, openSheet, renderPersonDotsBadge, sanitizeUrl, toast, ytSearchUrl } from "./utils.js";
 import { hydrateRecipe } from "./models.js";
 import { app, getGeminiKey, persist } from "./state.js";
@@ -229,6 +229,145 @@ window.openRecipeForm = function(id = null) {
 
 window.closeRecipeForm = function() { closeSheet("recipe-modal-backdrop"); };
 
+const WEIGHT_TO_GRAMS = { g: 1, kg: 1000, oz: 28.3495, lb: 453.592 };
+const VOLUME_TO_ML = { ml: 1, l: 1000, tsp: 4.92892, tbsp: 14.7868, "fl oz": 29.5735, cup: 236.588, pint: 473.176, quart: 946.353, gal: 3785.41 };
+const COUNT_UNITS = new Set(["pcs", "servings"]);
+
+function unitConversionRatio(newQty, newUnit, baseQty, baseUnit) {
+  if (!(baseQty > 0) || !(newQty >= 0)) return null;
+  if (newQty === 0) return 0;
+  if (!newUnit || !baseUnit || newUnit === baseUnit) return newQty / baseQty;
+  if (WEIGHT_TO_GRAMS[newUnit] && WEIGHT_TO_GRAMS[baseUnit]) {
+    return (newQty * WEIGHT_TO_GRAMS[newUnit]) / (baseQty * WEIGHT_TO_GRAMS[baseUnit]);
+  }
+  if (VOLUME_TO_ML[newUnit] && VOLUME_TO_ML[baseUnit]) {
+    return (newQty * VOLUME_TO_ML[newUnit]) / (baseQty * VOLUME_TO_ML[baseUnit]);
+  }
+  if (!COUNT_UNITS.has(newUnit) && !COUNT_UNITS.has(baseUnit) && APPROX_GRAMS_PER_UNIT[newUnit] && APPROX_GRAMS_PER_UNIT[baseUnit]) {
+    return (newQty * APPROX_GRAMS_PER_UNIT[newUnit]) / (baseQty * APPROX_GRAMS_PER_UNIT[baseUnit]);
+  }
+  return null;
+}
+
+function findKnownIngredientNutrition(rawName) {
+  const target = String(rawName || "").trim().toLowerCase();
+  if (!target) return null;
+  for (const r of app.recipes) {
+    for (const ing of (r?.ingredients || [])) {
+      if (!ing) continue;
+      if (String(ing.name || "").trim().toLowerCase() !== target) continue;
+      const qty = Number(ing.qty) || 0;
+      const cal = Number(ing.calories) || 0;
+      const pro = Number(ing.protein) || 0;
+      const carb = Number(ing.carbs) || 0;
+      const fat = Number(ing.fat) || 0;
+      if (qty > 0 && (cal > 0 || pro > 0 || carb > 0 || fat > 0)) {
+        return {
+          qty,
+          unit: MEASURE_UNITS.includes(ing.unit) ? ing.unit : "oz",
+          aisle: AISLES.includes(ing.aisle) ? ing.aisle : "",
+          cal,
+          pro,
+          carb,
+          fat
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function captureIngredientBaseline(row) {
+  if (!row) return;
+  const qty = Number(row.querySelector(".i-qty")?.value) || 0;
+  const unit = row.querySelector(".i-unit")?.value || "";
+  const cal = Number(row.querySelector(".i-cal")?.value) || 0;
+  const pro = Number(row.querySelector(".i-pro")?.value) || 0;
+  const carb = Number(row.querySelector(".i-carb")?.value) || 0;
+  const fat = Number(row.querySelector(".i-fat")?.value) || 0;
+  if (qty > 0 && (cal > 0 || pro > 0 || carb > 0 || fat > 0)) {
+    row._nutrBase = { qty, unit, cal, pro, carb, fat };
+  }
+}
+
+window.onIngredientMacroInput = function(el) {
+  const row = el?.closest?.(".ing-macro-card");
+  captureIngredientBaseline(row);
+  recalcFormMacros();
+};
+
+window.onIngredientPortionChange = function(el) {
+  const row = el?.closest?.(".ing-macro-card");
+  if (!row) {
+    recalcFormMacros();
+    return;
+  }
+
+  const qtyRaw = row.querySelector(".i-qty")?.value;
+  const newQty = Math.max(0, Number(qtyRaw) || 0);
+  const newUnit = row.querySelector(".i-unit")?.value || "";
+
+  if (!row._nutrBase) {
+    const known = findKnownIngredientNutrition(row.querySelector(".i-name")?.value);
+    if (known) {
+      row._nutrBase = { qty: known.qty, unit: known.unit, cal: known.cal, pro: known.pro, carb: known.carb, fat: known.fat };
+      const aisleEl = row.querySelector(".i-aisle");
+      if (aisleEl && !aisleEl.value && known.aisle) {
+        aisleEl.value = known.aisle;
+        aisleEl.classList.remove("blank-select");
+      }
+    }
+  }
+
+  if (row._nutrBase) {
+    const ratio = unitConversionRatio(newQty, newUnit, row._nutrBase.qty, row._nutrBase.unit);
+    if (ratio !== null) {
+      const roundMacro = (v) => Math.round(v * 10) / 10;
+      row.querySelector(".i-cal").value = Math.round(row._nutrBase.cal * ratio);
+      row.querySelector(".i-pro").value = roundMacro(row._nutrBase.pro * ratio);
+      row.querySelector(".i-carb").value = roundMacro(row._nutrBase.carb * ratio);
+      row.querySelector(".i-fat").value = roundMacro(row._nutrBase.fat * ratio);
+    } else if (newQty > 0) {
+      captureIngredientBaseline(row);
+    }
+  }
+
+  recalcFormMacros();
+};
+
+window.onIngredientNameChange = function(el) {
+  const row = el?.closest?.(".ing-macro-card");
+  if (row) {
+    const hasMacros =
+      (Number(row.querySelector(".i-cal")?.value) || 0) > 0 ||
+      (Number(row.querySelector(".i-pro")?.value) || 0) > 0 ||
+      (Number(row.querySelector(".i-carb")?.value) || 0) > 0 ||
+      (Number(row.querySelector(".i-fat")?.value) || 0) > 0;
+
+    if (!hasMacros) {
+      const known = findKnownIngredientNutrition(el.value);
+      if (known) {
+        row._nutrBase = { qty: known.qty, unit: known.unit, cal: known.cal, pro: known.pro, carb: known.carb, fat: known.fat };
+        const aisleEl = row.querySelector(".i-aisle");
+        if (aisleEl && !aisleEl.value && known.aisle) {
+          aisleEl.value = known.aisle;
+          aisleEl.classList.remove("blank-select");
+        }
+        const unitEl = row.querySelector(".i-unit");
+        if (unitEl && !unitEl.value && known.unit) {
+          unitEl.value = known.unit;
+          unitEl.classList.remove("blank-select");
+        }
+        if ((Number(row.querySelector(".i-qty")?.value) || 0) > 0) {
+          onIngredientPortionChange(el);
+          return;
+        }
+      }
+    }
+  }
+  recalcFormMacros();
+};
+
 window.addIngredientField = function(ing = {}) {
   const wrap = document.getElementById("f-ingredients");
   const row = document.createElement("div");
@@ -237,10 +376,10 @@ window.addIngredientField = function(ing = {}) {
   row.className = "ing-macro-card";
   row.innerHTML = `
     <div class="ing-top-grid">
-      <div class="full"><input type="text" list="existing-ingredients-datalist" class="control i-name" placeholder="Ingredient name" value="${esc(ing.name || "")}" oninput="recalcFormMacros()" /></div>
-      <div><input type="number" class="control i-qty num" step="any" min="0" placeholder="Qty" value="${ing.qty ?? ""}" oninput="recalcFormMacros()" /></div>
+      <div class="full"><input type="text" list="existing-ingredients-datalist" class="control i-name" placeholder="Ingredient name" value="${esc(ing.name || "")}" oninput="onIngredientNameChange(this)" /></div>
+      <div><input type="number" class="control i-qty num" step="any" min="0" placeholder="Qty" value="${ing.qty ?? ""}" oninput="onIngredientPortionChange(this)" /></div>
       <div>
-        <select class="control i-unit ${unitVal ? "" : "blank-select"}" onchange="this.classList.toggle('blank-select', !this.value); recalcFormMacros();">
+        <select class="control i-unit ${unitVal ? "" : "blank-select"}" onchange="this.classList.toggle('blank-select', !this.value); onIngredientPortionChange(this);">
           <option value="" disabled ${unitVal ? "" : "selected"}>Unit…</option>
           ${MEASURE_UNITS.map(u => `<option value="${u}" ${unitVal === u ? "selected" : ""}>${u}</option>`).join("")}
         </select>
@@ -254,12 +393,13 @@ window.addIngredientField = function(ing = {}) {
       <div><button type="button" class="btn btn-sm btn-danger-tint" onclick="this.closest('.ing-macro-card').remove(); recalcFormMacros();">✕</button></div>
     </div>
     <div class="ing-bottom-grid num">
-      <div class="mini-field"><span>Est. kcal</span><input type="number" class="control i-cal num" style="min-height:36px;" min="0" step="1" value="${ing.calories ?? ""}" placeholder="0" oninput="recalcFormMacros()" /></div>
-      <div class="mini-field"><span>Protein (g)</span><input type="number" class="control i-pro num" style="min-height:36px;" min="0" step="0.5" value="${ing.protein ?? ""}" placeholder="0" oninput="recalcFormMacros()" /></div>
-      <div class="mini-field"><span>Carbs (g)</span><input type="number" class="control i-carb num" style="min-height:36px;" min="0" step="0.5" value="${ing.carbs ?? ""}" placeholder="0" oninput="recalcFormMacros()" /></div>
-      <div class="mini-field"><span>Fat (g)</span><input type="number" class="control i-fat num" style="min-height:36px;" min="0" step="0.5" value="${ing.fat ?? ""}" placeholder="0" oninput="recalcFormMacros()" /></div>
+      <div class="mini-field"><span>Est. kcal</span><input type="number" class="control i-cal num" style="min-height:36px;" min="0" step="1" value="${ing.calories ?? ""}" placeholder="0" oninput="onIngredientMacroInput(this)" /></div>
+      <div class="mini-field"><span>Protein (g)</span><input type="number" class="control i-pro num" style="min-height:36px;" min="0" step="any" value="${ing.protein ?? ""}" placeholder="0" oninput="onIngredientMacroInput(this)" /></div>
+      <div class="mini-field"><span>Carbs (g)</span><input type="number" class="control i-carb num" style="min-height:36px;" min="0" step="any" value="${ing.carbs ?? ""}" placeholder="0" oninput="onIngredientMacroInput(this)" /></div>
+      <div class="mini-field"><span>Fat (g)</span><input type="number" class="control i-fat num" style="min-height:36px;" min="0" step="any" value="${ing.fat ?? ""}" placeholder="0" oninput="onIngredientMacroInput(this)" /></div>
     </div>
   `;
+  captureIngredientBaseline(row);
   wrap.appendChild(row);
 };
 

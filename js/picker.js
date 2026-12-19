@@ -1,9 +1,9 @@
 import { DAY_NAMES, RECIPE_CATEGORIES, SLOT_CALORIE_WEIGHTS } from "./config.js";
 import { confirmAction, esc, openSheet, renderPersonDotsBadge, toast } from "./utils.js";
-import { addDaysIso, formatHumanDate, getDowIndex, parseIsoDate } from "./dates.js";
+import { addDaysIso, formatHumanDate, getDowIndex, getMondayIso, getWeekDates, parseIsoDate } from "./dates.js";
 import { emptyDayRecord, getPersonSlotList, hydrateRecipe } from "./models.js";
 import { app, persist } from "./state.js";
-import { dayTotals, displayPersonName, fitDayForPerson, renderPlanner, snapPortions } from "./calendar.js";
+import { balancePortionsForDates, balanceWeekForIso, dayTotals, displayPersonName, renderPlanner, snapPortions } from "./calendar.js";
 
 /* =====================================================================
    CHICK-FIL-A STYLE 3-STEP MEAL BUILDER (MEAL -> SIDE -> DAYS & PEOPLE)
@@ -619,10 +619,13 @@ function applyMealAssignment(targetDays, slot, primaryIso, primaryPk, primaryIdx
           sides: nextSides
         };
       }
-
-      if (app.autoFit) fitDayForPerson(dIso, pk);
     });
   });
+
+  if (app.autoFit) {
+    const affectedWeeks = new Set(targetDays.map(dIso => getMondayIso(dIso)));
+    affectedWeeks.forEach(mon => balancePortionsForDates(getWeekDates(mon)));
+  }
 }
 
 window.confirmPickerMealBuilder = function() {
@@ -710,7 +713,7 @@ window.clearSlotMeal = function(iso, slot, pk, idx = 0) {
     app.days[iso]._cleared[`${pk}:${slot}`] = true;
     rec[pk] = null;
   }
-  if (app.autoFit) fitDayForPerson(iso, pk);
+  if (app.autoFit) balanceWeekForIso(iso);
   persist();
   renderPlanner();
 };

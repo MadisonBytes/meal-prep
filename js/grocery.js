@@ -43,7 +43,12 @@ export function batchDemandForScope() {
     });
   });
 
-  return Array.from(map.values());
+  return Array.from(map.values()).map(item => {
+    const srv = item.recipe.servings > 0 ? item.recipe.servings : 1;
+    const batchMult = Math.max(1, Math.ceil((item.totalSrv / srv) - 1e-6));
+    const batchTotalSrv = batchMult * srv;
+    return { ...item, batchMult, batchTotalSrv };
+  });
 }
 
 export function toNorm(qty, unit) {
@@ -150,8 +155,8 @@ function computeGroceryItems() {
 
   // Step 1: Merge exact cleaned ingredient names across recipes (even if units differ!)
   const itemMap = new Map();
-  batches.forEach(({ recipe, totalSrv }) => {
-    const mult = totalSrv / (recipe.servings > 0 ? recipe.servings : 1);
+  batches.forEach(({ recipe, batchMult }) => {
+    const mult = batchMult;
     (recipe.ingredients || []).forEach(ing => {
       if (!ing) return;
       const displayName = String(ing.name || "").trim() || "Ingredient";

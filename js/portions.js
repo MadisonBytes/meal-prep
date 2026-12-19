@@ -23,7 +23,8 @@ export function renderPortions() {
   document.getElementById("portions-content").innerHTML = batches.map(b => {
     const r = b.recipe;
     const srv = r.servings > 0 ? r.servings : 1;
-    const mult = b.totalSrv / srv;
+    const mult = b.batchMult || Math.max(1, Math.ceil((b.totalSrv / srv) - 1e-6));
+    const batchTotalSrv = mult * srv;
 
     const batchIngHtml = (r.ingredients || []).map(ing => {
       const norm = toNorm((Number(ing.qty) || 0) * mult, ing.unit);
@@ -60,7 +61,7 @@ export function renderPortions() {
           <div>
             <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
               <span class="cat-pill">${esc(r.category)}</span>
-              <span class="cat-pill num">${Number(mult.toFixed(2))}× recipe batch (${Number(b.totalSrv.toFixed(2))} total srv)</span>
+              <span class="cat-pill num">${mult}× recipe batch (${Number(batchTotalSrv.toFixed(2))} batch srv${Math.abs(batchTotalSrv - b.totalSrv) > 0.02 ? ` • ${Number(b.totalSrv.toFixed(2))} scheduled` : ""})</span>
             </div>
             <h3 style="margin:0; font-size:19px; font-weight:800;">${esc(r.name)}</h3>
           </div>

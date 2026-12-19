@@ -1,6 +1,6 @@
 import { DAY_NAMES, MEAL_SLOTS, SLOT_CALORIE_WEIGHTS } from "./config.js";
 import { confirmAction, esc, toast } from "./utils.js";
-import { addDaysIso, currentMondayIso, formatHumanDate, getDowIndex, getWeekDates, parseIsoDate, todayIso } from "./dates.js";
+import { addDaysIso, currentMondayIso, formatHumanDate, getDowIndex, getMondayIso, getWeekDates, parseIsoDate, todayIso } from "./dates.js";
 import { emptyDayRecord, getPersonSlotList, hydrateRecipe, normalizeWeeklyTemplate, sampleRecipes } from "./models.js";
 import { app, applyPinnedTemplatesForDates, persist } from "./state.js";
 
@@ -126,73 +126,156 @@ export function snapPortions(raw) {
   return Math.round(Math.min(6, Math.max(0.25, Number(raw) || 1)) * 4) / 4;
 }
 
-export function fitDayForPerson(iso, pk) {
-  const dayRec = app.days?.[iso];
-  if (!dayRec) return 0;
-  const goal = Math.max(200, Number(app.people?.[pk]?.calories) || 2000);
-  const items = [];
-  let totalW = 0;
+function distributeWholeBatchPortions(occurrences, totalTargetSrv) {
+  const n = occurrences.length;
+  if (!n) return 0;
 
-  MEAL_SLOTS.forEach(s => {
-    const entries = getPersonSlotList(dayRec[s], pk, s).filter(e => e?.recipeId);
-    if (!entries.length) return;
-    const w = (SLOT_CALORIE_WEIGHTS[s] || 0.25) / entries.length;
-    entries.forEach(entry => {
-      const raw = app.recipes.find(x => x && x.id === entry.recipeId);
-      if (!raw) return;
-      const r = hydrateRecipe(raw);
-      const mainPerSrv = r.totalCalories / (r.servings > 0 ? r.servings : 1);
+  const totalCents = Math.max(n, Math.round(totalTargetSrv * 100));
+  const totalWeight = occurrences.reduce((acc, o) => acc + o.weight, 0);
 
-      // Combined calories of main + sides at current ratio so Auto-Fit & Balance scale both together
-      const curMainPort = entry.portions || 1;
-      let bundleCurCal = mainPerSrv * curMainPort;
-      (entry.sides || []).forEach(side => {
-        const sr = app.recipes.find(x => x && x.id === side.recipeId);
-        if (sr) {
-          const hs = hydrateRecipe(sr);
-          bundleCurCal += (hs.totalCalories / (hs.servings > 0 ? hs.servings : 1)) * (side.portions || 1);
-        }
-      });
-
-      if (mainPerSrv > 0 && bundleCurCal > 0) {
-        items.push({ entry, mainPerSrv, bundleCurCal, curMainPort, w });
-        totalW += w;
-      }
-    });
+  const items = occurrences.map((o, idx) => {
+    const share = totalWeight > 0 ? (o.weight / totalWeight) * totalCents : (totalCents / n);
+    const base = Math.max(1, Math.floor(share));
+    return { occ: o, idx, base, rem: share - Math.floor(share) };
   });
 
-  if (!items.length || totalW <= 0) return 0;
-  let changed = 0, rem = goal;
+  const diff = totalCents - items.reduce((acc, it) => acc + it.base, 0);
+  if (diff > 0) {
+    const order = [...items].sort((a, b) => (b.rem - a.rem) || (b.occ.weight - a.occ.weight) || (a.idx - b.idx));
+    for (let i = 0; i < diff; i++) {
+      order[i % order.length].base += 1;
+    }
+  } else if (diff < 0) {
+    const order = [...items].sort((a, b) => (b.base - a.base) || (a.rem - b.rem));
+    let toTrim = -diff;
+    for (let i = 0; i < order.length && toTrim > 0; i++) {
+      const canTrim = Math.min(toTrim, order[i].base - 1);
+      order[i].base -= canTrim;
+      toTrim -= canTrim;
+    }
+  }
 
-  items.forEach((it, idx) => {
-    const target = idx === items.length - 1 ? Math.max(120, rem) : Math.max(120, goal * (it.w / totalW));
-    const scale = target / it.bundleCurCal;
-    const nextMainP = snapPortions(it.curMainPort * scale);
-    const actualFactor = it.curMainPort > 0 ? (nextMainP / it.curMainPort) : scale;
-
-    if (it.entry.portions !== nextMainP) {
-      it.entry.portions = nextMainP;
+  let changed = 0;
+  items.forEach(({ occ, base }) => {
+    const nextPortion = Number((base / 100).toFixed(2));
+    if (occ.ref.portions !== nextPortion) {
+      occ.ref.portions = nextPortion;
       changed++;
     }
+  });
+  return changed;
+}
 
-    // Scale attached sides by the same ratio
-    (it.entry.sides || []).forEach(side => {
-      const nextSideP = snapPortions((side.portions || 1) * actualFactor);
-      if (side.portions !== nextSideP) {
-        side.portions = nextSideP;
-        changed++;
-      }
+export function balancePortionsForDates(dates) {
+  const recipeCache = new Map();
+  const getHydrated = (id) => {
+    if (!id) return null;
+    if (!recipeCache.has(id)) {
+      const raw = app.recipes.find(x => x && x.id === id);
+      recipeCache.set(id, raw ? hydrateRecipe(raw) : null);
+    }
+    return recipeCache.get(id);
+  };
+
+  const byRecipe = new Map();
+  const pushOcc = (recipeId, occ) => {
+    if (!byRecipe.has(recipeId)) byRecipe.set(recipeId, []);
+    byRecipe.get(recipeId).push(occ);
+  };
+
+  dates.forEach(iso => {
+    const dayRec = app.days?.[iso];
+    if (!dayRec) return;
+
+    ["p1", "p2"].forEach(pk => {
+      const goal = Math.max(200, Number(app.people?.[pk]?.calories) || 2000);
+      const dayEntries = [];
+      let totalW = 0;
+
+      MEAL_SLOTS.forEach(slot => {
+        const entries = getPersonSlotList(dayRec[slot], pk, slot).filter(e => e?.recipeId);
+        if (!entries.length) return;
+        const w = (SLOT_CALORIE_WEIGHTS[slot] || 0.25) / entries.length;
+        entries.forEach(entry => {
+          const mainR = getHydrated(entry.recipeId);
+          if (!mainR) return;
+          dayEntries.push({ entry, mainR, w });
+          totalW += w;
+        });
+      });
+
+      if (!dayEntries.length || totalW <= 0) return;
+
+      dayEntries.forEach(({ entry, mainR, w }) => {
+        const entryTargetCal = goal * (w / totalW);
+        const mainSrv = mainR.servings > 0 ? mainR.servings : 1;
+        const mainCalPerSrv = mainR.totalCalories / mainSrv;
+
+        const validSides = (entry.sides || [])
+          .map(side => ({ side, sideR: getHydrated(side?.recipeId) }))
+          .filter(x => x.side && x.sideR);
+
+        const sidesCalPerSrv = validSides.map(({ sideR }) => {
+          const sSrv = sideR.servings > 0 ? sideR.servings : 1;
+          return sideR.totalCalories / sSrv;
+        });
+
+        const bundleUnitCal = mainCalPerSrv + sidesCalPerSrv.reduce((a, b) => a + b, 0);
+        const itemCount = 1 + validSides.length;
+
+        const mainShareCal = bundleUnitCal > 0
+          ? entryTargetCal * (mainCalPerSrv / bundleUnitCal)
+          : entryTargetCal / itemCount;
+        const mainIdealSrv = mainCalPerSrv > 0 ? (mainShareCal / mainCalPerSrv) : (mainShareCal / 500);
+
+        pushOcc(mainR.id, {
+          ref: entry,
+          idealSrv: mainIdealSrv,
+          weight: Math.max(0.01, mainShareCal)
+        });
+
+        validSides.forEach(({ side, sideR }, idx) => {
+          const sCal = sidesCalPerSrv[idx];
+          const sideShareCal = bundleUnitCal > 0
+            ? entryTargetCal * (sCal / bundleUnitCal)
+            : entryTargetCal / itemCount;
+          const sideIdealSrv = sCal > 0 ? (sideShareCal / sCal) : (sideShareCal / 150);
+
+          pushOcc(sideR.id, {
+            ref: side,
+            idealSrv: sideIdealSrv,
+            weight: Math.max(0.01, sideShareCal)
+          });
+        });
+      });
     });
-
-    rem -= macrosForEntryWithSides(it.entry).calories;
   });
 
-  return changed;
+  let changed = 0;
+  byRecipe.forEach((occs, recipeId) => {
+    const r = getHydrated(recipeId);
+    if (!r || !occs.length) return;
+    const srvPerBatch = r.servings > 0 ? r.servings : 1;
+    const idealTotalSrv = occs.reduce((acc, o) => acc + o.idealSrv, 0);
+    const batchMult = Math.max(1, Math.round(idealTotalSrv / srvPerBatch));
+    const totalTargetSrv = batchMult * srvPerBatch;
+    changed += distributeWholeBatchPortions(occs, totalTargetSrv);
+  });
+
+  return { changed, recipeCount: byRecipe.size };
+}
+
+export function balanceWeekForIso(iso) {
+  return balancePortionsForDates(getWeekDates(getMondayIso(iso)));
+}
+
+export function fitDayForPerson(iso, _pk) {
+  return balanceWeekForIso(iso).changed;
 }
 
 window.toggleAutoFit = function(en) {
   app.autoFit = Boolean(en);
-  if (app.autoFit) getWeekDates(app.activeWeekStart).forEach(iso => { fitDayForPerson(iso, "p1"); fitDayForPerson(iso, "p2"); });
+  if (app.autoFit) balancePortionsForDates(getWeekDates(app.activeWeekStart));
   persist();
   renderPlanner();
 };
@@ -269,20 +352,20 @@ window.smartFillEmpty = function() {
     });
   });
 
+  if (count > 0) {
+    balancePortionsForDates(getWeekDates(app.activeWeekStart));
+  }
+
   persist();
   renderPlanner();
   toast(count ? `Filled ${count} empty slot(s)` : "No empty template slots to fill");
 };
 
 window.balanceWeekPortions = function() {
-  let changed = 0;
-  getWeekDates(app.activeWeekStart).forEach(iso => {
-    changed += fitDayForPerson(iso, "p1");
-    changed += fitDayForPerson(iso, "p2");
-  });
+  const { changed, recipeCount } = balancePortionsForDates(getWeekDates(app.activeWeekStart));
   persist();
   renderPlanner();
-  toast(changed ? `Balanced portions across ${changed} item(s)` : "Portions already balanced");
+  toast(changed ? `Balanced ${recipeCount} recipe(s) into whole batches across ${changed} item(s)` : "Portions already balanced");
 };
 
 window.clearCurrentWeek = function() {
@@ -360,7 +443,7 @@ function renderPersonSlotBox(iso, slot, pk, label, isTemplateEnabled, templateSn
             <div class="portion-stepper-row">
               <div class="ios-stepper num">
                 <button type="button" ${hasR ? "" : "disabled"} onclick="stepSlotPortions('${iso}', '${slot}', '${pk}', -0.25, ${idx})">−</button>
-                <input type="number" step="0.25" min="0.25" max="20" value="${port}" ${hasR ? "" : "disabled"}
+                <input type="number" step="any" min="0.01" max="20" value="${port}" ${hasR ? "" : "disabled"}
                   onchange="inlineSetPortions('${iso}', '${slot}', '${pk}', this.value, ${idx})" />
                 <button type="button" ${hasR ? "" : "disabled"} onclick="stepSlotPortions('${iso}', '${slot}', '${pk}', 0.25, ${idx})">+</button>
               </div>
@@ -383,7 +466,7 @@ function renderPersonSlotBox(iso, slot, pk, label, isTemplateEnabled, templateSn
                       <div style="display:flex; align-items:center; gap:6px;" class="num">
                         <div class="ios-stepper" style="height:28px;">
                           <button type="button" style="width:24px; height:28px; font-size:14px;" onclick="stepSidePortions('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx}, -0.25)">−</button>
-                          <input type="number" style="width:44px; height:28px; font-size:13px;" step="0.25" min="0.25" max="20" value="${side.portions ?? 1}"
+                          <input type="number" style="width:44px; height:28px; font-size:13px;" step="any" min="0.01" max="20" value="${side.portions ?? 1}"
                             onchange="setSidePortions('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx}, this.value)" />
                           <button type="button" style="width:24px; height:28px; font-size:14px;" onclick="stepSidePortions('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx}, 0.25)">+</button>
                         </div>
@@ -530,7 +613,7 @@ window.attachSideToSlot = function(iso, slot, pk, idx, sideRecipeId) {
   if (!entry?.recipeId) return;
   if (!Array.isArray(entry.sides)) entry.sides = [];
   entry.sides.push({ recipeId: sideRecipeId, portions: 1 });
-  if (app.autoFit) fitDayForPerson(iso, pk);
+  if (app.autoFit) balanceWeekForIso(iso);
   persist();
   renderPlanner();
 };
@@ -541,7 +624,7 @@ window.removeSideFromSlot = function(iso, slot, pk, idx, sideIdx) {
     : app.days?.[iso]?.[slot]?.[pk];
   if (!entry?.sides) return;
   entry.sides.splice(sideIdx, 1);
-  if (app.autoFit) fitDayForPerson(iso, pk);
+  if (app.autoFit) balanceWeekForIso(iso);
   persist();
   renderPlanner();
 };
