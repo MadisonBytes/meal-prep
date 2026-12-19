@@ -83,17 +83,11 @@
       <!-- Per-Person Calorie Summary -->
       <div id="calendar-calorie-summary" class="ios-card cal-summary-card num"></div>
 
-      <!-- View Switcher & Week Filter -->
+      <!-- Week Filter Pills (Multi-Week Sessions Only) -->
       <div id="planner-view-controls" class="planner-view-controls no-print"></div>
 
       <!-- Quick List View (Session Overview) -->
       <div id="session-list-view" class="session-list-view"></div>
-
-      <!-- Focused Day Detail View -->
-      <div id="session-day-view" class="session-day-view hidden">
-        <div id="session-day-nav" class="ios-card no-print"></div>
-        <div id="mobile-day-agenda" class="mobile-day-agenda"></div>
-      </div>
     </section>
 
     <!-- 2. GROCERY LIST -->
@@ -115,7 +109,7 @@
         <div id="grocery-scope-bar" class="scope-bar no-print"></div>
 
         <div id="grocery-empty" class="ios-card hidden" style="text-align:center; padding:36px;">
-          <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled in this date window.</p>
+          <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled in this meal prep session.</p>
           <button type="button" class="btn btn-primary" onclick="goTab('planner')">Open Calendar</button>
         </div>
 
@@ -153,7 +147,7 @@
         <div id="portions-scope-bar" class="scope-bar no-print"></div>
 
         <div id="portions-empty" class="ios-card hidden" style="text-align:center; padding:36px;">
-          <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled in this date window.</p>
+          <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled in this meal prep session.</p>
           <button type="button" class="btn btn-primary" onclick="goTab('planner')">Open Calendar</button>
         </div>
 
@@ -479,7 +473,7 @@
           </div>
           <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
             <button type="button" id="picker-clear-btn" class="btn btn-xs btn-danger-tint hidden" onclick="clearPickerSlot()">Clear</button>
-            <button type="button" class="btn btn-sm" onclick="closeMealPicker()" aria-label="Close">Done</button>
+            <button type="button" class="btn btn-sm" onclick="closeMealPicker()" aria-label="Cancel">Cancel</button>
           </div>
         </div>
 
@@ -511,24 +505,27 @@
         <div class="sheet-grabber"></div>
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
           <h3 id="session-sheet-title" style="margin:0; font-size:17px; font-weight:700;">Meal Prep Sessions</h3>
-          <button type="button" class="btn btn-sm" onclick="closeSheet('session-manager-backdrop')">Done</button>
+          <button type="button" class="btn btn-sm" onclick="closeSheet('session-manager-backdrop')">Close</button>
         </div>
       </div>
       <div id="session-manager-body" class="sheet-body stack"></div>
     </div>
   </div>
 
-  <!-- Session Tools Action Sheet -->
-  <div id="session-actions-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'session-actions-backdrop')">
-    <div class="sheet" style="max-width:440px;">
+  <!-- Meal Serving & Sides Quick Editor Sheet -->
+  <div id="meal-edit-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'meal-edit-backdrop')">
+    <div class="sheet" style="max-width:480px;">
       <div class="sheet-header">
         <div class="sheet-grabber"></div>
         <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-          <h3 style="margin:0; font-size:17px; font-weight:700;">Session Actions</h3>
-          <button type="button" class="btn btn-sm" onclick="closeSheet('session-actions-backdrop')">Done</button>
+          <div style="min-width:0;">
+            <h3 id="meal-edit-title" style="margin:0; font-size:17px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Edit Meal</h3>
+            <div id="meal-edit-sub" class="num" style="font-size:12px; color:var(--text-muted);"></div>
+          </div>
+          <button type="button" class="btn btn-sm btn-blue" onclick="closeSheet('meal-edit-backdrop')">Done</button>
         </div>
       </div>
-      <div id="session-actions-body" class="sheet-body stack" style="gap:10px;"></div>
+      <div id="meal-edit-body" class="sheet-body stack"></div>
     </div>
   </div>
 

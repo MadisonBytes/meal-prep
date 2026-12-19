@@ -44,14 +44,14 @@ export const TAB_SUBTITLES = {
   grocery: "Shopping list",
   portions: "Batch prep & containers",
   recipes: "Meal library & AI agent",
-  profile: "Targets, weekly templates & backups"
+  profile: "Targets & backups"
 };
 
 export const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 export const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export const MEAL_SLOTS = ["Breakfast", "Lunch", "Dinner", "Snack"];
+export const MEAL_SLOTS = ["Breakfast", "Lunch", "Dinner", "Meal", "Snack"];
 export const RECIPE_CATEGORIES = ["Breakfast", "Lunch", "Dinner", "Snack", "Side"];
-export const SLOT_CALORIE_WEIGHTS = { Breakfast: 0.25, Lunch: 0.32, Dinner: 0.33, Snack: 0.10 };
+export const SLOT_CALORIE_WEIGHTS = { Breakfast: 0.25, Lunch: 0.32, Dinner: 0.33, Meal: 0.30, Snack: 0.10 };
 export const AISLES = ["Produce", "Dairy & Eggs", "Pantry & Grains", "Sauces & Spices", "Meat & Poultry", "Frozen"];
 export const MEASURE_UNITS = ["g", "kg", "oz", "lb", "fl oz", "ml", "l", "tsp", "tbsp", "cup", "pint", "quart", "gal", "pcs", "servings"];
 

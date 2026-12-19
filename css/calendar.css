@@ -4,10 +4,19 @@
 
 /* Active Session Header Bar */
 .session-bar {
+  display: block;
+}
+
+.session-card-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: var(--r-lg);
+  border: 0.5px solid var(--separator);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
 }
 
 .session-selector-btn {
@@ -15,21 +24,17 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: var(--r-lg);
-  border: 0.5px solid var(--separator);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-card);
+  gap: 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
   text-align: left;
   font-family: inherit;
   cursor: pointer;
-  transition: transform 0.1s ease, border-color 0.14s ease;
 }
 
 .session-selector-btn:active {
-  transform: scale(0.985);
+  opacity: 0.7;
 }
 
 .session-selector-main {
@@ -42,7 +47,7 @@
 .session-selector-top {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -76,7 +81,7 @@
 }
 
 .session-selector-chevron {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text-muted);
   flex-shrink: 0;
@@ -87,26 +92,6 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-}
-
-.session-add-btn {
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: var(--r-lg);
-  font-size: 13.5px;
-  font-weight: 700;
-  box-shadow: 0 3px 10px rgba(0, 122, 255, 0.24);
-}
-
-.session-more-btn {
-  width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border-radius: var(--r-lg);
-  font-size: 17px;
-  font-weight: 800;
-  letter-spacing: 1px;
-  color: var(--text-secondary);
 }
 
 /* Compact Per-Person Calorie Summary Card */
@@ -213,16 +198,21 @@
 /* View Controls (Quick List vs Day View + Week Filter Pills) */
 .planner-view-controls {
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.planner-controls-top {
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
   gap: 8px;
 }
 
 .planner-view-seg {
-  min-width: 210px;
+  min-width: 170px;
   flex: 1;
-  max-width: 280px;
+  max-width: 240px;
 }
 
 .session-week-pills {
@@ -482,6 +472,7 @@
 .slot-tag.Breakfast { background: #fef3c7; color: #92400e; }
 .slot-tag.Lunch { background: #e0f2fe; color: #075985; }
 .slot-tag.Dinner { background: #ede9fe; color: #5b21b6; }
+.slot-tag.Meal { background: #dcfce7; color: #166534; }
 .slot-tag.Snack { background: #fce7f3; color: #9d174d; }
 
 .session-meal-info {
@@ -659,7 +650,6 @@
 
 .person-meal-box.p1 { background: var(--p1-soft); border: 1px solid var(--p1-border); }
 .person-meal-box.p2 { background: var(--p2-soft); border: 1px solid var(--p2-border); }
-.person-meal-box.template-off { opacity: 0.58; }
 
 .person-meal-head {
   display: flex;
@@ -893,6 +883,165 @@
   margin-top: 2px;
 }
 
+/* =====================================================================
+   INTERACTIVE CALENDAR RANGE PICKER (CREATE / EDIT SESSION)
+   ===================================================================== */
+.range-summary-pills {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.range-summary-pill {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--separator);
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.range-summary-pill.active-step {
+  border-color: var(--accent-blue);
+  background: rgba(0, 122, 255, 0.06);
+}
+
+.range-summary-lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.range-summary-val {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.cal-picker-wrap {
+  background: var(--bg-surface);
+  border: 1px solid var(--separator);
+  border-radius: 14px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cal-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cal-picker-month {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.cal-picker-dow-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.cal-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.cal-picker-day {
+  height: 36px;
+  border: 1.5px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.cal-picker-day:active {
+  transform: scale(0.92);
+}
+
+.cal-picker-day.outside {
+  color: var(--text-muted);
+  opacity: 0.45;
+}
+
+.cal-picker-day.today:not(.is-start):not(.is-end) {
+  border-color: var(--accent-blue);
+  color: var(--accent-blue);
+}
+
+.cal-picker-day.in-range {
+  background: rgba(0, 122, 255, 0.12);
+  color: #0055b3;
+  border-radius: 6px;
+}
+
+.cal-picker-day.is-start,
+.cal-picker-day.is-end {
+  background: var(--accent-blue);
+  color: #ffffff;
+  border-radius: 10px;
+}
+
+/* =====================================================================
+   MEAL SERVING QUICK EDITOR SHEET
+   ===================================================================== */
+.meal-edit-person-card {
+  border-radius: var(--r-md);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.meal-edit-person-card.p1 {
+  background: var(--p1-soft);
+  border: 1px solid var(--p1-border);
+}
+
+.meal-edit-person-card.p2 {
+  background: var(--p2-soft);
+  border: 1px solid var(--p2-border);
+}
+
+.meal-edit-person-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.meal-edit-person-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.meal-edit-person-card.p1 .meal-edit-person-name { color: var(--p1-text); }
+.meal-edit-person-card.p2 .meal-edit-person-name { color: var(--p2-text); }
+
 /* Mobile polish: keep 2-col calorie summary even on small phones */
 @media (max-width: 900px) {
   .cal-summary-grid {
@@ -901,10 +1050,6 @@
 }
 
 @media (max-width: 420px) {
-  .session-add-btn {
-    padding: 0 11px;
-    font-size: 13px;
-  }
   .cal-person-box {
     padding: 9px;
   }

@@ -2,49 +2,15 @@ import { AISLES, APPROX_GRAMS_PER_UNIT, MEAL_SLOTS, MEASURE_UNITS, PREP_STAGE_KE
 import { sanitizeUrl } from "./utils.js";
 
 /* =====================================================================
-   WEEKLY TEMPLATE & DAY DATA STRUCTURES
+   DAY DATA STRUCTURES
    ===================================================================== */
-export function defaultWeeklyTemplate() {
-  const days = {};
-  for (let i = 0; i < 7; i++) {
-    days[i] = { Breakfast: true, Lunch: true, Dinner: true, snacks: 1 };
-  }
-  return {
-    days,
-    pinned: [] // [{ id, dayMask: [0..6], slot: "Breakfast"|"Lunch"|"Dinner"|"Snack", recipeId, portions }]
-  };
-}
-
-export function normalizeWeeklyTemplate(raw) {
-  const base = defaultWeeklyTemplate();
-  if (!raw || typeof raw !== "object") return base;
-  if (raw.days && typeof raw.days === "object") {
-    for (let i = 0; i < 7; i++) {
-      const d = raw.days[i] || raw.days[String(i)] || {};
-      base.days[i] = {
-        Breakfast: d.Breakfast !== undefined ? Boolean(d.Breakfast) : true,
-        Lunch: d.Lunch !== undefined ? Boolean(d.Lunch) : true,
-        Dinner: d.Dinner !== undefined ? Boolean(d.Dinner) : true,
-        snacks: Math.max(0, Math.min(6, Number(d.snacks ?? 1)))
-      };
-    }
-  }
-  if (Array.isArray(raw.pinned)) {
-    base.pinned = raw.pinned.filter(p => p && p.recipeId).map(p => ({
-      id: String(p.id || `pin_${Math.random().toString(36).slice(2, 8)}`),
-      dayMask: Array.isArray(p.dayMask) ? p.dayMask.map(Number).filter(n => n >= 0 && n <= 6) : [0, 1, 2, 3, 4, 5, 6],
-      slot: MEAL_SLOTS.includes(p.slot) ? p.slot : "Snack",
-      recipeId: String(p.recipeId),
-      portions: (Number(p.portions) > 0) ? Number(p.portions) : 1
-    }));
-  }
-  return base;
+export function isMultiSlot(slot) {
+  return slot === "Meal" || slot === "Snack";
 }
 
 export function emptyDayRecord() {
   const r = {};
-  MEAL_SLOTS.forEach(s => { r[s] = s === "Snack" ? { p1: [null], p2: [null] } : { p1: null, p2: null }; });
-  r._cleared = {};
+  MEAL_SLOTS.forEach(s => { r[s] = isMultiSlot(s) ? { p1: [null], p2: [null] } : { p1: null, p2: null }; });
   return r;
 }
 
@@ -56,14 +22,13 @@ function normalizeSidesList(rawSides) {
   }));
 }
 
-function normalizePersonSlotEntries(raw, isSnack) {
-  if (isSnack) {
+function normalizePersonSlotEntries(raw, multi) {
+  if (multi) {
     const arr = Array.isArray(raw) ? raw : (raw ? [raw] : []);
     const valid = arr.filter(x => x && typeof x === "object" && x.recipeId).map(x => ({
       recipeId: String(x.recipeId),
       portions: (Number(x.portions) > 0) ? Number(x.portions) : 1,
-      sides: normalizeSidesList(x.sides),
-      pinnedId: x.pinnedId ? String(x.pinnedId) : undefined
+      sides: normalizeSidesList(x.sides)
     }));
     return valid.length ? valid : [null];
   }
@@ -72,16 +37,14 @@ function normalizePersonSlotEntries(raw, isSnack) {
     return first ? {
       recipeId: String(first.recipeId),
       portions: (Number(first.portions) > 0) ? Number(first.portions) : 1,
-      sides: normalizeSidesList(first.sides),
-      pinnedId: first.pinnedId ? String(first.pinnedId) : undefined
+      sides: normalizeSidesList(first.sides)
     } : null;
   }
   if (raw && typeof raw === "object" && raw.recipeId) {
     return {
       recipeId: String(raw.recipeId),
       portions: (Number(raw.portions) > 0) ? Number(raw.portions) : 1,
-      sides: normalizeSidesList(raw.sides),
-      pinnedId: raw.pinnedId ? String(raw.pinnedId) : undefined
+      sides: normalizeSidesList(raw.sides)
     };
   }
   return null;
@@ -89,7 +52,7 @@ function normalizePersonSlotEntries(raw, isSnack) {
 
 export function getPersonSlotList(cell, pk, slot) {
   const val = cell?.[pk];
-  if (slot === "Snack") return Array.isArray(val) ? val : (val ? [val] : [null]);
+  if (isMultiSlot(slot)) return Array.isArray(val) ? val : (val ? [val] : [null]);
   return [val || null];
 }
 
@@ -97,12 +60,10 @@ export function sanitizeDayRecord(raw) {
   const out = emptyDayRecord();
   if (!raw || typeof raw !== "object") return out;
   MEAL_SLOTS.forEach(s => {
-    out[s].p1 = normalizePersonSlotEntries(raw[s]?.p1, s === "Snack");
-    out[s].p2 = normalizePersonSlotEntries(raw[s]?.p2, s === "Snack");
+    const multi = isMultiSlot(s);
+    out[s].p1 = normalizePersonSlotEntries(raw[s]?.p1, multi);
+    out[s].p2 = normalizePersonSlotEntries(raw[s]?.p2, multi);
   });
-  if (raw._cleared && typeof raw._cleared === "object") {
-    out._cleared = { ...raw._cleared };
-  }
   return out;
 }
 

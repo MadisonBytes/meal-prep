@@ -1,5 +1,5 @@
 /* =====================================================================
-   RECIPES LIST, DETAIL PAGE, EDITOR, WEEKLY TEMPLATE & AGENT CHAT
+   RECIPES LIST, DETAIL PAGE, EDITOR, PROFILE & AGENT CHAT
    ===================================================================== */
 .recipes-top-controls {
   display: flex;
@@ -393,7 +393,7 @@
 }
 
 /* =====================================================================
-   PROFILE & WEEKLY TEMPLATE
+   PROFILE & TARGETS
    ===================================================================== */
 .person-card {
   background: var(--bg-surface);
@@ -431,48 +431,6 @@
   font-size: 16px;
   font-weight: 700;
   font-family: inherit;
-}
-
-.template-day-row {
-  background: var(--bg-surface);
-  border: 0.5px solid var(--separator-strong);
-  border-radius: 11px;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.template-slot-pills {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-}
-
-.tpl-toggle {
-  padding: 4px 9px;
-  border-radius: 8px;
-  border: 0.5px solid var(--separator-strong);
-  background: var(--bg-grouped);
-  color: var(--text-muted);
-  font-size: 12px;
-  font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.tpl-toggle.on {
-  background: var(--accent-blue);
-  border-color: var(--accent-blue);
-  color: #ffffff;
-}
-
-.tpl-pin-row {
-  display: grid;
-  grid-template-columns: 105px 1fr 70px auto;
-  gap: 6px;
-  align-items: center;
 }
 
 /* =====================================================================

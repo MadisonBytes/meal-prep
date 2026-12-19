@@ -1,5 +1,6 @@
 import { TAB_SUBTITLES, TAB_TITLES } from "./config.js";
-import { addDaysIso, currentMondayIso, formatHumanDate } from "./dates.js";
+import { addDaysIso, currentMondayIso, formatHumanDate, formatSessionDurationBadge, formatSessionRange } from "./dates.js";
+import { esc } from "./utils.js";
 import { app, getActiveSession, getActiveSessionDates, persist, renderProfileSettingsFields } from "./state.js";
 import { renderPlanner } from "./calendar.js";
 import { renderProfiles } from "./profile.js";
@@ -8,48 +9,29 @@ import { renderPortions } from "./portions.js";
 
 export function getActiveBatchRange() {
   const session = getActiveSession();
-  const baseMon = session?.startDate || app.activeWeekStart || currentMondayIso;
-  const mode = app.batchScope?.mode || "session";
-  if (mode === "session") {
-    const dates = getActiveSessionDates();
-    const s = dates[0] || baseMon;
-    const e = dates[dates.length - 1] || addDaysIso(s, 6);
-    return { startIso: s, endIso: e, key: `session_${session.id}_${s}_${e}` };
+  const dates = getActiveSessionDates();
+  const wf = app.batchScope?.weekFilter;
+  const totalWeeks = Math.max(1, Math.ceil(dates.length / 7));
+
+  if (typeof wf === "number" && wf >= 0 && wf < totalWeeks) {
+    const chunk = dates.slice(wf * 7, wf * 7 + 7);
+    const s = chunk[0] || session.startDate || currentMondayIso;
+    const e = chunk[chunk.length - 1] || s;
+    return { startIso: s, endIso: e, key: `sess_${session.id}_wk${wf}_${s}_${e}` };
   }
-  if (mode === "next1w") {
-    const s = addDaysIso(baseMon, 7);
-    return { startIso: s, endIso: addDaysIso(s, 6), key: `next1w_${s}` };
-  }
-  if (mode === "2w") {
-    return { startIso: baseMon, endIso: addDaysIso(baseMon, 13), key: `2w_${baseMon}` };
-  }
-  if (mode === "4w") {
-    return { startIso: baseMon, endIso: addDaysIso(baseMon, 27), key: `4w_${baseMon}` };
-  }
-  if (mode === "custom") {
-    const s = app.batchScope?.customStart || baseMon;
-    const e = app.batchScope?.customEnd && app.batchScope.customEnd >= s ? app.batchScope.customEnd : addDaysIso(s, 6);
-    return { startIso: s, endIso: e, key: `custom_${s}_${e}` };
-  }
-  return { startIso: baseMon, endIso: addDaysIso(baseMon, 6), key: `1w_${baseMon}` };
+
+  const s = dates[0] || session.startDate || currentMondayIso;
+  const e = dates[dates.length - 1] || session.endDate || s;
+  return { startIso: s, endIso: e, key: `sess_${session.id}_all_${s}_${e}` };
 }
 
-window.setBatchScopeMode = function(mode) {
-  app.batchScope = {
-    ...(app.batchScope || {}),
-    mode,
-    customStart: app.batchScope?.customStart || app.activeWeekStart,
-    customEnd: app.batchScope?.customEnd || addDaysIso(app.activeWeekStart, 13)
-  };
-  persist(false);
-  if (app.tab === "grocery") renderGrocery();
-  if (app.tab === "portions") renderPortions();
-};
-
-window.setBatchCustomDates = function(startVal, endVal) {
-  const s = startVal || app.activeWeekStart;
-  const e = (endVal && endVal >= s) ? endVal : s;
-  app.batchScope = { mode: "custom", customStart: s, customEnd: e };
+window.setSessionScopeWeek = function(val) {
+  const dates = getActiveSessionDates();
+  const totalWeeks = Math.max(1, Math.ceil(dates.length / 7));
+  const nextWf = (val === "all")
+    ? "all"
+    : Math.max(0, Math.min(totalWeeks - 1, Number(val) || 0));
+  app.batchScope = { weekFilter: nextWf };
   persist(false);
   if (app.tab === "grocery") renderGrocery();
   if (app.tab === "portions") renderPortions();
@@ -59,29 +41,44 @@ export function renderScopeBar(targetId) {
   const el = document.getElementById(targetId);
   if (!el) return;
   const session = getActiveSession();
-  const mode = app.batchScope?.mode || "session";
+  const dates = getActiveSessionDates();
+  const totalWeeks = Math.max(1, Math.ceil(dates.length / 7));
+  const wf = (typeof app.batchScope?.weekFilter === "number" && app.batchScope.weekFilter < totalWeeks)
+    ? app.batchScope.weekFilter
+    : "all";
   const { startIso, endIso } = getActiveBatchRange();
-  const presets = [
-    { id: "session", label: `Session (${session.weeks}w)` },
-    { id: "1w", label: "1 Week" },
-    { id: "2w", label: "2 Weeks" },
-    { id: "4w", label: "4 Weeks" },
-    { id: "custom", label: "Custom" }
-  ];
-  el.innerHTML = `
-    <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+  const durBadge = formatSessionDurationBadge(session.startDate, session.endDate);
+  const fullRange = formatSessionRange(session.startDate, session.endDate, true);
+  const activeRange = startIso === endIso ? formatHumanDate(startIso, true) : `${formatHumanDate(startIso)} – ${formatHumanDate(endIso, true)}`;
+
+  const weekPillsHtml = totalWeeks > 1 ? `
+    <div class="scope-week-row">
       <div class="scope-pills">
-        ${presets.map(p => `<button type="button" class="scope-chip ${mode === p.id ? "active" : ""}" onclick="setBatchScopeMode('${p.id}')">${p.label}</button>`).join("")}
+        <button type="button" class="scope-chip ${wf === "all" ? "active" : ""}" onclick="setSessionScopeWeek('all')">Full Session (${durBadge})</button>
+        ${Array.from({ length: totalWeeks }, (_, idx) => `
+          <button type="button" class="scope-chip ${wf === idx ? "active" : ""}" onclick="setSessionScopeWeek(${idx})">Week ${idx + 1}</button>
+        `).join("")}
       </div>
-      <strong class="num" style="font-size:12px; color:var(--text-secondary);">${formatHumanDate(startIso)} – ${formatHumanDate(endIso, true)}</strong>
+      <span class="num" style="font-size:12px; font-weight:600; color:var(--text-muted);">${esc(activeRange)}</span>
     </div>
-    ${mode === "custom" ? `
-      <div class="compact-date-row">
-        <input type="date" id="${targetId}-start" class="control date-compact" value="${startIso}" onchange="setBatchCustomDates(this.value, document.getElementById('${targetId}-end').value)" />
-        <span style="font-size:12px; color:var(--text-muted);">to</span>
-        <input type="date" id="${targetId}-end" class="control date-compact" value="${endIso}" onchange="setBatchCustomDates(document.getElementById('${targetId}-start').value, this.value)" />
+  ` : "";
+
+  el.innerHTML = `
+    <div class="scope-session-top">
+      <button type="button" class="scope-session-pick" onclick="openSessionManager()" aria-label="Switch meal prep session">
+        <div class="scope-session-eyebrow">Meal Prep Session</div>
+        <div class="scope-session-title-row">
+          <strong class="scope-session-name">${esc(session.name)}</strong>
+          <span class="session-weeks-badge num">${durBadge}</span>
+          <span style="font-size:14px; color:var(--text-muted); font-weight:700;">⌄</span>
+        </div>
+        <div class="scope-session-dates num">${esc(fullRange)}</div>
+      </button>
+      <div class="scope-session-actions">
+        <button type="button" class="btn btn-sm btn-tint-blue" onclick="openNewSessionModal()">+ New Session</button>
       </div>
-    ` : ""}
+    </div>
+    ${weekPillsHtml}
   `;
 }
 
@@ -98,8 +95,13 @@ function syncTopHeaderTitle() {
   const h1 = document.getElementById("top-page-title");
   const sub = document.getElementById("header-subtitle");
   if (h1) h1.textContent = pageLabel;
-  if (sub && app.tab !== "planner") {
-    sub.textContent = TAB_SUBTITLES[app.tab] || "";
+  if (sub) {
+    if (["planner", "grocery", "portions"].includes(app.tab)) {
+      const session = getActiveSession();
+      sub.textContent = `${session.name} • ${formatSessionDurationBadge(session.startDate, session.endDate)}`;
+    } else {
+      sub.textContent = TAB_SUBTITLES[app.tab] || "";
+    }
   }
   document.title = `${pageLabel} — Meal Prep`;
 }

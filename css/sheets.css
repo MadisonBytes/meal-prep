@@ -972,7 +972,6 @@ input, select, textarea {
 
 @media (max-width: 640px) {
   .slot-people-grid { grid-template-columns: 1fr; }
-  .tpl-pin-row { grid-template-columns: 1fr 1fr; }
 }
 
 @media print {

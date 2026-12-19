@@ -1,7 +1,7 @@
 import { DAY_NAMES, MEAL_SLOTS, RECIPE_CATEGORIES, SLOT_CALORIE_WEIGHTS } from "./config.js";
 import { closeSheet, confirmAction, esc, openSheet, renderPersonDotsBadge, toast } from "./utils.js";
 import { addDaysIso, formatHumanDate, getDowIndex, getMondayIso, getWeekDates, parseIsoDate, todayIso } from "./dates.js";
-import { emptyDayRecord, getPersonSlotList, hydrateRecipe } from "./models.js";
+import { emptyDayRecord, getPersonSlotList, hydrateRecipe, isMultiSlot } from "./models.js";
 import { app, getActiveSession, getActiveSessionDates, persist } from "./state.js";
 import { balancePortionsForDates, balanceWeekForIso, dayTotals, displayPersonName, renderPlanner, snapPortions } from "./calendar.js";
 
@@ -410,15 +410,9 @@ function renderSideStep(body, footer) {
     ` : ""}
 
     ${otherItems.length ? `
-      <div style="margin-top:12px;">
-        <button type="button" class="btn btn-sm" style="width:100%;" onclick="toggleShowAllSides()">
-          ${pickerCtx.showAllAsSides ? "Hide Other Recipes" : `Browse Other Recipes as Sides (${otherItems.length})`}
-        </button>
-        ${pickerCtx.showAllAsSides ? `
-          <div class="cfa-menu-list" style="margin-top:8px;">
-            ${otherItems.map(r => renderSideCard(r, selectedIds.includes(r.id))).join("")}
-          </div>
-        ` : ""}
+      <div class="cfa-section-label">All Other Recipes</div>
+      <div class="cfa-menu-list">
+        ${otherItems.map(r => renderSideCard(r, selectedIds.includes(r.id))).join("")}
       </div>
     ` : ""}
   `;
@@ -618,16 +612,22 @@ window.choosePickerMeal = function(rid) {
     pickerCtx.selectedSideIds = [];
   }
 
-  // Smart default for meal time when opened from Quick Add
-  if (pickerCtx.quickAdd && !pickerCtx.slotCustomized && r) {
-    pickerCtx.slot = MEAL_SLOTS.includes(r.category) ? r.category : "Lunch";
-  }
-
   // Smart default for people based on recipe's eatenBy
   if (!pickerCtx.peopleCustomized) {
     if (r?.eatenBy === "p1") pickerCtx.selectedPeople = ["p1"];
     else if (r?.eatenBy === "p2") pickerCtx.selectedPeople = ["p2"];
     else pickerCtx.selectedPeople = ["p1", "p2"];
+  }
+
+  // Smart default for meal time when opened from Quick Add:
+  // Use the recipe's category (Breakfast/Lunch/Dinner/Snack), falling back to "Meal"
+  // if that main meal slot is already filled on the target day.
+  if (pickerCtx.quickAdd && !pickerCtx.slotCustomized && r) {
+    let defaultSlot = MEAL_SLOTS.includes(r.category) ? r.category : "Meal";
+    if (!isMultiSlot(defaultSlot) && slotHasMealOnDay(pickerCtx.iso, defaultSlot, pickerCtx.selectedPeople)) {
+      defaultSlot = "Meal";
+    }
+    pickerCtx.slot = defaultSlot;
   }
 
   pickerCtx.step = 2;
@@ -736,14 +736,13 @@ window.togglePickerPerson = function(personKey) {
 function applyMealAssignment(targetDays, slot, primaryIso, primaryPk, primaryIdx, rid, sideIds, peopleToAssign, overwriteConflicts, isQuickAdd = false) {
   targetDays.forEach(dIso => {
     if (!app.days[dIso]) app.days[dIso] = emptyDayRecord();
-    if (!app.days[dIso]._cleared) app.days[dIso]._cleared = {};
 
     peopleToAssign.forEach(pk => {
       const isPrimaryTarget = !isQuickAdd && pk === primaryPk && dIso === primaryIso;
       const defaultPort = (!isPrimaryTarget) ? suggestedPortionsForPerson(rid, pk) : 1;
 
-      if (slot === "Snack") {
-        const arr = [...getPersonSlotList(app.days[dIso][slot], pk, "Snack")];
+      if (isMultiSlot(slot)) {
+        const arr = [...getPersonSlotList(app.days[dIso][slot], pk, slot)];
         const targetIdx = isPrimaryTarget ? primaryIdx : arr.findIndex(x => !x?.recipeId);
         const useIdx = targetIdx >= 0 ? targetIdx : arr.length;
         const existingEntry = arr[useIdx];
@@ -768,7 +767,6 @@ function applyMealAssignment(targetDays, slot, primaryIso, primaryPk, primaryIdx
           recipeId: sid,
           portions: existingSidesMap.get(sid) || 1
         }));
-        delete app.days[dIso]._cleared[`${pk}:${slot}`];
         app.days[dIso][slot][pk] = {
           recipeId: rid,
           portions: (isPrimaryTarget && existing?.recipeId === rid && existing?.portions) ? existing.portions : defaultPort,
@@ -792,7 +790,7 @@ window.confirmPickerMealBuilder = function() {
   const sideIds = [...selectedSideIds];
 
   const conflicts = [];
-  if (slot !== "Snack") {
+  if (!isMultiSlot(slot)) {
     targetDays.forEach(dIso => {
       peopleToAssign.forEach(personKey => {
         const isPrimaryTarget = !quickAdd && personKey === pk && dIso === iso;
@@ -853,18 +851,12 @@ window.addSnackItem = function(iso, pk) {
 window.clearSlotMeal = function(iso, slot, pk, idx = 0) {
   const rec = app.days?.[iso]?.[slot];
   if (!rec) return;
-  if (!app.days[iso]._cleared) app.days[iso]._cleared = {};
 
-  if (slot === "Snack") {
-    const arr = [...getPersonSlotList(rec, pk, "Snack")];
-    const removed = arr[idx];
-    if (removed?.pinnedId) {
-      app.days[iso]._cleared[`${pk}:Snack:${removed.pinnedId}`] = true;
-    }
+  if (isMultiSlot(slot)) {
+    const arr = [...getPersonSlotList(rec, pk, slot)];
     if (arr.length > 1) arr.splice(idx, 1); else arr[0] = null;
     rec[pk] = arr.length ? arr : [null];
   } else {
-    app.days[iso]._cleared[`${pk}:${slot}`] = true;
     rec[pk] = null;
   }
   if (app.autoFit) balanceWeekForIso(iso);
@@ -875,7 +867,7 @@ window.clearSlotMeal = function(iso, slot, pk, idx = 0) {
 window.stepSlotPortions = function(iso, slot, pk, delta, idx = 0) {
   const rec = app.days?.[iso]?.[slot];
   if (!rec) return;
-  const entry = slot === "Snack" ? getPersonSlotList(rec, pk, "Snack")[idx] : rec[pk];
+  const entry = isMultiSlot(slot) ? getPersonSlotList(rec, pk, slot)[idx] : rec[pk];
   if (!entry?.recipeId) return;
   entry.portions = Math.max(0.25, Math.min(20, Math.round(((Number(entry.portions) || 1) + delta) * 4) / 4));
   persist();
@@ -886,7 +878,7 @@ window.inlineSetPortions = function(iso, slot, pk, val, idx = 0) {
   const rec = app.days?.[iso]?.[slot];
   if (!rec) return;
   const p = (Number(val) > 0) ? Number(val) : 1;
-  if (slot === "Snack") { const arr = getPersonSlotList(rec, pk, "Snack"); if (arr[idx]?.recipeId) arr[idx].portions = p; }
+  if (isMultiSlot(slot)) { const arr = getPersonSlotList(rec, pk, slot); if (arr[idx]?.recipeId) arr[idx].portions = p; }
   else if (rec[pk]?.recipeId) rec[pk].portions = p;
   persist();
   renderPlanner();

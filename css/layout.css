@@ -155,10 +155,10 @@ textarea.control.directions-box {
   background: transparent;
   color: var(--text-secondary);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   min-height: 32px;
-  padding: 4px 8px;
+  padding: 4px 5px;
   border-radius: 8.5px;
   cursor: pointer;
   transition: background 0.15s, color 0.15s, box-shadow 0.15s;
@@ -171,16 +171,89 @@ textarea.control.directions-box {
 }
 
 /* =====================================================================
-   SCOPE BAR (COMPACT MULTI-WEEK GROCERY & PREP RANGE)
+   SCOPE BAR (SESSION-BASED GROCERY & PREP GUIDE SELECTOR)
    ===================================================================== */
 .scope-bar {
   background: var(--bg-surface);
   border-radius: var(--r-lg);
-  padding: 12px 14px;
+  padding: 11px 13px;
   box-shadow: var(--shadow-card);
+  border: 0.5px solid var(--separator);
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.scope-session-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.scope-session-pick {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  padding: 0;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.scope-session-pick:active {
+  opacity: 0.7;
+}
+
+.scope-session-eyebrow {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent-blue);
+}
+
+.scope-session-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.scope-session-name {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scope-session-dates {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.scope-session-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.scope-week-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 9px;
+  border-top: 0.5px solid var(--separator);
 }
 
 .scope-pills {
@@ -190,35 +263,20 @@ textarea.control.directions-box {
 }
 
 .scope-chip {
-  min-height: 32px;
+  min-height: 30px;
   padding: 4px 11px;
   border-radius: var(--r-full);
   border: 0.5px solid var(--separator-strong);
   background: var(--bg-grouped);
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   font-family: inherit;
   cursor: pointer;
 }
 
 .scope-chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-blue);
+  border-color: var(--accent-blue);
   color: #ffffff;
-}
-
-.compact-date-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.compact-date-row .control.date-compact {
-  width: auto;
-  min-width: 148px;
-  min-height: 36px;
-  padding: 0 10px;
-  font-size: 16px;
 }

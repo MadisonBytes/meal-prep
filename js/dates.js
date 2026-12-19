@@ -35,17 +35,41 @@ export function getWeekDates(mondayIso) {
   return Array.from({ length: 7 }, (_, i) => addDaysIso(mondayIso, i));
 }
 
-export function getSessionDates(startMondayIso, weeks = 1) {
-  const count = Math.max(1, Math.min(8, Math.round(Number(weeks) || 1)));
-  const mon = getMondayIso(startMondayIso);
+export function getSessionDates(startIso, endIsoOrWeeks = 1) {
+  if (typeof endIsoOrWeeks === "string" && /^\d{4}-\d{2}-\d{2}$/.test(endIsoOrWeeks)) {
+    const s = startIso;
+    const e = endIsoOrWeeks >= s ? endIsoOrWeeks : s;
+    return getDatesInRange(s, e);
+  }
+  const count = Math.max(1, Math.min(8, Math.round(Number(endIsoOrWeeks) || 1)));
+  const mon = getMondayIso(startIso);
   return Array.from({ length: count * 7 }, (_, i) => addDaysIso(mon, i));
 }
 
-export function formatSessionRange(startMondayIso, weeks = 1, includeYear = false) {
-  const count = Math.max(1, Math.min(8, Math.round(Number(weeks) || 1)));
-  const mon = getMondayIso(startMondayIso);
+export function formatSessionRange(startIso, endIsoOrWeeks = 1, includeYear = false) {
+  if (typeof endIsoOrWeeks === "string" && /^\d{4}-\d{2}-\d{2}$/.test(endIsoOrWeeks)) {
+    const s = startIso;
+    const e = endIsoOrWeeks >= s ? endIsoOrWeeks : s;
+    if (s === e) return formatHumanDate(s, includeYear);
+    return `${formatHumanDate(s)} – ${formatHumanDate(e, includeYear)}`;
+  }
+  const count = Math.max(1, Math.min(8, Math.round(Number(endIsoOrWeeks) || 1)));
+  const mon = getMondayIso(startIso);
   const end = addDaysIso(mon, count * 7 - 1);
   return `${formatHumanDate(mon)} – ${formatHumanDate(end, includeYear)}`;
+}
+
+export function getSessionDayCount(startIso, endIso) {
+  return getSessionDates(startIso, endIso).length;
+}
+
+export function formatSessionDurationBadge(startIso, endIso) {
+  const days = getSessionDayCount(startIso, endIso);
+  if (days % 7 === 0) {
+    const wks = days / 7;
+    return `${wks} Wk${wks > 1 ? "s" : ""}`;
+  }
+  return `${days} Day${days > 1 ? "s" : ""}`;
 }
 
 export function getDowIndex(iso) {

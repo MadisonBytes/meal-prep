@@ -2,8 +2,8 @@ import { signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/f
 import { doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { DEVICE_ID, GEMINI_KEY_STORAGE, KEY, PASSWORD_UNLOCKED_KEY, SHARED_DOC_ID, auth, db } from "./config.js";
 import { toast } from "./utils.js";
-import { addDaysIso, currentMondayIso, formatSessionRange, getDowIndex, getMondayIso, getSessionDates, getWeekDates, todayIso } from "./dates.js";
-import { defaultWeeklyTemplate, emptyDayRecord, getPersonSlotList, hydrateRecipe, normalizeWeeklyTemplate, sampleRecipes, sanitizeDayRecord } from "./models.js";
+import { addDaysIso, currentMondayIso, formatSessionRange, getMondayIso, getSessionDates, todayIso } from "./dates.js";
+import { hydrateRecipe, sampleRecipes, sanitizeDayRecord } from "./models.js";
 import { renderCurrentTab } from "./navigation.js";
 
 let unsubscribeSnapshot = null;
@@ -17,21 +17,29 @@ let cloudConnected = false;
 let hasPendingLocalSave = false;
 let lastSyncError = "";
 
-export function createSessionRecord({ id, name, startDate, weeks = 1 } = {}) {
-  const mon = getMondayIso(startDate || currentMondayIso);
-  const wks = Math.max(1, Math.min(8, Math.round(Number(weeks) || 1)));
-  const cleanName = String(name || "").trim() || formatSessionRange(mon, wks);
+export function createSessionRecord({ id, name, startDate, endDate, weeks = 1 } = {}) {
+  const s = /^\d{4}-\d{2}-\d{2}$/.test(String(startDate || "")) ? String(startDate) : currentMondayIso;
+  let e = /^\d{4}-\d{2}-\d{2}$/.test(String(endDate || "")) ? String(endDate) : "";
+  if (!e) {
+    const wks = Math.max(1, Math.min(8, Math.round(Number(weeks) || 1)));
+    e = addDaysIso(s, wks * 7 - 1);
+  }
+  if (e < s) e = s;
+  const dayCount = getSessionDates(s, e).length;
+  const derivedWeeks = Math.max(1, Math.ceil(dayCount / 7));
+  const cleanName = String(name || "").trim() || formatSessionRange(s, e);
   return {
     id: String(id || `sess_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
     name: cleanName,
-    startDate: mon,
-    weeks: wks
+    startDate: s,
+    endDate: e,
+    weeks: derivedWeeks
   };
 }
 
 function defaultSessions(fallbackMon = currentMondayIso) {
   const mon = getMondayIso(fallbackMon || currentMondayIso);
-  return [createSessionRecord({ id: `sess_default_${mon}`, startDate: mon, weeks: 1 })];
+  return [createSessionRecord({ id: `sess_default_${mon}`, startDate: mon, endDate: addDaysIso(mon, 6) })];
 }
 
 function normalizeSessions(raw, fallbackMon = currentMondayIso) {
@@ -52,18 +60,16 @@ export let app = {
   activeSessionId: initialSessions[0].id,
   activeWeekStart: currentMondayIso,
   selectedDayIso: todayIso,
-  batchScope: { mode: "session", customStart: currentMondayIso, customEnd: addDaysIso(currentMondayIso, 13) },
+  batchScope: { weekFilter: "all" },
   autoFit: false,
   people: {
     p1: {
       name: "Person 1", sex: "female", age: 30, weightLbs: 145, heightFt: 5, heightIn: 5,
-      activity: 1.375, goal: "maintain", calories: 1850, protein: 145, carbs: 185, fat: 58,
-      template: defaultWeeklyTemplate()
+      activity: 1.375, goal: "maintain", calories: 1850, protein: 145, carbs: 185, fat: 58
     },
     p2: {
       name: "Person 2", sex: "male", age: 32, weightLbs: 190, heightFt: 5, heightIn: 11,
-      activity: 1.55, goal: "maintain", calories: 2500, protein: 195, carbs: 255, fat: 76,
-      template: defaultWeeklyTemplate()
+      activity: 1.55, goal: "maintain", calories: 2500, protein: 195, carbs: 255, fat: 76
     }
   },
   recipes: sampleRecipes(),
@@ -88,8 +94,8 @@ export function normalizeState(cand) {
   }
   const p1Raw = { ...app.people.p1, ...(d.people?.p1 || {}) };
   const p2Raw = { ...app.people.p2, ...(d.people?.p2 || {}) };
-  p1Raw.template = normalizeWeeklyTemplate(d.people?.p1?.template);
-  p2Raw.template = normalizeWeeklyTemplate(d.people?.p2?.template);
+  delete p1Raw.template;
+  delete p2Raw.template;
 
   const rawRecipes = Array.isArray(d.recipes)
     ? d.recipes
@@ -101,7 +107,7 @@ export function normalizeState(cand) {
   const fallbackMon = getMondayIso(d.activeWeekStart || currentMondayIso);
   const sessions = normalizeSessions(d.sessions, fallbackMon);
   const activeSession = sessions.find(s => s.id === d.activeSessionId) || sessions[0];
-  const sessionDates = getSessionDates(activeSession.startDate, activeSession.weeks);
+  const sessionDates = getSessionDates(activeSession.startDate, activeSession.endDate);
   const rawSelDay = /^\d{4}-\d{2}-\d{2}$/.test(String(d.selectedDayIso || "")) ? String(d.selectedDayIso) : "";
   const selectedDayIso = sessionDates.includes(rawSelDay)
     ? rawSelDay
@@ -109,12 +115,16 @@ export function normalizeState(cand) {
 
   return {
     tab: validTab,
-    plannerView: d.plannerView === "day" ? "day" : "list",
+    plannerView: "list",
     sessions,
     activeSessionId: activeSession.id,
     activeWeekStart: activeSession.startDate,
     selectedDayIso,
-    batchScope: (d.batchScope && typeof d.batchScope === "object") ? d.batchScope : { mode: "session", customStart: activeSession.startDate, customEnd: sessionDates[sessionDates.length - 1] },
+    batchScope: {
+      weekFilter: (typeof d.batchScope?.weekFilter === "number" && d.batchScope.weekFilter >= 0 && d.batchScope.weekFilter < activeSession.weeks)
+        ? d.batchScope.weekFilter
+        : "all"
+    },
     autoFit: Boolean(d.autoFit),
     people: { p1: p1Raw, p2: p2Raw },
     recipes,
@@ -141,7 +151,7 @@ export function getActiveSession() {
 
 export function getActiveSessionDates() {
   const s = getActiveSession();
-  return getSessionDates(s.startDate, s.weeks);
+  return getSessionDates(s.startDate, s.endDate);
 }
 
 export function getGeminiKey() { return (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); }
@@ -177,7 +187,7 @@ function scheduleReconnect() {
   }, delayMs);
 }
 
-function applyRemoteState(remoteState, applyPins = false) {
+function applyRemoteState(remoteState) {
   try {
     isApplyingRemote = true;
     const curTab = app.tab;
@@ -185,9 +195,6 @@ function applyRemoteState(remoteState, applyPins = false) {
     app = normalizeState(remoteState);
     app.tab = curTab;
     app.batchScope = curScope;
-    if (applyPins) {
-      applyPinnedTemplatesForDates(getActiveSessionDates());
-    }
     try { localStorage.setItem(KEY, JSON.stringify(app)); } catch (_) {}
   } finally {
     isApplyingRemote = false;
@@ -265,7 +272,7 @@ async function connectFirestore() {
     const pushed = await pushCloud();
     if (!pushed) return false;
   } else if (snap.exists() && snap.data()?.state) {
-    applyRemoteState(snap.data().state, true);
+    applyRemoteState(snap.data().state);
   }
 
   cloudConnected = true;
@@ -276,7 +283,7 @@ async function connectFirestore() {
   unsubscribeSnapshot = onSnapshot(ref, (s) => {
     cloudConnected = true;
     if (s.exists() && s.data()?.updatedBy !== DEVICE_ID && s.data()?.state) {
-      applyRemoteState(s.data().state, false);
+      applyRemoteState(s.data().state);
     }
     setSyncStatus("live", "Synced");
   }, (err) => {
@@ -404,56 +411,6 @@ window.unlockAppWithPassword = function(e) {
   applyGateVisibility();
   bindCloudSync();
 };
-
-/* =====================================================================
-   PINNED TEMPLATE ITEMS APPLICATION (NON-DESTRUCTIVE, RESPECTS CLEARS)
-   ===================================================================== */
-export function applyPinnedTemplatesForDates(dates) {
-  let changed = false;
-  dates.forEach(iso => {
-    if (iso < todayIso) return; // Never modify past days
-    const dow = getDowIndex(iso);
-    if (!app.days[iso]) app.days[iso] = emptyDayRecord();
-    const dayRec = app.days[iso];
-    if (!dayRec._cleared || typeof dayRec._cleared !== "object") dayRec._cleared = {};
-
-    ["p1", "p2"].forEach(pk => {
-      const tpl = normalizeWeeklyTemplate(app.people[pk]?.template);
-      const dayRule = tpl.days[dow] || { Breakfast: true, Lunch: true, Dinner: true, snacks: 1 };
-
-      tpl.pinned.forEach(pin => {
-        if (!pin.dayMask.includes(dow)) return;
-        if (!app.recipes.some(r => r && r.id === pin.recipeId)) return;
-        const slot = pin.slot;
-
-        if (slot === "Snack") {
-          if ((dayRule.snacks ?? 1) <= 0) return;
-          const clearKey = `${pk}:Snack:${pin.id}`;
-          if (dayRec._cleared[clearKey]) return;
-          const arr = getPersonSlotList(dayRec.Snack, pk, "Snack");
-          if (arr.some(e => e && (e.pinnedId === pin.id || e.recipeId === pin.recipeId))) return;
-          const emptyIdx = arr.findIndex(e => !e?.recipeId);
-          const entry = { recipeId: pin.recipeId, portions: pin.portions, sides: [], pinnedId: pin.id };
-          if (emptyIdx >= 0) {
-            arr[emptyIdx] = entry;
-          } else {
-            arr.push(entry);
-          }
-          dayRec.Snack[pk] = arr;
-          changed = true;
-        } else {
-          if (!dayRule[slot]) return;
-          const clearKey = `${pk}:${slot}`;
-          if (dayRec._cleared[clearKey]) return;
-          if (dayRec[slot][pk]?.recipeId) return; // Non-destructive: never overwrite filled slot
-          dayRec[slot][pk] = { recipeId: pin.recipeId, portions: pin.portions, sides: [], pinnedId: pin.id };
-          changed = true;
-        }
-      });
-    });
-  });
-  return changed;
-}
 
 /* =====================================================================
    BACKUP EXPORT / IMPORT, PRINT & UTILITIES

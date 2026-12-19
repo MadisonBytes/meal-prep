@@ -1,14 +1,16 @@
 import { DAY_NAMES, MEAL_SLOTS, SLOT_CALORIE_WEIGHTS } from "./config.js";
 import { closeSheet, confirmAction, esc, openSheet, setPersonNameResolver, toast } from "./utils.js";
-import { addDaysIso, currentMondayIso, formatHumanDate, formatSessionRange, getDowIndex, getMondayIso, getSessionDates, getWeekDates, parseIsoDate, todayIso } from "./dates.js";
-import { emptyDayRecord, getPersonSlotList, hydrateRecipe, normalizeWeeklyTemplate, sampleRecipes } from "./models.js";
-import { app, applyPinnedTemplatesForDates, createSessionRecord, getActiveSession, getActiveSessionDates, persist } from "./state.js";
+import { addDaysIso, addMonthsYm, currentMondayIso, formatHumanDate, formatMonthLabel, formatSessionDurationBadge, formatSessionRange, getDowIndex, getMondayIso, getSessionDates, getWeekDates, parseIsoDate, toYearMonth, todayIso } from "./dates.js";
+import { emptyDayRecord, getPersonSlotList, hydrateRecipe, isMultiSlot } from "./models.js";
+import { app, createSessionRecord, getActiveSession, getActiveSessionDates, persist } from "./state.js";
+import { renderCurrentTab } from "./navigation.js";
 
 /* =====================================================================
    CALENDAR & MACRO CALCULATIONS (INCLUDING SIDES)
    ===================================================================== */
 let listWeekFilter = "all"; // "all" | 0 | 1 | ...
-let sessionFormMode = null; // null | { mode: "new" | "edit", id?, name, startDate, weeks }
+let sessionFormMode = null; // null | { mode: "new"|"edit", id?, name, startDate, endDate, pickStep: "start"|"end", viewYm }
+let mealEditCtx = null; // null | { iso, slot, items: [{ pk, idx }] }
 
 export function displayPersonName(pk) {
   return String(app.people?.[pk]?.name || "").trim() || (pk === "p1" ? "Person 1" : "Person 2");
@@ -87,26 +89,28 @@ function renderSessionBar() {
   const wrap = document.getElementById("session-bar");
   if (!wrap) return;
   const session = getActiveSession();
-  const rangeLabel = formatSessionRange(session.startDate, session.weeks, true);
-  const wkText = `${session.weeks} Wk${session.weeks > 1 ? "s" : ""}`;
-  const defaultName = formatSessionRange(session.startDate, session.weeks);
-  const showSub = session.name !== defaultName ? rangeLabel : `${session.weeks * 7} days • Tap to switch`;
+  const rangeLabel = formatSessionRange(session.startDate, session.endDate, true);
+  const durBadge = formatSessionDurationBadge(session.startDate, session.endDate);
+  const sessionCount = (app.sessions || []).length;
 
   wrap.innerHTML = `
-    <button type="button" class="session-selector-btn" onclick="openSessionManager()" aria-label="Switch or create meal prep session">
-      <div class="session-selector-main">
-        <div class="session-selector-top">
-          <span class="session-selector-name">${esc(session.name)}</span>
-          <span class="session-weeks-badge num">${wkText}</span>
+    <div class="session-card-bar">
+      <button type="button" class="session-selector-btn" onclick="openSessionManager()" aria-label="Switch or manage meal prep sessions">
+        <div class="session-selector-main">
+          <span class="scope-session-eyebrow">Meal Prep Session${sessionCount > 1 ? ` (${sessionCount})` : ""}</span>
+          <div class="session-selector-top">
+            <span class="session-selector-name">${esc(session.name)}</span>
+            <span class="session-weeks-badge num">${durBadge}</span>
+            <span class="session-selector-chevron" aria-hidden="true">⌄</span>
+          </div>
+          <span class="session-selector-sub num">${esc(rangeLabel)}</span>
         </div>
-        <span class="session-selector-sub num">${esc(showSub)}</span>
-      </div>
-      <span class="session-selector-chevron" aria-hidden="true">⌄</span>
-    </button>
+      </button>
 
-    <div class="session-bar-actions">
-      <button type="button" class="btn btn-blue session-add-btn" onclick="openQuickAddMeal()">+ Add</button>
-      <button type="button" class="btn session-more-btn" onclick="openSessionActions()" aria-label="Session actions" title="Session actions">•••</button>
+      <div class="session-bar-actions">
+        <button type="button" class="btn btn-sm btn-tint-indigo" onclick="balanceWeekPortions()">Balance</button>
+        <button type="button" class="btn btn-sm btn-tint-blue" onclick="openNewSessionModal()">+ New</button>
+      </div>
     </div>
   `;
 }
@@ -115,7 +119,6 @@ function renderCalorieSummary() {
   const wrap = document.getElementById("calendar-calorie-summary");
   if (!wrap) return;
   const dates = getActiveSessionDates();
-  const isDayView = app.plannerView === "day";
 
   const sessSum = { p1: { calories: 0, protein: 0, plannedDays: 0 }, p2: { calories: 0, protein: 0, plannedDays: 0 } };
   dates.forEach(d => {
@@ -128,47 +131,34 @@ function renderCalorieSummary() {
     sessSum.p2.protein += dt.p2.protein;
   });
 
-  const selDay = dates.includes(app.selectedDayIso) ? app.selectedDayIso : dates[0];
-  const selTotals = dayTotals(selDay);
-  const selDtObj = parseIsoDate(selDay);
-  const selLabel = `${DAY_NAMES[(selDtObj.getDay() + 6) % 7].slice(0, 3)}, ${formatHumanDate(selDay)}`;
   const totalDays = dates.length;
-
-  const titleText = isDayView ? `${selLabel} • Daily Calories` : "Daily Avg • Calorie Summary";
-  const subText = isDayView
-    ? `${totalDays}-day session`
-    : `${Math.max(sessSum.p1.plannedDays, sessSum.p2.plannedDays)} / ${totalDays} days planned`;
+  const subText = `${Math.max(sessSum.p1.plannedDays, sessSum.p2.plannedDays)} / ${totalDays} days planned`;
 
   wrap.innerHTML = `
     <div class="cal-summary-head">
-      <span class="cal-summary-title">${esc(titleText)}</span>
+      <span class="cal-summary-title">Daily Avg • Calorie Summary</span>
       <span class="cal-summary-sub num">${esc(subText)}</span>
     </div>
     <div class="cal-summary-grid">
       ${["p1", "p2"].map(pk => {
         const goal = Number(app.people[pk]?.calories) || 0;
-        const activeDays = sessSum[pk].plannedDays || totalDays;
+        const activeDays = sessSum[pk].plannedDays || totalDays || 1;
         const avgCal = Math.round(sessSum[pk].calories / activeDays);
         const avgPro = Math.round(sessSum[pk].protein / activeDays);
-        const primaryCal = isDayView ? Math.round(selTotals[pk].calories) : avgCal;
-        const primaryPro = isDayView ? Math.round(selTotals[pk].protein) : avgPro;
-        const pct = goal > 0 ? Math.min(100, Math.round((primaryCal / goal) * 100)) : 0;
-        const overGoal = goal > 0 && primaryCal > goal * 1.08;
+        const pct = goal > 0 ? Math.min(100, Math.round((avgCal / goal) * 100)) : 0;
+        const overGoal = goal > 0 && avgCal > goal * 1.08;
         const barColor = overGoal ? "var(--danger)" : (pk === "p1" ? "var(--p1)" : "var(--p2)");
-        const footLeft = isDayView
-          ? `Avg: ${avgCal.toLocaleString()}`
-          : `${sessSum[pk].plannedDays}d planned`;
 
         return `
           <div class="cal-person-box ${pk}">
             <div class="cal-person-top">
               <span class="cal-person-name">${esc(displayPersonName(pk))}</span>
-              <span class="cal-person-val">${primaryCal.toLocaleString()}<span class="cal-person-goal">${goal ? `/${goal.toLocaleString()}` : ""}</span></span>
+              <span class="cal-person-val">${avgCal.toLocaleString()}<span class="cal-person-goal">${goal ? `/${goal.toLocaleString()}` : ""}</span></span>
             </div>
             <div class="meter"><div class="meter-fill" style="width:${pct}%; background:${barColor};"></div></div>
             <div class="cal-person-foot">
-              <span>${footLeft}</span>
-              <span>${primaryPro}g P</span>
+              <span>${sessSum[pk].plannedDays}d planned</span>
+              <span>${avgPro}g P</span>
             </div>
           </div>
         `;
@@ -180,28 +170,27 @@ function renderCalorieSummary() {
 function renderPlannerViewControls() {
   const wrap = document.getElementById("planner-view-controls");
   if (!wrap) return;
-  const session = getActiveSession();
-  const isDay = app.plannerView === "day";
+  const dates = getActiveSessionDates();
+  const totalWeeks = Math.max(1, Math.ceil(dates.length / 7));
 
-  if (listWeekFilter !== "all" && (typeof listWeekFilter !== "number" || listWeekFilter >= session.weeks)) {
+  if (listWeekFilter !== "all" && (typeof listWeekFilter !== "number" || listWeekFilter >= totalWeeks)) {
     listWeekFilter = "all";
   }
 
-  const weekPillsHtml = (!isDay && session.weeks > 1) ? `
+  if (totalWeeks <= 1) {
+    wrap.innerHTML = "";
+    wrap.classList.add("hidden");
+    return;
+  }
+
+  wrap.classList.remove("hidden");
+  wrap.innerHTML = `
     <div class="session-week-pills">
-      <button type="button" class="week-filter-pill ${listWeekFilter === "all" ? "active" : ""}" onclick="setListWeekFilter('all')">All</button>
-      ${Array.from({ length: session.weeks }, (_, idx) => `
-        <button type="button" class="week-filter-pill ${listWeekFilter === idx ? "active" : ""}" onclick="setListWeekFilter(${idx})">Wk ${idx + 1}</button>
+      <button type="button" class="week-filter-pill ${listWeekFilter === "all" ? "active" : ""}" onclick="setListWeekFilter('all')">All (${dates.length}d)</button>
+      ${Array.from({ length: totalWeeks }, (_, idx) => `
+        <button type="button" class="week-filter-pill ${listWeekFilter === idx ? "active" : ""}" onclick="setListWeekFilter(${idx})">Week ${idx + 1}</button>
       `).join("")}
     </div>
-  ` : "";
-
-  wrap.innerHTML = `
-    <div class="ios-segmented planner-view-seg" role="tablist" aria-label="Calendar layout">
-      <button type="button" class="ios-seg-btn ${!isDay ? "active" : ""}" onclick="setPlannerView('list')">Quick List</button>
-      <button type="button" class="ios-seg-btn ${isDay ? "active" : ""}" onclick="setPlannerView('day')">Day View</button>
-    </div>
-    ${weekPillsHtml}
   `;
 }
 
@@ -220,7 +209,6 @@ function buildDayMealRows(iso) {
     p1List.forEach(({ e: e1, idx: idx1 }) => {
       const r1 = hydrateRecipe(app.recipes.find(x => x && x.id === e1.recipeId) || {});
       const sideIds1 = (e1.sides || []).map(s => s.recipeId).sort().join(",");
-      // Pair with Person 2 if same recipe in same slot
       const matchP2 = p2List.find(({ e: e2, idx: idx2 }) =>
         !usedP2.has(idx2) && e2.recipeId === e1.recipeId && (e2.sides || []).map(s => s.recipeId).sort().join(",") === sideIds1
       );
@@ -234,8 +222,10 @@ function buildDayMealRows(iso) {
           .filter(Boolean);
         rows.push({
           slot,
-          pk: "p1",
-          idx: idx1,
+          items: [
+            { pk: "p1", idx: idx1 },
+            { pk: "p2", idx: matchP2.idx }
+          ],
           name: r1.name,
           sideNames,
           tags: [
@@ -250,8 +240,7 @@ function buildDayMealRows(iso) {
           .filter(Boolean);
         rows.push({
           slot,
-          pk: "p1",
-          idx: idx1,
+          items: [{ pk: "p1", idx: idx1 }],
           name: r1.name,
           sideNames,
           tags: [{ pk: "p1", portions: e1.portions ?? 1, cal: Math.round(m1.calories) }]
@@ -268,8 +257,7 @@ function buildDayMealRows(iso) {
         .filter(Boolean);
       rows.push({
         slot,
-        pk: "p2",
-        idx: idx2,
+        items: [{ pk: "p2", idx: idx2 }],
         name: r2.name,
         sideNames,
         tags: [{ pk: "p2", portions: e2.portions ?? 1, cal: Math.round(m2.calories) }]
@@ -283,17 +271,21 @@ function buildDayMealRows(iso) {
 function renderSessionListView() {
   const wrap = document.getElementById("session-list-view");
   if (!wrap) return;
-  const session = getActiveSession();
+  const allDates = getActiveSessionDates();
+  const totalWeeks = Math.max(1, Math.ceil(allDates.length / 7));
   const weekIndices = listWeekFilter === "all"
-    ? Array.from({ length: session.weeks }, (_, i) => i)
+    ? Array.from({ length: totalWeeks }, (_, i) => i)
     : [listWeekFilter];
 
   wrap.innerHTML = weekIndices.map(wkIdx => {
-    const wkStart = addDaysIso(session.startDate, wkIdx * 7);
-    const wkDates = getWeekDates(wkStart);
-    const wkRange = `${formatHumanDate(wkDates[0])} – ${formatHumanDate(wkDates[6])}`;
+    const wkDates = allDates.slice(wkIdx * 7, wkIdx * 7 + 7);
+    if (!wkDates.length) return "";
+    const wkRange = wkDates.length === 1
+      ? formatHumanDate(wkDates[0])
+      : `${formatHumanDate(wkDates[0])} – ${formatHumanDate(wkDates[wkDates.length - 1])}`;
 
-    const dayCardsHtml = wkDates.map((iso, dIdx) => {
+    const dayCardsHtml = wkDates.map(iso => {
+      const dowIdx = getDowIndex(iso);
       const dt = dayTotals(iso);
       const p1Cal = Math.round(dt.p1.calories);
       const p2Cal = Math.round(dt.p2.calories);
@@ -303,10 +295,10 @@ function renderSessionListView() {
       return `
         <div class="session-day-card ${isToday ? "is-today" : ""}">
           <div class="session-day-head">
-            <button type="button" class="session-day-head-left" onclick="openDayInDetail('${iso}')" title="Open day detail">
-              <span class="session-day-name">${DAY_NAMES[dIdx].slice(0, 3)}, ${formatHumanDate(iso)}</span>
+            <div class="session-day-head-left" style="cursor:default;">
+              <span class="session-day-name">${DAY_NAMES[dowIdx].slice(0, 3)}, ${formatHumanDate(iso)}</span>
               ${isToday ? `<span class="session-today-tag">Today</span>` : ""}
-            </button>
+            </div>
             <div class="session-day-head-right">
               <div class="day-cal-pills num">
                 <span class="day-cal-pill ${p1Cal ? "p1" : "empty"}"><span class="p-dot p1"></span>${p1Cal.toLocaleString()}</span>
@@ -318,25 +310,28 @@ function renderSessionListView() {
 
           ${rows.length ? `
             <div class="session-day-meals">
-              ${rows.map(row => `
-                <button type="button" class="session-meal-row" onclick="openMealPicker('${iso}', '${row.slot}', '${row.pk}', ${row.idx})">
-                  <div class="session-meal-left">
-                    <span class="slot-tag ${row.slot}">${row.slot === "Breakfast" ? "Brkfst" : row.slot}</span>
-                    <div class="session-meal-info">
-                      <span class="session-meal-name">${esc(row.name)}</span>
-                      ${row.sideNames.length ? `<span class="session-meal-sides">+ ${esc(row.sideNames.join(", "))}</span>` : ""}
+              ${rows.map(row => {
+                const itemsArg = encodeURIComponent(JSON.stringify(row.items));
+                return `
+                  <button type="button" class="session-meal-row" onclick="openMealEditSheet('${iso}', '${row.slot}', '${itemsArg}')">
+                    <div class="session-meal-left">
+                      <span class="slot-tag ${row.slot}">${row.slot === "Breakfast" ? "Brkfst" : row.slot}</span>
+                      <div class="session-meal-info">
+                        <span class="session-meal-name">${esc(row.name)}</span>
+                        ${row.sideNames.length ? `<span class="session-meal-sides">+ ${esc(row.sideNames.join(", "))}</span>` : ""}
+                      </div>
                     </div>
-                  </div>
-                  <div class="session-meal-right num">
-                    ${row.tags.map(t => `
-                      <span class="meal-person-tag ${t.pk}">
-                        <span class="p-dot ${t.pk}"></span>
-                        <span>${formatPortionShort(t.portions)} srv · ${t.cal}</span>
-                      </span>
-                    `).join("")}
-                  </div>
-                </button>
-              `).join("")}
+                    <div class="session-meal-right num">
+                      ${row.tags.map(t => `
+                        <span class="meal-person-tag ${t.pk}">
+                          <span class="p-dot ${t.pk}"></span>
+                          <span>${formatPortionShort(t.portions)} srv · ${t.cal}</span>
+                        </span>
+                      `).join("")}
+                    </div>
+                  </button>
+                `;
+              }).join("")}
             </div>
           ` : `
             <div class="session-day-empty">
@@ -350,200 +345,13 @@ function renderSessionListView() {
 
     return `
       <div class="session-week-group">
-        ${session.weeks > 1 ? `
+        ${totalWeeks > 1 ? `
           <div class="session-week-header">
             <span class="session-week-title">Week ${wkIdx + 1}</span>
             <span class="session-week-dates num">${wkRange}</span>
           </div>
         ` : ""}
         <div class="session-days-grid">${dayCardsHtml}</div>
-      </div>
-    `;
-  }).join("");
-}
-
-/* =====================================================================
-   DAY DETAIL VIEW (FOCUSED DAY AGENDA + PORTION & SIDE CONTROLS)
-   ===================================================================== */
-function renderPersonSlotBox(iso, slot, pk, label, isTemplateEnabled, templateSnackCount) {
-  const rec = app.days?.[iso]?.[slot] || {};
-  const isSnack = slot === "Snack";
-  let list = getPersonSlotList(rec, pk, slot);
-
-  if (isSnack) {
-    const filledCount = list.filter(e => e?.recipeId).length;
-    const desiredSlots = Math.max(filledCount, templateSnackCount, 1);
-    list = [...list];
-    while (list.length < desiredSlots) list.push(null);
-  }
-
-  let cal = 0, pro = 0, any = false;
-  list.forEach(e => {
-    if (e?.recipeId) {
-      any = true;
-      const m = macrosForEntryWithSides(e);
-      cal += m.calories;
-      pro += m.protein;
-    }
-  });
-
-  const dimmed = !any && !isTemplateEnabled;
-
-  return `
-    <div class="person-meal-box ${pk} ${dimmed ? "template-off" : ""}">
-      <div class="person-meal-head num">
-        <span class="person-meal-name">${esc(label)}</span>
-        <span class="person-meal-stats">${any ? `${Math.round(cal)} kcal • ${Math.round(pro)}g P` : (dimmed ? "Off in template" : "Empty")}</span>
-      </div>
-      ${list.map((entry, idx) => {
-        const r = entry?.recipeId ? hydrateRecipe(app.recipes.find(x => x && x.id === entry.recipeId) || {}) : null;
-        const hasR = Boolean(entry?.recipeId && r);
-        const port = entry?.portions ?? 1;
-        const attachedSides = hasR ? (entry.sides || []) : [];
-
-        const suggestedSideRecipes = hasR
-          ? (r.suggestedSideIds || [])
-              .filter(sid => !attachedSides.some(as => as.recipeId === sid))
-              .map(sid => app.recipes.find(x => x && x.id === sid))
-              .filter(Boolean)
-              .map(hydrateRecipe)
-          : [];
-
-        return `
-          <div style="display:flex; flex-direction:column; gap:6px;">
-            <button type="button" class="meal-select-btn" onclick="openMealPicker('${iso}', '${slot}', '${pk}', ${idx})">
-              <span class="${hasR ? "" : "placeholder"}">${hasR ? esc(r.name) : "Select meal…"}</span>
-              <span style="font-size:12px; color:var(--text-muted);">⌄</span>
-            </button>
-            ${hasR ? `
-              <div class="portion-stepper-row">
-                <div class="ios-stepper num">
-                  <button type="button" onclick="stepSlotPortions('${iso}', '${slot}', '${pk}', -0.25, ${idx})">−</button>
-                  <input type="number" step="any" min="0.01" max="20" value="${port}"
-                    onchange="inlineSetPortions('${iso}', '${slot}', '${pk}', this.value, ${idx})" />
-                  <button type="button" onclick="stepSlotPortions('${iso}', '${slot}', '${pk}', 0.25, ${idx})">+</button>
-                </div>
-                <span style="font-size:11.5px; font-weight:600; color:var(--text-muted);">srv</span>
-                <button type="button" class="clear-circle-btn" onclick="clearSlotMeal('${iso}', '${slot}', '${pk}', ${idx})">✕</button>
-              </div>
-
-              <div class="sides-subpanel">
-                ${attachedSides.map((side, sIdx) => {
-                  const sr = app.recipes.find(x => x && x.id === side.recipeId);
-                  const hsr = sr ? hydrateRecipe(sr) : null;
-                  return `
-                    <div class="side-row-card">
-                      <div style="display:flex; align-items:center; justify-content:space-between; gap:4px;">
-                        <span style="font-size:12px; font-weight:700; color:var(--text-primary);">+ ${esc(hsr ? hsr.name : "Side")}</span>
-                        <button type="button" class="clear-circle-btn" style="width:24px; height:24px; font-size:11px;" onclick="removeSideFromSlot('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx})">✕</button>
-                      </div>
-                      <div style="display:flex; align-items:center; gap:6px;" class="num">
-                        <div class="ios-stepper" style="height:28px;">
-                          <button type="button" style="width:24px; height:28px; font-size:14px;" onclick="stepSidePortions('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx}, -0.25)">−</button>
-                          <input type="number" style="width:44px; height:28px; font-size:13px;" step="any" min="0.01" max="20" value="${side.portions ?? 1}"
-                            onchange="setSidePortions('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx}, this.value)" />
-                          <button type="button" style="width:24px; height:28px; font-size:14px;" onclick="stepSidePortions('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx}, 0.25)">+</button>
-                        </div>
-                        <span style="font-size:11px; color:var(--text-muted);">srv (${hsr ? Math.round(macrosForPortions(hsr.id, side.portions ?? 1).calories) : 0} kcal)</span>
-                      </div>
-                    </div>
-                  `;
-                }).join("")}
-
-                ${suggestedSideRecipes.length ? `
-                  <div class="suggested-side-chips">
-                    ${suggestedSideRecipes.map(sr => `
-                      <button type="button" class="side-suggest-chip" onclick="attachSideToSlot('${iso}', '${slot}', '${pk}', ${idx}, '${sr.id}')">+ ${esc(sr.name)}</button>
-                    `).join("")}
-                  </div>
-                ` : ""}
-
-                <button type="button" class="add-snack-pill" style="min-height:28px; font-size:11.5px;" onclick="openSidePicker('${iso}', '${slot}', '${pk}', ${idx})">+ Add Side</button>
-              </div>
-            ` : ""}
-          </div>
-        `;
-      }).join("")}
-      ${isSnack ? `<button type="button" class="add-snack-pill" onclick="addSnackItem('${iso}', '${pk}')">+ Add Snack</button>` : ""}
-    </div>
-  `;
-}
-
-function renderSessionDayView() {
-  const navWrap = document.getElementById("session-day-nav");
-  const agendaWrap = document.getElementById("mobile-day-agenda");
-  if (!navWrap || !agendaWrap) return;
-
-  const session = getActiveSession();
-  const sessionDates = getActiveSessionDates();
-  if (!sessionDates.includes(app.selectedDayIso)) {
-    app.selectedDayIso = sessionDates.includes(todayIso) ? todayIso : sessionDates[0];
-  }
-
-  const selIdx = Math.max(0, sessionDates.indexOf(app.selectedDayIso));
-  const activeWkIdx = Math.floor(selIdx / 7);
-  const activeWkStart = addDaysIso(session.startDate, activeWkIdx * 7);
-  const wkDates = getWeekDates(activeWkStart);
-
-  const weekTabsHtml = session.weeks > 1 ? `
-    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-      <div class="session-week-pills">
-        ${Array.from({ length: session.weeks }, (_, i) => {
-          const wStart = addDaysIso(session.startDate, i * 7);
-          return `<button type="button" class="week-filter-pill ${activeWkIdx === i ? "active" : ""}" onclick="selectCalendarDay('${wStart}')">Week ${i + 1}</button>`;
-        }).join("")}
-      </div>
-      <span class="num" style="font-size:12px; font-weight:600; color:var(--text-muted);">${formatHumanDate(wkDates[0])} – ${formatHumanDate(wkDates[6])}</span>
-    </div>
-  ` : `
-    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-      <strong style="font-size:13px; color:var(--text-secondary);">Select Day</strong>
-      <span class="num" style="font-size:12px; font-weight:600; color:var(--text-muted);">${formatHumanDate(wkDates[0])} – ${formatHumanDate(wkDates[6])}</span>
-    </div>
-  `;
-
-  navWrap.innerHTML = `
-    ${weekTabsHtml}
-    <div class="ios-day-strip">
-      ${wkDates.map((iso, i) => {
-        const dt = dayTotals(iso);
-        const has1 = dt.p1.calories > 0;
-        const has2 = dt.p2.calories > 0;
-        const isSel = iso === app.selectedDayIso;
-        const isToday = iso === todayIso;
-        return `
-          <button type="button" class="ios-day-pill ${isSel ? "selected" : ""} ${isToday ? "today" : ""}" onclick="selectCalendarDay('${iso}')">
-            <span class="dow">${DAY_NAMES[i].slice(0, 3)}</span>
-            <span class="dom num">${parseIsoDate(iso).getDate()}</span>
-            <span class="dots">
-              ${has1 ? `<span class="dot-p1"></span>` : ""}
-              ${has2 ? `<span class="dot-p2"></span>` : ""}
-            </span>
-          </button>
-        `;
-      }).join("")}
-    </div>
-  `;
-
-  const p1n = displayPersonName("p1");
-  const p2n = displayPersonName("p2");
-  const selIso = app.selectedDayIso;
-  const selDow = getDowIndex(selIso);
-  const p1TplDay = normalizeWeeklyTemplate(app.people.p1?.template).days[selDow];
-  const p2TplDay = normalizeWeeklyTemplate(app.people.p2?.template).days[selDow];
-
-  agendaWrap.innerHTML = MEAL_SLOTS.map(slot => {
-    const p1On = slot === "Snack" ? (p1TplDay.snacks > 0) : Boolean(p1TplDay[slot]);
-    const p2On = slot === "Snack" ? (p2TplDay.snacks > 0) : Boolean(p2TplDay[slot]);
-    return `
-      <div class="slot-card">
-        <div class="slot-card-header">
-          <span class="slot-card-title">${slot}</span>
-        </div>
-        <div class="slot-people-grid">
-          ${renderPersonSlotBox(selIso, slot, "p1", p1n, p1On, p1TplDay.snacks)}
-          ${renderPersonSlotBox(selIso, slot, "p2", p2n, p2On, p2TplDay.snacks)}
-        </div>
       </div>
     `;
   }).join("");
@@ -557,55 +365,172 @@ export function renderPlanner() {
     app.selectedDayIso = sessionDates.includes(todayIso) ? todayIso : sessionDates[0];
   }
 
-  document.getElementById("header-subtitle").textContent = `${session.name} • ${session.weeks}w`;
+  document.getElementById("header-subtitle").textContent = `${session.name} • ${formatSessionDurationBadge(session.startDate, session.endDate)}`;
 
   renderSessionBar();
   renderCalorieSummary();
   renderPlannerViewControls();
+  renderSessionListView();
 
-  const isDay = app.plannerView === "day";
-  document.getElementById("session-list-view")?.classList.toggle("hidden", isDay);
-  document.getElementById("session-day-view")?.classList.toggle("hidden", !isDay);
-
-  if (isDay) {
-    renderSessionDayView();
-  } else {
-    renderSessionListView();
+  // If the manual serving editor sheet is open, keep it synced live
+  if (mealEditCtx && !document.getElementById("meal-edit-backdrop")?.classList.contains("hidden")) {
+    renderMealEditSheetBody();
   }
 }
-
-window.setPlannerView = function(mode) {
-  app.plannerView = mode === "day" ? "day" : "list";
-  persist(false);
-  renderPlanner();
-};
 
 window.setListWeekFilter = function(val) {
   listWeekFilter = val === "all" ? "all" : Number(val);
   renderPlanner();
 };
 
-window.openDayInDetail = function(iso) {
-  app.selectedDayIso = iso;
-  app.plannerView = "day";
-  persist(false);
-  renderPlanner();
-};
+/* =====================================================================
+   MEAL SERVING & SIDES QUICK EDITOR SHEET (EDIT SERVINGS BY HAND)
+   ===================================================================== */
+function getSlotEntry(iso, slot, pk, idx) {
+  const rec = app.days?.[iso]?.[slot];
+  if (!rec) return null;
+  return isMultiSlot(slot) ? getPersonSlotList(rec, pk, slot)[idx] : rec[pk];
+}
 
-window.selectCalendarDay = function(iso) {
-  app.selectedDayIso = iso;
-  persist(false);
-  renderPlanner();
+function renderMealEditSheetBody() {
+  if (!mealEditCtx) return;
+  const { iso, slot, items } = mealEditCtx;
+  const titleEl = document.getElementById("meal-edit-title");
+  const subEl = document.getElementById("meal-edit-sub");
+  const body = document.getElementById("meal-edit-body");
+  if (!body) return;
+
+  const activeItems = items
+    .map(it => ({ ...it, entry: getSlotEntry(iso, slot, it.pk, it.idx) }))
+    .filter(it => Boolean(it.entry?.recipeId));
+
+  if (!activeItems.length) {
+    mealEditCtx = null;
+    closeSheet("meal-edit-backdrop");
+    return;
+  }
+
+  const firstR = hydrateRecipe(app.recipes.find(x => x && x.id === activeItems[0].entry.recipeId) || {});
+  const dow = DAY_NAMES[getDowIndex(iso)].slice(0, 3);
+  if (titleEl) titleEl.textContent = firstR.name;
+  if (subEl) subEl.textContent = `${slot} • ${dow}, ${formatHumanDate(iso)}`;
+
+  const primaryItem = activeItems[0];
+
+  body.innerHTML = `
+    ${activeItems.map(({ pk, idx, entry }) => {
+      const r = hydrateRecipe(app.recipes.find(x => x && x.id === entry.recipeId) || {});
+      const m = macrosForEntryWithSides(entry);
+      const port = entry.portions ?? 1;
+      const attachedSides = entry.sides || [];
+      const suggestedSideRecipes = (r.suggestedSideIds || [])
+        .filter(sid => !attachedSides.some(as => as.recipeId === sid))
+        .map(sid => app.recipes.find(x => x && x.id === sid))
+        .filter(Boolean)
+        .map(hydrateRecipe);
+
+      return `
+        <div class="meal-edit-person-card ${pk}">
+          <div class="meal-edit-person-head num">
+            <span class="meal-edit-person-name">
+              <span class="p-dot ${pk}"></span>
+              <span>${esc(displayPersonName(pk))}</span>
+            </span>
+            <span style="font-size:12.5px; font-weight:700; color:var(--text-secondary);">${Math.round(m.calories)} kcal • ${Math.round(m.protein)}g P</span>
+          </div>
+
+          <div class="portion-stepper-row">
+            <div style="display:flex; align-items:center; gap:8px;">
+              <div class="ios-stepper num">
+                <button type="button" onclick="stepSlotPortions('${iso}', '${slot}', '${pk}', -0.25, ${idx})">−</button>
+                <input type="number" step="any" min="0.01" max="20" value="${port}"
+                  onchange="inlineSetPortions('${iso}', '${slot}', '${pk}', this.value, ${idx})" />
+                <button type="button" onclick="stepSlotPortions('${iso}', '${slot}', '${pk}', 0.25, ${idx})">+</button>
+              </div>
+              <span style="font-size:12.5px; font-weight:600; color:var(--text-secondary);">servings</span>
+            </div>
+            <button type="button" class="btn btn-xs btn-danger-tint" onclick="clearSlotMeal('${iso}', '${slot}', '${pk}', ${idx})">Remove</button>
+          </div>
+
+          <div class="sides-subpanel">
+            ${attachedSides.map((side, sIdx) => {
+              const sr = app.recipes.find(x => x && x.id === side.recipeId);
+              const hsr = sr ? hydrateRecipe(sr) : null;
+              return `
+                <div class="side-row-card">
+                  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+                    <span style="font-size:12.5px; font-weight:700; color:var(--text-primary);">+ ${esc(hsr ? hsr.name : "Side")}</span>
+                    <button type="button" class="clear-circle-btn" style="width:26px; height:26px; font-size:11px;" onclick="removeSideFromSlot('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx})">✕</button>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:8px;" class="num">
+                    <div class="ios-stepper" style="height:30px;">
+                      <button type="button" style="width:26px; height:30px; font-size:15px;" onclick="stepSidePortions('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx}, -0.25)">−</button>
+                      <input type="number" style="width:48px; height:30px; font-size:14px;" step="any" min="0.01" max="20" value="${side.portions ?? 1}"
+                        onchange="setSidePortions('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx}, this.value)" />
+                      <button type="button" style="width:26px; height:30px; font-size:15px;" onclick="stepSidePortions('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx}, 0.25)">+</button>
+                    </div>
+                    <span style="font-size:11.5px; color:var(--text-muted);">srv (${hsr ? Math.round(macrosForPortions(hsr.id, side.portions ?? 1).calories) : 0} kcal)</span>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+
+            ${suggestedSideRecipes.length ? `
+              <div class="suggested-side-chips">
+                ${suggestedSideRecipes.map(sr => `
+                  <button type="button" class="side-suggest-chip" onclick="attachSideToSlot('${iso}', '${slot}', '${pk}', ${idx}, '${sr.id}')">+ ${esc(sr.name)}</button>
+                `).join("")}
+              </div>
+            ` : ""}
+
+            <button type="button" class="add-snack-pill" style="min-height:30px; font-size:12px;" onclick="closeSheet('meal-edit-backdrop'); openSidePicker('${iso}', '${slot}', '${pk}', ${idx});">+ Add Side</button>
+          </div>
+        </div>
+      `;
+    }).join("")}
+
+    <button type="button" class="btn" style="width:100%;" onclick="closeSheet('meal-edit-backdrop'); openMealPicker('${iso}', '${slot}', '${primaryItem.pk}', ${primaryItem.idx});">
+      Change Meal or Schedule Days
+    </button>
+  `;
+}
+
+window.openMealEditSheet = function(iso, slot, encodedItems) {
+  let items = [];
+  try {
+    items = JSON.parse(decodeURIComponent(encodedItems));
+  } catch (_) {
+    items = [{ pk: "p1", idx: 0 }];
+  }
+  mealEditCtx = { iso, slot, items };
+  renderMealEditSheetBody();
+  openSheet("meal-edit-backdrop");
 };
 
 /* =====================================================================
-   MEAL PREP SESSIONS MANAGER (SELECT / CREATE / EDIT / DELETE)
+   MEAL PREP SESSIONS MANAGER (INTERACTIVE START/END CALENDAR PICKER)
    ===================================================================== */
-function getNextAvailableMonday() {
-  const sorted = [...(app.sessions || [])].sort((a, b) => a.startDate.localeCompare(b.startDate));
+function getNextAvailableStartDate() {
+  const sorted = [...(app.sessions || [])].sort((a, b) => (a.endDate || a.startDate).localeCompare(b.endDate || b.startDate));
   if (!sorted.length) return currentMondayIso;
   const last = sorted[sorted.length - 1];
-  return addDaysIso(last.startDate, last.weeks * 7);
+  const lastEnd = last.endDate || addDaysIso(last.startDate, (last.weeks || 1) * 7 - 1);
+  return addDaysIso(lastEnd, 1);
+}
+
+function buildCalendarMonthGrid(ym) {
+  const [y, m] = String(ym || todayIso.slice(0, 7)).split("-").map(Number);
+  const firstOfMonth = `${y}-${String(m).padStart(2, "0")}-01`;
+  const startGridIso = getMondayIso(firstOfMonth);
+  // Render 42 cells (6 full Mon-Sun weeks)
+  return Array.from({ length: 42 }, (_, i) => {
+    const iso = addDaysIso(startGridIso, i);
+    return {
+      iso,
+      dayNum: parseIsoDate(iso).getDate(),
+      inMonth: iso.slice(0, 7) === ym
+    };
+  });
 }
 
 function renderSessionManagerBody() {
@@ -616,45 +541,67 @@ function renderSessionManagerBody() {
   if (sessionFormMode) {
     const isEdit = sessionFormMode.mode === "edit";
     if (titleEl) titleEl.textContent = isEdit ? "Edit Session" : "New Meal Prep Session";
-    const previewRange = formatSessionRange(sessionFormMode.startDate, sessionFormMode.weeks, true);
-    const nextAfterLast = getNextAvailableMonday();
+
+    const sDate = sessionFormMode.startDate;
+    const eDate = sessionFormMode.endDate || sDate;
+    const defaultLabel = formatSessionRange(sDate, eDate);
+    const durBadge = formatSessionDurationBadge(sDate, eDate);
+    const cells = buildCalendarMonthGrid(sessionFormMode.viewYm);
+    const pickingEnd = sessionFormMode.pickStep === "end";
 
     body.innerHTML = `
       <div class="session-form-card">
+        <div class="range-summary-pills">
+          <div class="range-summary-pill ${!pickingEnd ? "active-step" : ""}">
+            <span class="range-summary-lbl">Start Date</span>
+            <span class="range-summary-val num">${formatHumanDate(sDate, true)}</span>
+          </div>
+          <div class="range-summary-pill ${pickingEnd ? "active-step" : ""}">
+            <span class="range-summary-lbl">End Date</span>
+            <span class="range-summary-val num">${sessionFormMode.endDate ? formatHumanDate(eDate, true) : "Tap end date…"}</span>
+          </div>
+        </div>
+
+        <div class="cal-picker-wrap">
+          <div class="cal-picker-head">
+            <button type="button" class="btn btn-xs" onclick="stepSessionCalendarMonth(-1)" aria-label="Previous month">‹</button>
+            <span class="cal-picker-month">${esc(formatMonthLabel(sessionFormMode.viewYm))}</span>
+            <button type="button" class="btn btn-xs" onclick="stepSessionCalendarMonth(1)" aria-label="Next month">›</button>
+          </div>
+
+          <div class="cal-picker-dow-row">
+            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+          </div>
+
+          <div class="cal-picker-grid num">
+            ${cells.map(c => {
+              const isStart = c.iso === sDate;
+              const isEnd = Boolean(sessionFormMode.endDate) && c.iso === eDate;
+              const inRange = Boolean(sessionFormMode.endDate) && c.iso > sDate && c.iso < eDate;
+              const isToday = c.iso === todayIso;
+              const cls = [
+                "cal-picker-day",
+                c.inMonth ? "" : "outside",
+                isToday ? "today" : "",
+                inRange ? "in-range" : "",
+                isStart ? "is-start" : "",
+                isEnd ? "is-end" : ""
+              ].filter(Boolean).join(" ");
+              return `<button type="button" class="${cls}" onclick="pickSessionCalendarDate('${c.iso}')">${c.dayNum}</button>`;
+            }).join("")}
+          </div>
+        </div>
+
         <div class="field">
           <label for="sess-form-name">Session Name (Optional)</label>
           <input type="text" id="sess-form-name" class="control" value="${esc(sessionFormMode.name)}"
-            placeholder="${esc(formatSessionRange(sessionFormMode.startDate, sessionFormMode.weeks))}"
+            placeholder="${esc(defaultLabel)}"
             oninput="updateSessionFormField('name', this.value)" />
         </div>
 
-        <div class="field">
-          <label>Length (Weeks)</label>
-          <div class="ios-segmented">
-            ${[1, 2, 3, 4].map(w => `
-              <button type="button" class="ios-seg-btn ${sessionFormMode.weeks === w ? "active" : ""}" onclick="setSessionFormWeeks(${w})">${w} Wk${w > 1 ? "s" : ""}</button>
-            `).join("")}
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="sess-form-start">Starting Week (Snaps to Monday)</label>
-          <input type="date" id="sess-form-start" class="control" value="${sessionFormMode.startDate}"
-            onchange="updateSessionFormField('startDate', this.value)" />
-          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;">
-            <button type="button" class="btn btn-xs" onclick="updateSessionFormField('startDate', '${currentMondayIso}')">This Week</button>
-            <button type="button" class="btn btn-xs" onclick="updateSessionFormField('startDate', '${addDaysIso(currentMondayIso, 7)}')">Next Week</button>
-            <button type="button" class="btn btn-xs" onclick="updateSessionFormField('startDate', '${nextAfterLast}')">After Last</button>
-          </div>
-        </div>
-
-        <div class="num" style="font-size:12.5px; font-weight:600; color:var(--accent-blue); background:rgba(0,122,255,0.08); padding:9px 11px; border-radius:10px;">
-          ${esc(previewRange)} (${sessionFormMode.weeks * 7} days)
-        </div>
-
-        <div style="display:flex; gap:8px; margin-top:4px;">
+        <div style="display:flex; gap:8px; margin-top:2px;">
           <button type="button" class="btn" style="flex:1;" onclick="cancelSessionForm()">Back</button>
-          <button type="button" class="btn btn-blue" style="flex:2;" onclick="saveSessionForm()">${isEdit ? "Save Changes" : "Create Session"}</button>
+          <button type="button" class="btn btn-blue" style="flex:2;" onclick="saveSessionForm()">${isEdit ? "Save Changes" : `Create (${durBadge})`}</button>
         </div>
       </div>
     `;
@@ -671,15 +618,16 @@ function renderSessionManagerBody() {
     <div class="stack" style="gap:8px;">
       ${sorted.map(s => {
         const isActive = s.id === active.id;
-        const dates = getSessionDates(s.startDate, s.weeks);
+        const dates = getSessionDates(s.startDate, s.endDate);
         const mealCount = countSessionMeals(dates);
-        const range = formatSessionRange(s.startDate, s.weeks, true);
+        const range = formatSessionRange(s.startDate, s.endDate, true);
+        const durBadge = formatSessionDurationBadge(s.startDate, s.endDate);
         return `
           <div class="session-list-card ${isActive ? "active" : ""}">
             <button type="button" class="session-list-pick" onclick="selectSession('${s.id}')">
               <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
                 <strong style="font-size:14.5px; color:var(--text-primary);">${esc(s.name)}</strong>
-                <span class="session-weeks-badge num">${s.weeks}w</span>
+                <span class="session-weeks-badge num">${durBadge}</span>
                 ${isActive ? `<span style="font-size:11px; font-weight:700; color:var(--accent-blue);">Active</span>` : ""}
               </div>
               <div class="num" style="font-size:12px; color:var(--text-muted);">
@@ -703,26 +651,43 @@ window.openSessionManager = function() {
   openSheet("session-manager-backdrop");
 };
 
+window.openNewSessionModal = function() {
+  const nextStart = getNextAvailableStartDate();
+  sessionFormMode = {
+    mode: "new",
+    name: "",
+    startDate: nextStart,
+    endDate: addDaysIso(nextStart, 13),
+    pickStep: "start",
+    viewYm: toYearMonth(nextStart)
+  };
+  renderSessionManagerBody();
+  openSheet("session-manager-backdrop");
+};
+
 window.selectSession = function(sessionId) {
   const found = (app.sessions || []).find(s => s.id === sessionId);
   if (!found) return;
   app.activeSessionId = found.id;
   app.activeWeekStart = found.startDate;
-  const dates = getSessionDates(found.startDate, found.weeks);
+  app.batchScope = { weekFilter: "all" };
+  const dates = getSessionDates(found.startDate, found.endDate);
   app.selectedDayIso = dates.includes(todayIso) ? todayIso : dates[0];
   listWeekFilter = "all";
-  applyPinnedTemplatesForDates(dates);
   closeSheet("session-manager-backdrop");
   persist();
-  renderPlanner();
+  renderCurrentTab();
 };
 
 window.startNewSessionForm = function() {
+  const nextStart = getNextAvailableStartDate();
   sessionFormMode = {
     mode: "new",
     name: "",
-    startDate: getNextAvailableMonday(),
-    weeks: 2
+    startDate: nextStart,
+    endDate: addDaysIso(nextStart, 13),
+    pickStep: "start",
+    viewYm: toYearMonth(nextStart)
   };
   renderSessionManagerBody();
 };
@@ -730,13 +695,15 @@ window.startNewSessionForm = function() {
 window.startEditSessionForm = function(sessionId) {
   const s = (app.sessions || []).find(x => x.id === sessionId);
   if (!s) return;
-  const defaultName = formatSessionRange(s.startDate, s.weeks);
+  const defaultName = formatSessionRange(s.startDate, s.endDate);
   sessionFormMode = {
     mode: "edit",
     id: s.id,
     name: s.name === defaultName ? "" : s.name,
     startDate: s.startDate,
-    weeks: s.weeks
+    endDate: s.endDate,
+    pickStep: "start",
+    viewYm: toYearMonth(s.startDate)
   };
   renderSessionManagerBody();
 };
@@ -746,59 +713,73 @@ window.cancelSessionForm = function() {
   renderSessionManagerBody();
 };
 
-window.updateSessionFormField = function(field, val) {
+window.stepSessionCalendarMonth = function(delta) {
   if (!sessionFormMode) return;
-  if (field === "startDate") {
-    if (!val) return;
-    sessionFormMode.startDate = getMondayIso(val);
-    renderSessionManagerBody();
-    return;
-  }
-  sessionFormMode[field] = val;
+  sessionFormMode.viewYm = addMonthsYm(sessionFormMode.viewYm, delta);
+  renderSessionManagerBody();
 };
 
-window.setSessionFormWeeks = function(wks) {
+window.pickSessionCalendarDate = function(iso) {
   if (!sessionFormMode) return;
-  sessionFormMode.weeks = Math.max(1, Math.min(8, Number(wks) || 1));
+  if (sessionFormMode.pickStep === "start") {
+    sessionFormMode.startDate = iso;
+    sessionFormMode.endDate = "";
+    sessionFormMode.pickStep = "end";
+  } else {
+    if (iso < sessionFormMode.startDate) {
+      sessionFormMode.endDate = sessionFormMode.startDate;
+      sessionFormMode.startDate = iso;
+    } else {
+      sessionFormMode.endDate = iso;
+    }
+    sessionFormMode.pickStep = "start";
+  }
+  sessionFormMode.viewYm = toYearMonth(iso);
   renderSessionManagerBody();
+};
+
+window.updateSessionFormField = function(field, val) {
+  if (!sessionFormMode) return;
+  sessionFormMode[field] = val;
 };
 
 window.saveSessionForm = function() {
   if (!sessionFormMode) return;
-  const mon = getMondayIso(sessionFormMode.startDate || currentMondayIso);
-  const wks = Math.max(1, Math.min(8, Number(sessionFormMode.weeks) || 1));
-  const finalName = String(sessionFormMode.name || "").trim() || formatSessionRange(mon, wks);
+  const sDate = sessionFormMode.startDate || currentMondayIso;
+  const eDate = (sessionFormMode.endDate && sessionFormMode.endDate >= sDate) ? sessionFormMode.endDate : sDate;
+  const finalName = String(sessionFormMode.name || "").trim() || formatSessionRange(sDate, eDate);
+  const dates = getSessionDates(sDate, eDate);
+  const derivedWeeks = Math.max(1, Math.ceil(dates.length / 7));
 
   if (sessionFormMode.mode === "edit") {
     const target = (app.sessions || []).find(s => s.id === sessionFormMode.id);
     if (target) {
       target.name = finalName;
-      target.startDate = mon;
-      target.weeks = wks;
+      target.startDate = sDate;
+      target.endDate = eDate;
+      target.weeks = derivedWeeks;
       if (app.activeSessionId === target.id) {
         app.activeWeekStart = target.startDate;
-        const dates = getSessionDates(target.startDate, target.weeks);
+        app.batchScope = { weekFilter: "all" };
         if (!dates.includes(app.selectedDayIso)) app.selectedDayIso = dates[0];
-        applyPinnedTemplatesForDates(dates);
       }
       toast("Session updated");
     }
   } else {
-    const created = createSessionRecord({ name: finalName, startDate: mon, weeks: wks });
+    const created = createSessionRecord({ name: finalName, startDate: sDate, endDate: eDate });
     app.sessions.push(created);
     app.activeSessionId = created.id;
     app.activeWeekStart = created.startDate;
-    const dates = getSessionDates(created.startDate, created.weeks);
+    app.batchScope = { weekFilter: "all" };
     app.selectedDayIso = dates.includes(todayIso) ? todayIso : dates[0];
     listWeekFilter = "all";
-    applyPinnedTemplatesForDates(dates);
-    toast(`Created ${wks}-week session`);
+    toast(`Created session (${formatSessionDurationBadge(sDate, eDate)})`);
   }
 
   sessionFormMode = null;
   closeSheet("session-manager-backdrop");
   persist();
-  renderPlanner();
+  renderCurrentTab();
 };
 
 window.deleteSession = function(sessionId) {
@@ -814,81 +795,20 @@ window.deleteSession = function(sessionId) {
         const next = app.sessions[0];
         app.activeSessionId = next.id;
         app.activeWeekStart = next.startDate;
-        const dates = getSessionDates(next.startDate, next.weeks);
+        app.batchScope = { weekFilter: "all" };
+        const dates = getSessionDates(next.startDate, next.endDate);
         app.selectedDayIso = dates.includes(todayIso) ? todayIso : dates[0];
       }
       persist();
       renderSessionManagerBody();
-      renderPlanner();
+      renderCurrentTab();
       toast("Session removed");
     }
   );
 };
 
 /* =====================================================================
-   SESSION ACTIONS SHEET (AUTO-FIT, FILL EMPTY, BALANCE, COPY, CLEAR)
-   ===================================================================== */
-window.openSessionActions = function() {
-  const body = document.getElementById("session-actions-body");
-  if (!body) return;
-  const session = getActiveSession();
-
-  body.innerHTML = `
-    <label class="session-action-row" style="cursor:pointer;">
-      <div>
-        <div>Auto-Fit Portions</div>
-        <div class="session-action-sub">Automatically balance portions when adding meals</div>
-      </div>
-      <input type="checkbox" ${app.autoFit ? "checked" : ""} style="width:20px; height:20px; accent-color:var(--accent-blue);"
-        onchange="toggleAutoFit(this.checked)" />
-    </label>
-
-    <button type="button" class="session-action-row" onclick="closeSheet('session-actions-backdrop'); smartFillEmpty();">
-      <div>
-        <div>Fill Empty Slots</div>
-        <div class="session-action-sub">Auto-populate open template slots in this ${session.weeks}-week session</div>
-      </div>
-      <span style="color:var(--text-muted); font-size:18px;">›</span>
-    </button>
-
-    <button type="button" class="session-action-row" onclick="closeSheet('session-actions-backdrop'); balanceWeekPortions();">
-      <div>
-        <div>Balance Portions</div>
-        <div class="session-action-sub">Scale servings into whole recipe batches to hit calorie goals</div>
-      </div>
-      <span style="color:var(--text-muted); font-size:18px;">›</span>
-    </button>
-
-    <button type="button" class="session-action-row" onclick="closeSheet('session-actions-backdrop'); openCopyDialog();">
-      <div>
-        <div>Copy Meals</div>
-        <div class="session-action-sub">Copy any day, week, or month to another date</div>
-      </div>
-      <span style="color:var(--text-muted); font-size:18px;">›</span>
-    </button>
-
-    <button type="button" class="session-action-row" onclick="closeSheet('session-actions-backdrop'); goTab('profile');">
-      <div>
-        <div>Calorie Targets &amp; Templates</div>
-        <div class="session-action-sub">Adjust daily goals and default weekly meal schedules</div>
-      </div>
-      <span style="color:var(--text-muted); font-size:18px;">›</span>
-    </button>
-
-    <button type="button" class="session-action-row danger" onclick="closeSheet('session-actions-backdrop'); clearCurrentWeek();">
-      <div>
-        <div>Clear Session Meals</div>
-        <div class="session-action-sub" style="color:var(--danger); opacity:0.8;">Remove all scheduled meals in ${esc(session.name)}</div>
-      </div>
-      <span style="font-size:16px;">✕</span>
-    </button>
-  `;
-
-  openSheet("session-actions-backdrop");
-};
-
-/* =====================================================================
-   PORTION BALANCING, AUTO-FILL & CLEAR (SESSION-AWARE)
+   PORTION BALANCING (SESSION-AWARE)
    ===================================================================== */
 export function snapPortions(raw) {
   return Math.round(Math.min(6, Math.max(0.25, Number(raw) || 1)) * 4) / 4;
@@ -963,7 +883,9 @@ export function balancePortionsForDates(dates) {
       MEAL_SLOTS.forEach(slot => {
         const entries = getPersonSlotList(dayRec[slot], pk, slot).filter(e => e?.recipeId);
         if (!entries.length) return;
-        const w = (SLOT_CALORIE_WEIGHTS[slot] || 0.25) / entries.length;
+        const w = slot === "Meal"
+          ? (SLOT_CALORIE_WEIGHTS.Meal || 0.30)
+          : (SLOT_CALORIE_WEIGHTS[slot] || 0.25) / entries.length;
         entries.forEach(entry => {
           const mainR = getHydrated(entry.recipeId);
           if (!mainR) return;
@@ -1045,93 +967,6 @@ export function fitDayForPerson(iso, _pk) {
   return balanceWeekForIso(iso).changed;
 }
 
-window.toggleAutoFit = function(en) {
-  app.autoFit = Boolean(en);
-  if (app.autoFit) balancePortionsForDates(getActiveSessionDates());
-  persist();
-  renderPlanner();
-};
-
-window.smartFillEmpty = function() {
-  if (!app.recipes.length) app.recipes = sampleRecipes();
-  const people = ["p1", "p2"];
-  const hydrated = app.recipes.map(hydrateRecipe);
-  const dates = getActiveSessionDates();
-  let count = 0;
-
-  applyPinnedTemplatesForDates(dates);
-
-  dates.forEach((iso, dIdx) => {
-    const dow = getDowIndex(iso);
-    if (!app.days[iso]) app.days[iso] = emptyDayRecord();
-    const rec = app.days[iso];
-
-    people.forEach(pk => {
-      const tpl = normalizeWeeklyTemplate(app.people[pk]?.template);
-      const dayRule = tpl.days[dow] || { Breakfast: true, Lunch: true, Dinner: true, snacks: 1 };
-      const goal = Math.max(0, Number(app.people?.[pk]?.calories) || 0);
-
-      let used = 0;
-      MEAL_SLOTS.forEach(s => getPersonSlotList(rec[s], pk, s).forEach(ex => {
-        if (ex?.recipeId) used += macrosForEntryWithSides(ex).calories;
-      }));
-
-      const emptyTasks = [];
-      ["Breakfast", "Lunch", "Dinner"].forEach(slot => {
-        if (!dayRule[slot]) return;
-        if (!rec[slot][pk]?.recipeId) emptyTasks.push({ slot, snackIdx: null });
-      });
-
-      const targetSnacks = Math.max(0, Number(dayRule.snacks ?? 1));
-      const curSnacks = getPersonSlotList(rec.Snack, pk, "Snack");
-      const filledSnacksCount = curSnacks.filter(e => e?.recipeId).length;
-      for (let sIdx = filledSnacksCount; sIdx < targetSnacks; sIdx++) {
-        emptyTasks.push({ slot: "Snack", snackIdx: sIdx });
-      }
-
-      emptyTasks.forEach((task, idx) => {
-        const slot = task.slot;
-        const pool = hydrated.filter(r =>
-          r.category === slot &&
-          (r.eatenBy === "both" || r.eatenBy === pk)
-        );
-        const fallbackPool = hydrated.filter(r =>
-          r.category !== "Side" &&
-          (r.eatenBy === "both" || r.eatenBy === pk)
-        );
-        const list = pool.length ? pool : (fallbackPool.length ? fallbackPool : hydrated.filter(r => r.category !== "Side"));
-        if (!list.length) return;
-
-        const r = list[(dIdx + idx + (pk === "p2" ? 1 : 0)) % list.length];
-        const perSrv = r.totalCalories / (r.servings > 0 ? r.servings : 1);
-        const share = Math.max(150, (goal - used) / Math.max(1, emptyTasks.length - idx));
-        const portions = perSrv > 0 ? snapPortions(share / perSrv) : 1;
-        const entry = { recipeId: r.id, portions, sides: [] };
-
-        if (slot === "Snack") {
-          const arr = [...getPersonSlotList(rec.Snack, pk, "Snack")];
-          const emptyPos = arr.findIndex(e => !e?.recipeId);
-          if (emptyPos >= 0) arr[emptyPos] = entry; else arr.push(entry);
-          rec.Snack[pk] = arr;
-        } else {
-          rec[slot][pk] = entry;
-        }
-
-        used += macrosForEntryWithSides(entry).calories;
-        count++;
-      });
-    });
-  });
-
-  if (count > 0) {
-    balancePortionsForDates(dates);
-  }
-
-  persist();
-  renderPlanner();
-  toast(count ? `Filled ${count} empty slot(s)` : "No empty template slots to fill");
-};
-
 window.balanceWeekPortions = function() {
   const { changed, recipeCount } = balancePortionsForDates(getActiveSessionDates());
   persist();
@@ -1139,38 +974,13 @@ window.balanceWeekPortions = function() {
   toast(changed ? `Balanced ${recipeCount} recipe(s) into whole batches across ${changed} item(s)` : "Portions already balanced");
 };
 
-window.clearCurrentWeek = function() {
-  const session = getActiveSession();
-  const dates = getActiveSessionDates();
-  confirmAction(
-    "Clear Session Meals?",
-    `Remove all scheduled meals for "${session.name}" (${formatSessionRange(session.startDate, session.weeks, true)})?`,
-    () => {
-      dates.forEach(iso => {
-        const fresh = emptyDayRecord();
-        ["p1", "p2"].forEach(pk => {
-          const tpl = normalizeWeeklyTemplate(app.people[pk]?.template);
-          tpl.pinned.forEach(pin => {
-            if (pin.slot === "Snack") fresh._cleared[`${pk}:Snack:${pin.id}`] = true;
-            else fresh._cleared[`${pk}:${pin.slot}`] = true;
-          });
-        });
-        app.days[iso] = fresh;
-      });
-      persist();
-      renderPlanner();
-      toast("Session cleared");
-    }
-  );
-};
-
 /* =====================================================================
    SIDE ATTACHMENT & PORTION CONTROLS ON CALENDAR
    ===================================================================== */
 window.attachSideToSlot = function(iso, slot, pk, idx, sideRecipeId) {
   if (!app.days[iso]) app.days[iso] = emptyDayRecord();
-  const entry = slot === "Snack"
-    ? getPersonSlotList(app.days[iso][slot], pk, "Snack")[idx]
+  const entry = isMultiSlot(slot)
+    ? getPersonSlotList(app.days[iso][slot], pk, slot)[idx]
     : app.days[iso][slot][pk];
   if (!entry?.recipeId) return;
   if (!Array.isArray(entry.sides)) entry.sides = [];
@@ -1181,8 +991,8 @@ window.attachSideToSlot = function(iso, slot, pk, idx, sideRecipeId) {
 };
 
 window.removeSideFromSlot = function(iso, slot, pk, idx, sideIdx) {
-  const entry = slot === "Snack"
-    ? getPersonSlotList(app.days?.[iso]?.[slot], pk, "Snack")[idx]
+  const entry = isMultiSlot(slot)
+    ? getPersonSlotList(app.days?.[iso]?.[slot], pk, slot)[idx]
     : app.days?.[iso]?.[slot]?.[pk];
   if (!entry?.sides) return;
   entry.sides.splice(sideIdx, 1);
@@ -1192,8 +1002,8 @@ window.removeSideFromSlot = function(iso, slot, pk, idx, sideIdx) {
 };
 
 window.stepSidePortions = function(iso, slot, pk, idx, sideIdx, delta) {
-  const entry = slot === "Snack"
-    ? getPersonSlotList(app.days?.[iso]?.[slot], pk, "Snack")[idx]
+  const entry = isMultiSlot(slot)
+    ? getPersonSlotList(app.days?.[iso]?.[slot], pk, slot)[idx]
     : app.days?.[iso]?.[slot]?.[pk];
   const side = entry?.sides?.[sideIdx];
   if (!side) return;
@@ -1203,8 +1013,8 @@ window.stepSidePortions = function(iso, slot, pk, idx, sideIdx, delta) {
 };
 
 window.setSidePortions = function(iso, slot, pk, idx, sideIdx, val) {
-  const entry = slot === "Snack"
-    ? getPersonSlotList(app.days?.[iso]?.[slot], pk, "Snack")[idx]
+  const entry = isMultiSlot(slot)
+    ? getPersonSlotList(app.days?.[iso]?.[slot], pk, slot)[idx]
     : app.days?.[iso]?.[slot]?.[pk];
   const side = entry?.sides?.[sideIdx];
   if (!side) return;
