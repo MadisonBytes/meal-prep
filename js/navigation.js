@@ -1,5 +1,5 @@
 import { TAB_SUBTITLES, TAB_TITLES } from "./config.js";
-import { addDaysIso, currentMondayIso, formatHumanDate, formatSessionDurationBadge, formatSessionRange } from "./dates.js";
+import { currentMondayIso, formatSessionDurationBadge, formatSessionRange } from "./dates.js";
 import { esc } from "./utils.js";
 import { app, getActiveSession, getActiveSessionDates, persist, renderProfileSettingsFields } from "./state.js";
 import { renderPlanner } from "./calendar.js";
@@ -10,75 +10,40 @@ import { renderPortions } from "./portions.js";
 export function getActiveBatchRange() {
   const session = getActiveSession();
   const dates = getActiveSessionDates();
-  const wf = app.batchScope?.weekFilter;
-  const totalWeeks = Math.max(1, Math.ceil(dates.length / 7));
-
-  if (typeof wf === "number" && wf >= 0 && wf < totalWeeks) {
-    const chunk = dates.slice(wf * 7, wf * 7 + 7);
-    const s = chunk[0] || session.startDate || currentMondayIso;
-    const e = chunk[chunk.length - 1] || s;
-    return { startIso: s, endIso: e, key: `sess_${session.id}_wk${wf}_${s}_${e}` };
-  }
-
   const s = dates[0] || session.startDate || currentMondayIso;
   const e = dates[dates.length - 1] || session.endDate || s;
   return { startIso: s, endIso: e, key: `sess_${session.id}_all_${s}_${e}` };
 }
 
-window.setSessionScopeWeek = function(val) {
-  const dates = getActiveSessionDates();
-  const totalWeeks = Math.max(1, Math.ceil(dates.length / 7));
-  const nextWf = (val === "all")
-    ? "all"
-    : Math.max(0, Math.min(totalWeeks - 1, Number(val) || 0));
-  app.batchScope = { weekFilter: nextWf };
-  persist(false);
-  if (app.tab === "grocery") renderGrocery();
-  if (app.tab === "portions") renderPortions();
-};
-
 export function renderScopeBar(targetId) {
   const el = document.getElementById(targetId);
   if (!el) return;
   const session = getActiveSession();
-  const dates = getActiveSessionDates();
-  const totalWeeks = Math.max(1, Math.ceil(dates.length / 7));
-  const wf = (typeof app.batchScope?.weekFilter === "number" && app.batchScope.weekFilter < totalWeeks)
-    ? app.batchScope.weekFilter
-    : "all";
-  const { startIso, endIso } = getActiveBatchRange();
+  const sorted = [...(app.sessions || [])].sort((a, b) => b.startDate.localeCompare(a.startDate));
   const durBadge = formatSessionDurationBadge(session.startDate, session.endDate);
   const fullRange = formatSessionRange(session.startDate, session.endDate, true);
-  const activeRange = startIso === endIso ? formatHumanDate(startIso, true) : `${formatHumanDate(startIso)} – ${formatHumanDate(endIso, true)}`;
+  const selectId = `${targetId}-select`;
 
-  const weekPillsHtml = totalWeeks > 1 ? `
-    <div class="scope-week-row">
-      <div class="scope-pills">
-        <button type="button" class="scope-chip ${wf === "all" ? "active" : ""}" onclick="setSessionScopeWeek('all')">Full Session (${durBadge})</button>
-        ${Array.from({ length: totalWeeks }, (_, idx) => `
-          <button type="button" class="scope-chip ${wf === idx ? "active" : ""}" onclick="setSessionScopeWeek(${idx})">Week ${idx + 1}</button>
-        `).join("")}
-      </div>
-      <span class="num" style="font-size:12px; font-weight:600; color:var(--text-muted);">${esc(activeRange)}</span>
-    </div>
-  ` : "";
+  const optionsHtml = sorted.map(s => {
+    const sDur = formatSessionDurationBadge(s.startDate, s.endDate);
+    const sRange = formatSessionRange(s.startDate, s.endDate);
+    const label = s.name === sRange ? `${s.name} (${sDur})` : `${s.name} • ${sDur} (${sRange})`;
+    return `<option value="${esc(s.id)}" ${s.id === session.id ? "selected" : ""}>${esc(label)}</option>`;
+  }).join("");
 
   el.innerHTML = `
-    <div class="scope-session-top">
-      <button type="button" class="scope-session-pick" onclick="openSessionManager()" aria-label="Switch meal prep session">
-        <div class="scope-session-eyebrow">Meal Prep Session</div>
-        <div class="scope-session-title-row">
-          <strong class="scope-session-name">${esc(session.name)}</strong>
-          <span class="session-weeks-badge num">${durBadge}</span>
-          <span style="font-size:14px; color:var(--text-muted); font-weight:700;">⌄</span>
-        </div>
-        <div class="scope-session-dates num">${esc(fullRange)}</div>
-      </button>
-      <div class="scope-session-actions">
-        <button type="button" class="btn btn-sm btn-tint-blue" onclick="openNewSessionModal()">+ New Session</button>
-      </div>
+    <div class="scope-bar-head">
+      <label class="scope-session-eyebrow" for="${esc(selectId)}">Meal Prep Session</label>
+      <span class="scope-session-dates num">${esc(durBadge)} • ${esc(fullRange)}</span>
     </div>
-    ${weekPillsHtml}
+    <div class="session-select-wrap">
+      <select id="${esc(selectId)}" class="session-select-control" aria-label="Select meal prep session" onchange="selectSession(this.value)">
+        ${optionsHtml}
+      </select>
+      <span class="session-select-chevron" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </span>
+    </div>
   `;
 }
 

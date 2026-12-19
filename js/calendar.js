@@ -8,7 +8,6 @@ import { renderCurrentTab } from "./navigation.js";
 /* =====================================================================
    CALENDAR & MACRO CALCULATIONS (INCLUDING SIDES)
    ===================================================================== */
-let listWeekFilter = "all"; // "all" | 0 | 1 | ...
 let sessionFormMode = null; // null | { mode: "new"|"edit", id?, name, startDate, endDate, pickStep: "start"|"end", viewYm }
 let mealEditCtx = null; // null | { iso, slot, items: [{ pk, idx }] }
 
@@ -95,21 +94,25 @@ function renderSessionBar() {
 
   wrap.innerHTML = `
     <div class="session-card-bar">
-      <button type="button" class="session-selector-btn" onclick="openSessionManager()" aria-label="Switch or manage meal prep sessions">
-        <div class="session-selector-main">
-          <span class="scope-session-eyebrow">Meal Prep Session${sessionCount > 1 ? ` (${sessionCount})` : ""}</span>
+      <div class="session-card-head">
+        <span class="scope-session-eyebrow">Meal Prep Session${sessionCount > 1 ? ` (${sessionCount})` : ""}</span>
+        <span class="session-selector-sub num">${esc(rangeLabel)}</span>
+      </div>
+      <div class="session-card-controls">
+        <button type="button" class="session-selector-btn" onclick="openSessionManager()" aria-label="Switch or manage meal prep sessions">
           <div class="session-selector-top">
             <span class="session-selector-name">${esc(session.name)}</span>
             <span class="session-weeks-badge num">${durBadge}</span>
-            <span class="session-selector-chevron" aria-hidden="true">⌄</span>
           </div>
-          <span class="session-selector-sub num">${esc(rangeLabel)}</span>
-        </div>
-      </button>
+          <span class="session-selector-chevron" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </span>
+        </button>
 
-      <div class="session-bar-actions">
-        <button type="button" class="btn btn-sm btn-tint-indigo" onclick="balanceWeekPortions()">Balance</button>
-        <button type="button" class="btn btn-sm btn-tint-blue" onclick="openNewSessionModal()">+ New</button>
+        <div class="session-bar-actions">
+          <button type="button" class="btn btn-sm btn-tint-indigo" onclick="balanceWeekPortions()">Balance</button>
+          <button type="button" class="btn btn-sm btn-tint-blue" onclick="openNewSessionModal()">+ New Session</button>
+        </div>
       </div>
     </div>
   `;
@@ -163,33 +166,6 @@ function renderCalorieSummary() {
           </div>
         `;
       }).join("")}
-    </div>
-  `;
-}
-
-function renderPlannerViewControls() {
-  const wrap = document.getElementById("planner-view-controls");
-  if (!wrap) return;
-  const dates = getActiveSessionDates();
-  const totalWeeks = Math.max(1, Math.ceil(dates.length / 7));
-
-  if (listWeekFilter !== "all" && (typeof listWeekFilter !== "number" || listWeekFilter >= totalWeeks)) {
-    listWeekFilter = "all";
-  }
-
-  if (totalWeeks <= 1) {
-    wrap.innerHTML = "";
-    wrap.classList.add("hidden");
-    return;
-  }
-
-  wrap.classList.remove("hidden");
-  wrap.innerHTML = `
-    <div class="session-week-pills">
-      <button type="button" class="week-filter-pill ${listWeekFilter === "all" ? "active" : ""}" onclick="setListWeekFilter('all')">All (${dates.length}d)</button>
-      ${Array.from({ length: totalWeeks }, (_, idx) => `
-        <button type="button" class="week-filter-pill ${listWeekFilter === idx ? "active" : ""}" onclick="setListWeekFilter(${idx})">Week ${idx + 1}</button>
-      `).join("")}
     </div>
   `;
 }
@@ -273,9 +249,7 @@ function renderSessionListView() {
   if (!wrap) return;
   const allDates = getActiveSessionDates();
   const totalWeeks = Math.max(1, Math.ceil(allDates.length / 7));
-  const weekIndices = listWeekFilter === "all"
-    ? Array.from({ length: totalWeeks }, (_, i) => i)
-    : [listWeekFilter];
+  const weekIndices = Array.from({ length: totalWeeks }, (_, i) => i);
 
   wrap.innerHTML = weekIndices.map(wkIdx => {
     const wkDates = allDates.slice(wkIdx * 7, wkIdx * 7 + 7);
@@ -369,7 +343,6 @@ export function renderPlanner() {
 
   renderSessionBar();
   renderCalorieSummary();
-  renderPlannerViewControls();
   renderSessionListView();
 
   // If the manual serving editor sheet is open, keep it synced live
@@ -377,11 +350,6 @@ export function renderPlanner() {
     renderMealEditSheetBody();
   }
 }
-
-window.setListWeekFilter = function(val) {
-  listWeekFilter = val === "all" ? "all" : Number(val);
-  renderPlanner();
-};
 
 /* =====================================================================
    MEAL SERVING & SIDES QUICK EDITOR SHEET (EDIT SERVINGS BY HAND)
@@ -673,7 +641,6 @@ window.selectSession = function(sessionId) {
   app.batchScope = { weekFilter: "all" };
   const dates = getSessionDates(found.startDate, found.endDate);
   app.selectedDayIso = dates.includes(todayIso) ? todayIso : dates[0];
-  listWeekFilter = "all";
   closeSheet("session-manager-backdrop");
   persist();
   renderCurrentTab();
@@ -772,7 +739,6 @@ window.saveSessionForm = function() {
     app.activeWeekStart = created.startDate;
     app.batchScope = { weekFilter: "all" };
     app.selectedDayIso = dates.includes(todayIso) ? todayIso : dates[0];
-    listWeekFilter = "all";
     toast(`Created session (${formatSessionDurationBadge(sDate, eDate)})`);
   }
 
