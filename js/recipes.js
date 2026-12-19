@@ -1,4 +1,4 @@
-import { AISLES, APPROX_GRAMS_PER_UNIT, MEASURE_UNITS, PREP_STAGES, PREP_STAGE_KEYS, PREP_STAGE_MAP, RECIPE_CATEGORIES } from "./config.js";
+import { AISLES, APPROX_GRAMS_PER_UNIT, CUSTOM_STAGE_ICONS, CUSTOM_STAGE_PALETTE, MEASURE_UNITS, RECIPE_CATEGORIES } from "./config.js";
 import { confirmAction, esc, openSheet, renderPersonDotsBadge, sanitizeUrl, toast } from "./utils.js";
 import { hydrateRecipe } from "./models.js";
 import { app, getGeminiKey, persist } from "./state.js";
@@ -6,11 +6,12 @@ import { updateRecipeBadge } from "./navigation.js";
 import { displayPersonName } from "./calendar.js";
 import { extractJsonPayload } from "./agent.js";
 import { readoutFor, toNorm } from "./grocery.js";
-import { renderStagesListHtml } from "./portions.js";
+import { computeStageSchedule, formatDurationMin, getAllPrepStages, getCustomStages, getPrepStageMeta, renderGanttChartOnlyHtml, renderStagesViewHtml, shortStageLabel, wouldCreateCycle } from "./stages.js";
 
 let preAutofillSnapshot = null;
 let recipeCatFilter = "ALL";
 let ingRowSeq = 0;
+let stageRowSeq = 0;
 
 /* =====================================================================
    FULL RECIPE DETAIL VIEW + MANUAL RECIPE EDITOR & SMART AUTOFILL
@@ -161,8 +162,8 @@ window.openRecipeDetail = function(id) {
 
     ${r.stages?.length ? `
       <div class="ios-card detail-section">
-        <div class="prep-sub-title">Prep Stages (${r.stages.length})</div>
-        ${renderStagesListHtml(r.stages, r.ingredients, 1)}
+        <div class="prep-sub-title">Prep Stages &amp; Timeline (${r.stages.length})</div>
+        ${renderStagesViewHtml({ idPrefix: `detail_${r.id}`, stages: r.stages, ingredients: r.ingredients, mult: 1, defaultView: "gantt" })}
       </div>
     ` : ""}
 
@@ -246,11 +247,15 @@ function readFormSnapshot() {
     });
   });
   const stages = [];
-  document.querySelectorAll("#f-stages .stage-editor-card").forEach(c => {
+  document.querySelectorAll("#f-stages .stage-editor-card").forEach((c, idx) => {
+    const id = c.dataset.stageId || `stg_${idx}`;
     const station = c.querySelector(".s-station")?.value || "mix";
     const instruction = c.querySelector(".s-instruction")?.value || "";
+    const durationMin = Math.max(1, Math.round(Number(c.querySelector(".s-duration")?.value) || 10));
+    const delayMin = Math.max(0, Math.round(Number(c.querySelector(".s-delay")?.value) || 0));
     const ingredientIds = c._ingredientIds instanceof Set ? Array.from(c._ingredientIds) : [];
-    stages.push({ station, instruction, ingredientIds });
+    const dependsOn = c._dependsOn instanceof Set ? Array.from(c._dependsOn) : [];
+    stages.push({ id, station, instruction, durationMin, delayMin, dependsOn, ingredientIds });
   });
   return {
     name: document.getElementById("f-name")?.value || "",
@@ -295,14 +300,21 @@ export function applyFormSnapshot(snap) {
   if (stagesWrap) {
     stagesWrap.innerHTML = "";
     const hydratedStages = (Array.isArray(snap.stages) ? snap.stages : []).map((st, idx) => {
-      if (Array.isArray(st.ingredientIds) && st.ingredientIds.length) return st;
-      if (hydratedSnap.stages[idx]?.ingredientIds?.length) {
-        return { ...st, ingredientIds: hydratedSnap.stages[idx].ingredientIds };
-      }
-      return st;
+      const hs = hydratedSnap.stages[idx];
+      return {
+        ...st,
+        id: st.id || hs?.id || `stg_${Date.now()}_${++stageRowSeq}`,
+        durationMin: Number(st.durationMin) > 0 ? Number(st.durationMin) : (hs?.durationMin || 10),
+        delayMin: Number(st.delayMin) > 0 ? Number(st.delayMin) : (hs?.delayMin || 0),
+        dependsOn: Array.isArray(st.dependsOn) ? st.dependsOn : (hs?.dependsOn || []),
+        ingredientIds: (Array.isArray(st.ingredientIds) && st.ingredientIds.length)
+          ? st.ingredientIds
+          : (hs?.ingredientIds || [])
+      };
     });
-    hydratedStages.forEach(st => addStageField(st));
-    updateFormStagesSummary();
+    hydratedStages.forEach(st => addStageField(st, false));
+    renderStageQuickAddButtons();
+    refreshAllStageDependentsAndPreview();
   }
   refreshAllStageIngredientPickers();
   recalcFormMacros();
@@ -343,7 +355,8 @@ window.openRecipeForm = function(id = null) {
   addIngredientField({ name: "", qty: "", unit: "", aisle: "", calories: "", protein: "", carbs: "", fat: "" }, false);
   const stagesWrap = document.getElementById("f-stages");
   if (stagesWrap) stagesWrap.innerHTML = "";
-  updateFormStagesSummary();
+  renderStageQuickAddButtons();
+  refreshAllStageDependentsAndPreview();
   recalcFormMacros();
 };
 
@@ -536,11 +549,24 @@ window.addIngredientField = function(ing = {}, refreshStages = true) {
 
 function inferStationFromText(line) {
   const s = String(line || "").toLowerCase();
+  if (/\b(slow cook|slow-cook|crockpot|crock pot|crock-pot|on low for|on high for)\b/.test(s)) return "slow_cooker";
   if (/\b(blend|blender|puree|food processor|smoothie|emulsify|pulse)\b/.test(s)) return "blend";
   if (/\b(bake|roast|broil|oven|sheet pan|air fry|400°|425°|375°|350°|preheat)\b/.test(s)) return "oven";
   if (/\b(boil|simmer|skillet|pan|saut[eé]|sear|brown|fry|stove|stovetop|steam|reduce|wok)\b/.test(s)) return "stove";
   if (/\b(chop|dice|slice|mince|cut|trim|peel|core|julienne|shred|grate|cube)\b/.test(s)) return "cut";
   return "mix";
+}
+
+function inferDurationFromText(line, station) {
+  const s = String(line || "").toLowerCase();
+  const hrMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:hr|hrs|hour|hours)\b/);
+  if (hrMatch) return Math.max(1, Math.round(Number(hrMatch[1]) * 60));
+  const minMatch = s.match(/(\d+)\s*(?:–|-|to)?\s*(\d+)?\s*(?:min|mins|minute|minutes)\b/);
+  if (minMatch) return Math.max(1, Math.round(Number(minMatch[2] || minMatch[1])));
+  if (station === "slow_cooker") return 240;
+  if (station === "oven") return 25;
+  if (station === "stove") return 15;
+  return 8;
 }
 
 function matchIngredientsInLine(line, ings) {
@@ -561,19 +587,369 @@ function matchIngredientsInLine(line, ings) {
   return matched;
 }
 
-window.updateFormStagesSummary = function() {
-  const el = document.getElementById("f-stages-summary");
-  if (!el) return;
-  const count = document.querySelectorAll("#f-stages .stage-editor-card").length;
-  el.textContent = count ? `${count} stage${count === 1 ? "" : "s"}` : "No stages yet";
+/* =====================================================================
+   CUSTOM PREP STAGE CREATOR & MANAGER
+   ===================================================================== */
+let customStageDraft = { editKey: "", label: "", icon: "🥘", paletteIdx: 0 };
+
+function renderStageQuickAddButtons() {
+  const wrap = document.getElementById("f-stage-quick-add");
+  if (!wrap) return;
+  const all = getAllPrepStages();
+  wrap.innerHTML = [
+    ...all.map(ps => `
+      <button type="button" class="btn btn-xs stage-quick-btn ${ps.custom ? "is-custom" : ""}" style="${ps.custom ? `background:${ps.bg}; color:${ps.text}; border-color:${ps.color}44;` : ""}" onclick="addStageField({ station: '${esc(ps.key)}' })">+ ${ps.icon} ${esc(ps.label)}</button>
+    `),
+    `<button type="button" class="btn btn-xs stage-quick-btn stage-quick-add-custom" onclick="openCustomStageSheet()">+ Custom Stage</button>`
+  ].join("");
+}
+
+function refreshAllStageStationSelects() {
+  const all = getAllPrepStages();
+  document.querySelectorAll("#f-stages .stage-editor-card").forEach(card => {
+    const sel = card.querySelector(".s-station");
+    if (!sel) return;
+    const curVal = sel.value;
+    const exists = all.some(s => s.key === curVal);
+    sel.innerHTML = all.map(ps => `<option value="${esc(ps.key)}" ${ps.key === curVal ? "selected" : ""}>${ps.icon} ${esc(ps.label)}</option>`).join("");
+    if (!exists && curVal) {
+      const fb = getPrepStageMeta(curVal);
+      const opt = document.createElement("option");
+      opt.value = curVal;
+      opt.textContent = `${fb.icon} ${fb.label}`;
+      opt.selected = true;
+      sel.appendChild(opt);
+    }
+    const meta = getPrepStageMeta(sel.value);
+    card.style.borderLeftColor = meta.color;
+  });
+}
+
+function renderCustomStageSheetBody() {
+  const body = document.getElementById("cs-modal-body");
+  if (!body) return;
+  const pal = CUSTOM_STAGE_PALETTE[customStageDraft.paletteIdx] || CUSTOM_STAGE_PALETTE[0];
+  const saved = getCustomStages();
+  const isEditing = Boolean(customStageDraft.editKey);
+
+  body.innerHTML = `
+    <div class="cs-form-card">
+      <div class="cs-form-head">
+        <strong>${isEditing ? "Edit Custom Stage" : "New Custom Stage"}</strong>
+        <span class="stage-station-badge" style="background:${pal.bg}; color:${pal.text}; border-color:${pal.color}44;">
+          <span>${esc(customStageDraft.icon || "✨")}</span>
+          <span>${esc(customStageDraft.label.trim() || "Preview")}</span>
+        </span>
+      </div>
+
+      <div class="cs-input-row">
+        <div class="field" style="flex:0 0 76px;">
+          <label for="cs-icon-input">Icon</label>
+          <input type="text" id="cs-icon-input" class="control cs-icon-input" maxlength="4" value="${esc(customStageDraft.icon)}" oninput="onCustomStageDraftInput()" placeholder="✨" />
+        </div>
+        <div class="field" style="flex:1; min-width:0;">
+          <label for="cs-label-input">Stage Name</label>
+          <input type="text" id="cs-label-input" class="control" maxlength="28" value="${esc(customStageDraft.label)}" oninput="onCustomStageDraftInput()" placeholder="e.g., Air Fryer, Marinate, Rice Cooker…" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Quick Icons</label>
+        <div class="cs-emoji-grid">
+          ${CUSTOM_STAGE_ICONS.map(ic => `
+            <button type="button" class="cs-emoji-btn ${customStageDraft.icon === ic ? "active" : ""}" onclick="selectCustomStageIcon('${esc(ic)}')">${ic}</button>
+          `).join("")}
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Color</label>
+        <div class="cs-palette-row">
+          ${CUSTOM_STAGE_PALETTE.map((p, idx) => `
+            <button type="button" class="cs-swatch ${customStageDraft.paletteIdx === idx ? "active" : ""}" style="background:${p.color};" title="${esc(p.name)}" aria-label="${esc(p.name)}" onclick="selectCustomStageColor(${idx})"></button>
+          `).join("")}
+        </div>
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
+        ${isEditing ? `<button type="button" class="btn btn-sm" onclick="resetCustomStageForm()">Cancel Edit</button>` : ""}
+        <button type="button" class="btn btn-sm btn-blue" style="flex:1;" onclick="saveCustomStage(false)">${isEditing ? "Save Changes" : "Save Stage"}</button>
+        ${!isEditing ? `<button type="button" class="btn btn-sm btn-tint-green" style="flex:1;" onclick="saveCustomStage(true)">Save &amp; Add to Recipe</button>` : ""}
+      </div>
+    </div>
+
+    <div class="cs-saved-section">
+      <div class="prep-sub-title">Saved Custom Stages (${saved.length})</div>
+      ${saved.length ? `
+        <div class="cs-saved-list">
+          ${saved.map(st => `
+            <div class="cs-saved-row">
+              <span class="stage-station-badge" style="background:${st.bg}; color:${st.text}; border-color:${st.color}44;">
+                <span>${st.icon}</span><span>${esc(st.label)}</span>
+              </span>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="btn btn-xs btn-tint-blue" onclick="useCustomStageInRecipe('${esc(st.key)}')">+ Use</button>
+                <button type="button" class="btn btn-xs" onclick="startEditCustomStage('${esc(st.key)}')">Edit</button>
+                <button type="button" class="btn btn-xs btn-danger-tint" onclick="deleteCustomStage('${esc(st.key)}')" aria-label="Delete ${esc(st.label)}">✕</button>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      ` : `<div style="font-size:13px; color:var(--text-muted);">No custom stages saved yet. Create one above to reuse across all recipes!</div>`}
+    </div>
+  `;
+}
+
+window.openCustomStageSheet = function(editKey = "") {
+  if (editKey) {
+    window.startEditCustomStage(editKey, false);
+  } else {
+    customStageDraft = { editKey: "", label: "", icon: "🥘", paletteIdx: 0 };
+  }
+  renderCustomStageSheetBody();
+  openSheet("custom-stage-backdrop");
+};
+
+window.onCustomStageDraftInput = function() {
+  customStageDraft.label = document.getElementById("cs-label-input")?.value || "";
+  customStageDraft.icon = (document.getElementById("cs-icon-input")?.value || "").trim() || "✨";
+  const pal = CUSTOM_STAGE_PALETTE[customStageDraft.paletteIdx] || CUSTOM_STAGE_PALETTE[0];
+  const preview = document.querySelector("#cs-modal-body .cs-form-head .stage-station-badge");
+  if (preview) {
+    preview.innerHTML = `<span>${esc(customStageDraft.icon)}</span><span>${esc(customStageDraft.label.trim() || "Preview")}</span>`;
+    preview.style.background = pal.bg;
+    preview.style.color = pal.text;
+    preview.style.borderColor = `${pal.color}44`;
+  }
+};
+
+window.selectCustomStageIcon = function(icon) {
+  customStageDraft.icon = icon;
+  renderCustomStageSheetBody();
+};
+
+window.selectCustomStageColor = function(idx) {
+  customStageDraft.paletteIdx = idx;
+  renderCustomStageSheetBody();
+};
+
+window.startEditCustomStage = function(key, rerender = true) {
+  const found = getCustomStages().find(s => s.key === key);
+  if (!found) return;
+  const pIdx = Math.max(0, CUSTOM_STAGE_PALETTE.findIndex(p => p.color === found.color));
+  customStageDraft = {
+    editKey: found.key,
+    label: found.label,
+    icon: found.icon,
+    paletteIdx: pIdx
+  };
+  if (rerender) renderCustomStageSheetBody();
+};
+
+window.resetCustomStageForm = function() {
+  customStageDraft = { editKey: "", label: "", icon: "🥘", paletteIdx: 0 };
+  renderCustomStageSheetBody();
+};
+
+window.saveCustomStage = function(addToCurrentRecipe = false) {
+  const label = (document.getElementById("cs-label-input")?.value || customStageDraft.label || "").trim();
+  const icon = (document.getElementById("cs-icon-input")?.value || customStageDraft.icon || "✨").trim() || "✨";
+  if (!label) return toast("Enter a stage name first", true);
+
+  const pal = CUSTOM_STAGE_PALETTE[customStageDraft.paletteIdx] || CUSTOM_STAGE_PALETTE[0];
+  if (!Array.isArray(app.customStages)) app.customStages = [];
+
+  let savedKey = customStageDraft.editKey;
+  if (savedKey) {
+    const idx = app.customStages.findIndex(s => s.key === savedKey);
+    if (idx > -1) {
+      app.customStages[idx] = { ...app.customStages[idx], label, icon, color: pal.color, bg: pal.bg, text: pal.text, custom: true };
+    }
+    toast(`Updated "${label}"`);
+  } else {
+    const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "stage";
+    savedKey = `custom_${slug}_${Date.now().toString(36).slice(-4)}`;
+    app.customStages.push({ key: savedKey, label, icon, color: pal.color, bg: pal.bg, text: pal.text, custom: true });
+    toast(`Saved stage "${label}"`);
+  }
+
+  persist();
+  renderStageQuickAddButtons();
+  refreshAllStageStationSelects();
+  refreshAllStageDependentsAndPreview();
+  renderRecipes();
+
+  if (addToCurrentRecipe) {
+    addStageField({ station: savedKey });
+    closeSheet("custom-stage-backdrop");
+    return;
+  }
+
+  customStageDraft = { editKey: "", label: "", icon: "🥘", paletteIdx: (customStageDraft.paletteIdx + 1) % CUSTOM_STAGE_PALETTE.length };
+  renderCustomStageSheetBody();
+};
+
+window.useCustomStageInRecipe = function(key) {
+  addStageField({ station: key });
+  closeSheet("custom-stage-backdrop");
+};
+
+window.deleteCustomStage = function(key) {
+  const found = getCustomStages().find(s => s.key === key);
+  if (!found) return;
+  confirmAction("Delete Custom Stage?", `Remove "${found.label}" from your saved stages? Existing recipes using it will keep their steps.`, () => {
+    app.customStages = getCustomStages().filter(s => s.key !== key);
+    if (customStageDraft.editKey === key) customStageDraft = { editKey: "", label: "", icon: "🥘", paletteIdx: 0 };
+    persist();
+    renderStageQuickAddButtons();
+    refreshAllStageStationSelects();
+    refreshAllStageDependentsAndPreview();
+    renderRecipes();
+    renderCustomStageSheetBody();
+    toast(`Removed "${found.label}"`);
+  });
+};
+
+/* =====================================================================
+   STAGE EDITOR CARDS + DEPENDENCIES + LIVE GANTT PREVIEW
+   ===================================================================== */
+function getFormStagesList() {
+  const list = [];
+  document.querySelectorAll("#f-stages .stage-editor-card").forEach((card, idx) => {
+    const id = card.dataset.stageId || `stg_${idx}`;
+    const station = card.querySelector(".s-station")?.value || "mix";
+    const instruction = (card.querySelector(".s-instruction")?.value || "").trim();
+    const durationMin = Math.max(1, Math.round(Number(card.querySelector(".s-duration")?.value) || 10));
+    const delayMin = Math.max(0, Math.round(Number(card.querySelector(".s-delay")?.value) || 0));
+    const dependsOn = card._dependsOn instanceof Set ? Array.from(card._dependsOn) : [];
+    const ingredientIds = card._ingredientIds instanceof Set ? Array.from(card._ingredientIds) : [];
+    list.push({ id, station, instruction, durationMin, delayMin, dependsOn, ingredientIds });
+  });
+  return list;
+}
+
+window.refreshAllStageDependentsAndPreview = function() {
+  const stages = getFormStagesList();
+  const sched = computeStageSchedule(stages);
+  const itemById = new Map(sched.items.map(it => [it.id, it]));
+  const validStageIds = new Set(stages.map(s => s.id));
+
+  // Update summary line
+  const sumEl = document.getElementById("f-stages-summary");
+  if (sumEl) {
+    if (!stages.length) {
+      sumEl.textContent = "No stages yet";
+    } else {
+      const savedTxt = sched.timeSavedMin > 0 ? ` • ⚡ saves ${formatDurationMin(sched.timeSavedMin)} parallel` : "";
+      sumEl.textContent = `${stages.length} stage${stages.length === 1 ? "" : "s"} • ⏱ ${formatDurationMin(sched.totalMin)} total${savedTxt}`;
+    }
+  }
+
+  // Update Live Gantt Preview
+  const previewEl = document.getElementById("f-stages-gantt-preview");
+  if (previewEl) {
+    if (stages.length > 0) {
+      previewEl.classList.remove("hidden");
+      previewEl.innerHTML = renderGanttChartOnlyHtml({
+        idPrefix: "editor_preview",
+        stages,
+        ingredients: getFormIngredientsList(),
+        mult: 1,
+        compact: true
+      });
+    } else {
+      previewEl.classList.add("hidden");
+      previewEl.innerHTML = "";
+    }
+  }
+
+  // Update each stage card's step badge, timing readout, and dependency picker
+  document.querySelectorAll("#f-stages .stage-editor-card").forEach((card, idx) => {
+    const sid = card.dataset.stageId;
+    if (!(card._dependsOn instanceof Set)) card._dependsOn = new Set();
+    for (const d of Array.from(card._dependsOn)) {
+      if (!validStageIds.has(d) || d === sid) card._dependsOn.delete(d);
+    }
+
+    const numEl = card.querySelector(".stage-card-num");
+    if (numEl) numEl.textContent = `#${idx + 1}`;
+
+    const schedItem = itemById.get(sid);
+    const timeEl = card.querySelector(".stage-card-window");
+    if (timeEl && schedItem) {
+      const isParallel = schedItem.dependsOn.length === 0;
+      timeEl.innerHTML = isParallel
+        ? `<span class="stage-window-par">⚡ ${formatDurationMin(schedItem.startMin)}–${formatDurationMin(schedItem.endMin)}</span>`
+        : `<span>⏱ ${formatDurationMin(schedItem.startMin)}–${formatDurationMin(schedItem.endMin)}</span>`;
+    }
+
+    const depWrap = card.querySelector(".stage-dep-picker");
+    if (!depWrap) return;
+    const others = stages.filter(s => s.id !== sid);
+    if (!others.length) {
+      depWrap.innerHTML = `<span class="stage-ing-empty">Add another stage to set inputs or run stages in parallel.</span>`;
+      return;
+    }
+
+    const selectedDeps = card._dependsOn;
+    const parallelChip = `
+      <button type="button" class="stage-dep-toggle is-none ${selectedDeps.size === 0 ? "active" : ""}" onclick="clearStageDependencies(this)" title="Starts right away (can run in parallel)">⚡ Parallel (no wait)</button>
+    `;
+    const otherChips = others.map(other => {
+      const otherItem = itemById.get(other.id);
+      const isOn = selectedDeps.has(other.id);
+      const cyclic = !isOn && wouldCreateCycle(stages, sid, other.id);
+      const meta = getPrepStageMeta(other.station);
+      const lbl = shortStageLabel(other, meta);
+      return `
+        <button type="button" class="stage-dep-toggle ${isOn ? "active" : ""}" ${cyclic ? "disabled title='Would create a circular dependency'" : ""} data-dep-id="${esc(other.id)}" onclick="toggleStageDependency(this)">
+          ${isOn ? "✓ " : ""}#${otherItem?.stepNum || "?"} ${meta.icon} ${esc(lbl)}
+        </button>
+      `;
+    }).join("");
+
+    depWrap.innerHTML = `${parallelChip}${otherChips}`;
+  });
+};
+
+window.updateFormStagesSummary = window.refreshAllStageDependentsAndPreview;
+
+window.toggleStageDependency = function(btn) {
+  const card = btn?.closest?.(".stage-editor-card");
+  const depId = btn?.dataset?.depId;
+  if (!card || !depId) return;
+  if (!(card._dependsOn instanceof Set)) card._dependsOn = new Set();
+  if (card._dependsOn.has(depId)) {
+    card._dependsOn.delete(depId);
+  } else {
+    const stages = getFormStagesList();
+    if (wouldCreateCycle(stages, card.dataset.stageId, depId)) {
+      return toast("Can't add circular dependency", true);
+    }
+    card._dependsOn.add(depId);
+  }
+  refreshAllStageDependentsAndPreview();
+};
+
+window.clearStageDependencies = function(btn) {
+  const card = btn?.closest?.(".stage-editor-card");
+  if (!card) return;
+  card._dependsOn = new Set();
+  refreshAllStageDependentsAndPreview();
 };
 
 window.onStageStationChange = function(sel) {
   const card = sel?.closest?.(".stage-editor-card");
-  const meta = PREP_STAGE_MAP[sel?.value] || PREP_STAGE_MAP.mix;
+  const meta = getPrepStageMeta(sel?.value);
   if (card) {
     card.style.borderLeftColor = meta.color;
+    // Gently bump default duration if user switches to slow cooker from a short default
+    const durEl = card.querySelector(".s-duration");
+    if (sel?.value === "slow_cooker" && durEl && Number(durEl.value) <= 15) {
+      durEl.value = 240;
+    }
   }
+  refreshAllStageDependentsAndPreview();
 };
 
 window.moveStageField = function(btn, dir) {
@@ -585,31 +961,78 @@ window.moveStageField = function(btn, dir) {
   } else if (dir > 0 && card.nextElementSibling) {
     wrap.insertBefore(card.nextElementSibling, card);
   }
+  refreshAllStageDependentsAndPreview();
 };
 
-window.addStageField = function(st = {}) {
+window.removeStageField = function(btn) {
+  btn?.closest?.(".stage-editor-card")?.remove();
+  refreshAllStageDependentsAndPreview();
+};
+
+window.addStageField = function(st = {}, refresh = true) {
   const wrap = document.getElementById("f-stages");
   if (!wrap) return;
-  const station = PREP_STAGE_KEYS.includes(st.station) ? st.station : "cut";
-  const meta = PREP_STAGE_MAP[station];
+  const allStations = getAllPrepStages();
+  const station = String(st.station || "").trim() || "cut";
+  const meta = getPrepStageMeta(station);
+  const stageId = String(st.id || "").trim() || `stg_${Date.now()}_${++stageRowSeq}`;
+  const defaultDur = station === "slow_cooker" ? 240 : (station === "oven" ? 25 : (station === "stove" ? 15 : 10));
+  const durationMin = Math.max(1, Math.round(Number(st.durationMin) || defaultDur));
+  const delayMin = Math.max(0, Math.round(Number(st.delayMin) || 0));
 
   const card = document.createElement("div");
   card.className = "stage-editor-card";
+  card.dataset.stageId = stageId;
   card.style.borderLeftColor = meta.color;
   card._ingredientIds = new Set(Array.isArray(st.ingredientIds) ? st.ingredientIds.map(String) : []);
+  card._dependsOn = new Set(Array.isArray(st.dependsOn) ? st.dependsOn.map(String) : []);
+
+  const hasStationInAll = allStations.some(ps => ps.key === station);
+  const stationOptionsHtml = [
+    ...allStations.map(ps => `<option value="${esc(ps.key)}" ${ps.key === station ? "selected" : ""}>${ps.icon} ${esc(ps.label)}</option>`),
+    !hasStationInAll ? `<option value="${esc(station)}" selected>${meta.icon} ${esc(meta.label)}</option>` : ""
+  ].join("");
 
   card.innerHTML = `
     <div class="stage-editor-top">
-      <select class="control s-station" onchange="onStageStationChange(this)">
-        ${PREP_STAGES.map(ps => `<option value="${ps.key}" ${ps.key === station ? "selected" : ""}>${ps.icon} ${ps.label}</option>`).join("")}
-      </select>
+      <div class="stage-editor-left">
+        <span class="stage-card-num num">#1</span>
+        <select class="control s-station" onchange="onStageStationChange(this)">
+          ${stationOptionsHtml}
+        </select>
+        <span class="stage-card-window num"></span>
+      </div>
       <div class="stage-order-actions">
         <button type="button" class="btn btn-xs" onclick="moveStageField(this, -1)" title="Move up" aria-label="Move stage up">↑</button>
         <button type="button" class="btn btn-xs" onclick="moveStageField(this, 1)" title="Move down" aria-label="Move stage down">↓</button>
-        <button type="button" class="btn btn-xs btn-danger-tint" onclick="this.closest('.stage-editor-card').remove(); updateFormStagesSummary();" aria-label="Remove stage">✕</button>
+        <button type="button" class="btn btn-xs btn-danger-tint" onclick="removeStageField(this)" aria-label="Remove stage">✕</button>
       </div>
     </div>
-    <input type="text" class="control s-instruction" placeholder="What happens at this station? (e.g., Whisk sauce ingredients together)" value="${esc(st.instruction || "")}" />
+
+    <div class="stage-timing-row">
+      <label class="stage-mini-input">
+        <span>Duration</span>
+        <div class="stage-unit-wrap">
+          <input type="number" class="control s-duration num" min="1" step="1" value="${durationMin}" oninput="refreshAllStageDependentsAndPreview()" />
+          <em>min</em>
+        </div>
+      </label>
+      <label class="stage-mini-input">
+        <span>Start Offset</span>
+        <div class="stage-unit-wrap">
+          <input type="number" class="control s-delay num" min="0" step="1" value="${delayMin}" oninput="refreshAllStageDependentsAndPreview()" title="Optional wait/offset in minutes before starting" />
+          <em>min</em>
+        </div>
+      </label>
+    </div>
+
+    <input type="text" class="control s-instruction" placeholder="What happens at this stage? (e.g., Season chicken, Simmer rice)" value="${esc(st.instruction || "")}" oninput="refreshAllStageDependentsAndPreview()" />
+
+    <div class="stage-ing-section">
+      <span class="stage-ing-label">Starts after (inputs / dependencies)</span>
+      <div class="stage-dep-picker"></div>
+    </div>
+
     <div class="stage-ing-section">
       <span class="stage-ing-label">Ingredients used in this stage</span>
       <div class="stage-ing-picker"></div>
@@ -617,7 +1040,7 @@ window.addStageField = function(st = {}) {
   `;
   wrap.appendChild(card);
   renderStageIngredientPicker(card);
-  updateFormStagesSummary();
+  if (refresh) refreshAllStageDependentsAndPreview();
 };
 
 window.autoSplitStagesFromSteps = function() {
@@ -632,16 +1055,23 @@ window.autoSplitStagesFromSteps = function() {
   const ings = getFormIngredientsList();
   const wrap = document.getElementById("f-stages");
   wrap.innerHTML = "";
-  lines.forEach(line => {
+  let prevId = null;
+  lines.forEach((line, idx) => {
     const station = inferStationFromText(line);
+    const durationMin = inferDurationFromText(line, station);
     const ingredientIds = matchIngredientsInLine(line, ings);
+    const id = `stg_split_${Date.now()}_${idx}`;
     addStageField({
+      id,
       station,
       instruction: line,
+      durationMin,
+      dependsOn: prevId ? [prevId] : [],
       ingredientIds
-    });
+    }, false);
+    prevId = id;
   });
-  updateFormStagesSummary();
+  refreshAllStageDependentsAndPreview();
   toast(`Created ${lines.length} prep stage${lines.length === 1 ? "" : "s"}`);
 };
 
@@ -720,10 +1150,10 @@ export function localEstimate(draft) {
     servings,
     sourceUrl: sanitizeUrl(draft.sourceUrl || ""),
     stages: (Array.isArray(draft.stages) && draft.stages.length) ? draft.stages : [
-      { station: "cut", instruction: `Trim and chop ingredients for ${title}.`, ingredientIds: allIds.slice(0, 2) },
-      { station: "mix", instruction: "Season components evenly before cooking.", ingredientIds: allIds },
-      { station: "stove", instruction: `Cook ${title} thoroughly for ${servings} batch servings.`, ingredientIds: allIds },
-      { station: "mix", instruction: "Weigh cooked components and divide evenly into meal-prep containers.", ingredientIds: allIds }
+      { id: "stg_0", station: "cut", instruction: `Trim and chop ingredients for ${title}.`, durationMin: 8, dependsOn: [], ingredientIds: allIds.slice(0, 2) },
+      { id: "stg_1", station: "mix", instruction: "Season protein and vegetables evenly before cooking.", durationMin: 5, dependsOn: ["stg_0"], ingredientIds: allIds },
+      { id: "stg_2", station: "stove", instruction: `Cook ${title} thoroughly for ${servings} batch servings.`, durationMin: 20, dependsOn: ["stg_1"], ingredientIds: allIds },
+      { id: "stg_3", station: "mix", instruction: "Weigh cooked components and divide evenly into meal-prep containers.", durationMin: 5, dependsOn: ["stg_2"], ingredientIds: allIds }
     ],
     steps: (draft.steps || "").trim() || `1. Prep ingredients and season evenly.\n2. Cook ${title} thoroughly for ${servings} batch servings.\n3. Weigh cooked components and divide evenly into individual meal-prep containers.`,
     ingredients: mappedIngredients
@@ -752,10 +1182,10 @@ window.runSmartRecipeAutofill = async function() {
         "3. Include all needed ingredients with realistic units (g, kg, oz, lb, fl oz, ml, l, tsp, tbsp, cup, pint, quart, gal, pcs, servings) and quantities.\n" +
         "4. Set aisle to one of: Produce, Dairy & Eggs, Pantry & Grains, Sauces & Spices, Meat & Poultry, Frozen.\n" +
         "5. Provide realistic total calories, protein, carbs, and fat (in grams) for each ingredient's batch quantity.\n" +
-        "6. Break the cooking workflow into ordered prep stages in 'stages', where each stage has: station (one of: cut, mix, blend, stove, oven), instruction (concise action), and ingredients (array of exact ingredient names from this recipe used in that stage, e.g. sauce ingredients for a mix stage).\n" +
+        "6. Break the cooking workflow into prep stages in 'stages', where each stage has: id (e.g. 'stg_0', 'stg_1'), station (one of: " + getAllPrepStages().map(s => s.key).join(", ") + "), instruction (concise action), durationMin (realistic minutes), dependsOn (array of stage ids that must finish before this stage starts; leave empty [] if it can run in parallel from the start), and ingredients (array of exact ingredient names from this recipe used in that stage).\n" +
         "7. Also write concise summary directions in 'steps'.\n" +
         "8. Set sourceUrl to \"\" unless the user already supplied a URL.\n" +
-        "9. Return ONLY valid JSON matching: { name, category, servings, sourceUrl, steps, stages: [{ station, instruction, ingredients: [string] }], ingredients: [{ name, qty, unit, aisle, calories, protein, carbs, fat }] }.\n\n" +
+        "9. Return ONLY valid JSON matching: { name, category, servings, sourceUrl, steps, stages: [{ id, station, instruction, durationMin, dependsOn: [string], ingredients: [string] }], ingredients: [{ name, qty, unit, aisle, calories, protein, carbs, fat }] }.\n\n" +
         JSON.stringify(snap);
 
       const res = await fetch(
@@ -837,12 +1267,16 @@ window.saveRecipeForm = function() {
   });
 
   const stages = [];
-  document.querySelectorAll("#f-stages .stage-editor-card").forEach(c => {
+  document.querySelectorAll("#f-stages .stage-editor-card").forEach((c, idx) => {
+    const id = c.dataset.stageId || `stg_${idx}`;
     const station = c.querySelector(".s-station")?.value || "mix";
     const instruction = (c.querySelector(".s-instruction")?.value || "").trim();
+    const durationMin = Math.max(1, Math.round(Number(c.querySelector(".s-duration")?.value) || 10));
+    const delayMin = Math.max(0, Math.round(Number(c.querySelector(".s-delay")?.value) || 0));
     const ingredientIds = c._ingredientIds instanceof Set ? Array.from(c._ingredientIds) : [];
+    const dependsOn = c._dependsOn instanceof Set ? Array.from(c._dependsOn) : [];
     if (instruction || ingredientIds.length > 0) {
-      stages.push({ station, instruction, ingredientIds });
+      stages.push({ id, station, instruction, durationMin, delayMin, dependsOn, ingredientIds });
     }
   });
 
@@ -932,12 +1366,14 @@ window.renderRecipes = function() {
     wrap.innerHTML = list.map(r => {
       const s = r.servings > 0 ? r.servings : 1;
       const uniqueStations = [...new Set((r.stages || []).map(st => st.station))];
+      const sched = r.stages?.length ? computeStageSchedule(r.stages) : null;
       const stationsHtml = uniqueStations.length ? `
         <div class="recipe-station-row">
           ${uniqueStations.map(key => {
-            const meta = PREP_STAGE_MAP[key] || PREP_STAGE_MAP.mix;
+            const meta = getPrepStageMeta(key);
             return `<span class="stage-mini-pill" style="background:${meta.bg}; color:${meta.text};">${meta.icon} ${esc(meta.label)}</span>`;
           }).join("")}
+          ${sched?.totalMin ? `<span class="stage-mini-pill num" style="background:var(--bg-fill); color:var(--text-secondary);">⏱ ${formatDurationMin(sched.totalMin)}</span>` : ""}
         </div>
       ` : "";
       const ingPreview = (r.ingredients || []).map(i => i.name).filter(Boolean).slice(0, 5).join(", ");

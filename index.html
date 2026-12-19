@@ -375,19 +375,17 @@
         <div class="ios-card editor-card stack" style="gap:10px;">
           <div class="editor-section-head">
             <div>
-              <label>Prep Stages</label>
+              <label>Prep Stages &amp; Timeline</label>
               <div id="f-stages-summary" class="editor-section-sub num">No stages yet</div>
             </div>
-            <button type="button" class="btn btn-xs" onclick="autoSplitStagesFromSteps()" title="Convert directions text below into prep stages">Split from Notes</button>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-xs" onclick="openCustomStageSheet()" title="Create or edit reusable custom stages">✎ Custom Stages</button>
+              <button type="button" class="btn btn-xs" onclick="autoSplitStagesFromSteps()" title="Convert directions text below into prep stages">Split from Notes</button>
+            </div>
           </div>
+          <div id="f-stages-gantt-preview" class="hidden"></div>
           <div id="f-stages" class="stack" style="gap:10px;"></div>
-          <div class="stage-quick-add-row">
-            <button type="button" class="btn btn-xs stage-quick-btn" onclick="addStageField({ station: 'cut' })">+ 🔪 Cut</button>
-            <button type="button" class="btn btn-xs stage-quick-btn" onclick="addStageField({ station: 'mix' })">+ 🥣 Mix</button>
-            <button type="button" class="btn btn-xs stage-quick-btn" onclick="addStageField({ station: 'blend' })">+ 🌀 Blend</button>
-            <button type="button" class="btn btn-xs stage-quick-btn" onclick="addStageField({ station: 'stove' })">+ 🔥 Stove</button>
-            <button type="button" class="btn btn-xs stage-quick-btn" onclick="addStageField({ station: 'oven' })">+ ♨️ Oven</button>
-          </div>
+          <div id="f-stage-quick-add" class="stage-quick-add-row"></div>
         </div>
 
         <!-- Notes Card -->
@@ -405,6 +403,20 @@
           <button type="button" class="btn btn-blue" style="flex:2;" onclick="saveRecipeForm()">Save Recipe</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Custom Stage Creator / Manager Sheet -->
+  <div id="custom-stage-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'custom-stage-backdrop')">
+    <div class="sheet" style="max-width:480px;">
+      <div class="sheet-header">
+        <div class="sheet-grabber"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <h3 id="cs-modal-title" style="margin:0; font-size:17px; font-weight:700;">Custom Prep Stages</h3>
+          <button type="button" class="btn btn-sm" onclick="closeSheet('custom-stage-backdrop')">Done</button>
+        </div>
+      </div>
+      <div id="cs-modal-body" class="sheet-body stack" style="gap:14px;"></div>
     </div>
   </div>
 

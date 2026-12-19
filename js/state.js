@@ -3,7 +3,7 @@ import { doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebas
 import { DEVICE_ID, GEMINI_KEY_STORAGE, KEY, PASSWORD_UNLOCKED_KEY, SHARED_DOC_ID, auth, db } from "./config.js";
 import { toast } from "./utils.js";
 import { addDaysIso, currentMondayIso, formatSessionRange, getMondayIso, getSessionDates, todayIso } from "./dates.js";
-import { hydrateRecipe, sampleRecipes, sanitizeDayRecord } from "./models.js";
+import { hydrateRecipe, normalizeCustomStages, sampleRecipes, sanitizeDayRecord } from "./models.js";
 import { renderCurrentTab } from "./navigation.js";
 
 let unsubscribeSnapshot = null;
@@ -73,6 +73,7 @@ export let app = {
     }
   },
   recipes: sampleRecipes(),
+  customStages: [],
   days: {},
   onHandByScope: {},
   checkedByScope: {},
@@ -128,6 +129,7 @@ export function normalizeState(cand) {
     autoFit: Boolean(d.autoFit),
     people: { p1: p1Raw, p2: p2Raw },
     recipes,
+    customStages: normalizeCustomStages(d.customStages),
     days: rawDays,
     onHandByScope: (d.onHandByScope && typeof d.onHandByScope === "object") ? d.onHandByScope : {},
     checkedByScope: (d.checkedByScope && typeof d.checkedByScope === "object") ? d.checkedByScope : {},
@@ -231,6 +233,7 @@ async function pushCloud() {
         autoFit: app.autoFit,
         people: app.people,
         recipes: app.recipes,
+        customStages: app.customStages,
         days: app.days,
         onHandByScope: app.onHandByScope,
         checkedByScope: app.checkedByScope,

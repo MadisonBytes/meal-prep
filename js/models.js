@@ -1,5 +1,33 @@
-import { AISLES, APPROX_GRAMS_PER_UNIT, MEAL_SLOTS, MEASURE_UNITS, PREP_STAGE_KEYS, PREP_STAGE_MAP, RECIPE_CATEGORIES } from "./config.js";
+import { AISLES, APPROX_GRAMS_PER_UNIT, CUSTOM_STAGE_PALETTE, MEAL_SLOTS, MEASURE_UNITS, PREP_STAGES, PREP_STAGE_KEYS, RECIPE_CATEGORIES } from "./config.js";
 import { sanitizeUrl } from "./utils.js";
+
+export function normalizeCustomStages(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  const seen = new Set(PREP_STAGES.map(s => s.key));
+  const out = [];
+  list.forEach((st, idx) => {
+    if (!st || typeof st !== "object") return;
+    const label = String(st.label || "").trim();
+    if (!label) return;
+    let key = String(st.key || "").trim();
+    if (!key || seen.has(key)) {
+      key = `custom_${label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || idx}`;
+    }
+    while (seen.has(key)) key = `${key}_${idx}`;
+    seen.add(key);
+    const paletteFallback = CUSTOM_STAGE_PALETTE[idx % CUSTOM_STAGE_PALETTE.length];
+    out.push({
+      key,
+      label,
+      icon: String(st.icon || "✨").trim() || "✨",
+      color: String(st.color || paletteFallback.color),
+      bg: String(st.bg || paletteFallback.bg),
+      text: String(st.text || paletteFallback.text),
+      custom: true
+    });
+  });
+  return out;
+}
 
 /* =====================================================================
    DAY DATA STRUCTURES
@@ -154,17 +182,56 @@ export function hydrateRecipe(raw) {
     return out;
   };
 
-  const stages = rawStages.filter(Boolean).map((st, idx) => {
-    const station = PREP_STAGE_KEYS.includes(st.station) ? st.station : "mix";
+  const usedStageIds = new Set();
+  const rawNormalizedStages = rawStages.filter(Boolean).map((st, idx) => {
+    const rawStation = String(st.station || "").trim();
+    const station = rawStation || "mix";
     const instruction = String(st.instruction || "").trim();
     const ingredientIds = resolveStageIngredientIds(st);
+    let stageId = String(st.id || "").trim() || `stg_${idx}`;
+    while (usedStageIds.has(stageId)) stageId = `${stageId}_${idx}`;
+    usedStageIds.add(stageId);
+    const defaultDur = station === "slow_cooker" ? 240 : (station === "oven" ? 25 : (station === "stove" ? 15 : 10));
+    const parsedDur = Number(st.durationMin ?? st.duration);
+    const durationMin = (Number.isFinite(parsedDur) && parsedDur > 0) ? Math.round(parsedDur) : defaultDur;
+    const parsedDelay = Number(st.delayMin);
+    const delayMin = (Number.isFinite(parsedDelay) && parsedDelay > 0) ? Math.round(parsedDelay) : 0;
     return {
-      id: String(st.id || `stg_${idx}`),
+      id: stageId,
       station,
       instruction,
+      durationMin,
+      delayMin,
+      rawDependsOn: Array.isArray(st.dependsOn) ? st.dependsOn : (Array.isArray(st.after) ? st.after : []),
       ingredientIds
     };
   }).filter(st => st.instruction || st.ingredientIds.length > 0);
+
+  const validStageIdSet = new Set(rawNormalizedStages.map(s => s.id));
+  const stages = rawNormalizedStages.map(st => {
+    const dependsOn = [];
+    st.rawDependsOn.forEach(ref => {
+      let targetId = "";
+      if (typeof ref === "number" && Number.isInteger(ref)) {
+        // Support 0-based index or 1-based step number from AI responses
+        const byZero = rawNormalizedStages[ref];
+        if (byZero && byZero.id !== st.id) targetId = byZero.id;
+      } else {
+        const sRef = String(ref || "").trim();
+        if (validStageIdSet.has(sRef) && sRef !== st.id) targetId = sRef;
+      }
+      if (targetId && !dependsOn.includes(targetId)) dependsOn.push(targetId);
+    });
+    return {
+      id: st.id,
+      station: st.station,
+      instruction: st.instruction,
+      durationMin: st.durationMin,
+      delayMin: st.delayMin,
+      dependsOn,
+      ingredientIds: st.ingredientIds
+    };
+  });
 
   const item = {
     id: String(r.id || `r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
@@ -201,8 +268,8 @@ export function sampleRecipes() {
         { id: "ing_2", name: "Rolled Oats", qty: 180, unit: "g", aisle: "Pantry & Grains", calories: 680, protein: 24, carbs: 120, fat: 12 }
       ],
       stages: [
-        { station: "mix", instruction: "Whisk yogurt with rolled oats and divide into 4 airtight containers.", ingredientIds: ["ing_0", "ing_2"] },
-        { station: "mix", instruction: "Top each container with mixed berries and refrigerate up to 4 days.", ingredientIds: ["ing_1"] }
+        { id: "stg_0", station: "mix", instruction: "Whisk yogurt with rolled oats and divide into 4 airtight containers.", durationMin: 5, dependsOn: [], ingredientIds: ["ing_0", "ing_2"] },
+        { id: "stg_1", station: "mix", instruction: "Top each container with mixed berries and refrigerate up to 4 days.", durationMin: 3, dependsOn: ["stg_0"], ingredientIds: ["ing_1"] }
       ],
       steps: "1. Whisk nonfat Greek yogurt with rolled oats.\n2. Divide evenly into 4 airtight meal-prep containers.\n3. Top each container with mixed berries and refrigerate up to 4 days."
     }),
@@ -220,10 +287,11 @@ export function sampleRecipes() {
         { id: "ing_2", name: "Black Beans", qty: 240, unit: "g", aisle: "Pantry & Grains", calories: 218, protein: 14, carbs: 40, fat: 1 }
       ],
       stages: [
-        { station: "stove", instruction: "Rinse jasmine rice and simmer in 2 cups water until tender.", ingredientIds: ["ing_1"] },
-        { station: "oven", instruction: "Season chicken breasts and bake at 400°F until 165°F internal; rest 5 min.", ingredientIds: ["ing_0"] },
-        { station: "cut", instruction: "Dice rested chicken breasts into bite-sized cubes.", ingredientIds: ["ing_0"] },
-        { station: "mix", instruction: "Rinse black beans and portion rice, chicken, and beans into containers.", ingredientIds: ["ing_0", "ing_1", "ing_2"] }
+        { id: "stg_0", station: "mix", instruction: "Season chicken breasts evenly with spices and olive oil.", durationMin: 5, dependsOn: [], ingredientIds: ["ing_0"] },
+        { id: "stg_1", station: "oven", instruction: "Bake seasoned chicken breasts at 400°F until 165°F internal; rest 5 min.", durationMin: 25, dependsOn: ["stg_0"], ingredientIds: ["ing_0"] },
+        { id: "stg_2", station: "stove", instruction: "Rinse jasmine rice and simmer in 2 cups water until tender (runs in parallel with chicken).", durationMin: 18, dependsOn: [], ingredientIds: ["ing_1"] },
+        { id: "stg_3", station: "cut", instruction: "Dice rested chicken breasts into bite-sized cubes.", durationMin: 5, dependsOn: ["stg_1"], ingredientIds: ["ing_0"] },
+        { id: "stg_4", station: "mix", instruction: "Combine rice, diced chicken, and rinsed black beans into 4 containers.", durationMin: 5, dependsOn: ["stg_2", "stg_3"], ingredientIds: ["ing_0", "ing_1", "ing_2"] }
       ],
       steps: "1. Rinse jasmine rice and simmer in 2 cups water for 15 minutes until tender.\n2. Season chicken breasts and bake at 400°F (205°C) for 20–22 minutes until 165°F internal; rest 5 minutes and dice.\n3. Rinse black beans and weigh cooked rice, chicken, and beans into individual containers."
     }),
@@ -241,9 +309,9 @@ export function sampleRecipes() {
         { id: "ing_2", name: "Baby Spinach", qty: 4, unit: "oz", aisle: "Produce", calories: 26, protein: 3, carbs: 4, fat: 0 }
       ],
       stages: [
-        { station: "stove", instruction: "Boil penne pasta in salted water 1 min shy of package directions; drain.", ingredientIds: ["ing_1"] },
-        { station: "stove", instruction: "Brown ground turkey in a large skillet over medium-high heat.", ingredientIds: ["ing_0"] },
-        { station: "mix", instruction: "Fold in baby spinach until wilted, toss with pasta, and portion into containers.", ingredientIds: ["ing_0", "ing_1", "ing_2"] }
+        { id: "stg_0", station: "stove", instruction: "Boil penne pasta in salted water 1 min shy of package directions; drain.", durationMin: 12, dependsOn: [], ingredientIds: ["ing_1"] },
+        { id: "stg_1", station: "stove", instruction: "Brown ground turkey in a large skillet over medium-high heat (parallel with pasta).", durationMin: 10, dependsOn: [], ingredientIds: ["ing_0"] },
+        { id: "stg_2", station: "mix", instruction: "Fold in baby spinach until wilted, toss with pasta, and portion into containers.", durationMin: 5, dependsOn: ["stg_0", "stg_1"], ingredientIds: ["ing_0", "ing_1", "ing_2"] }
       ],
       steps: "1. Boil penne pasta in salted water 1 minute shy of package directions; drain.\n2. Brown ground turkey in a large skillet over medium-high heat for 7–8 minutes.\n3. Fold in baby spinach until wilted, toss with pasta, and portion by weight into containers."
     }),
@@ -260,9 +328,9 @@ export function sampleRecipes() {
         { id: "ing_1", name: "Olive Oil", qty: 1, unit: "tbsp", aisle: "Sauces & Spices", calories: 120, protein: 0, carbs: 0, fat: 14 }
       ],
       stages: [
-        { station: "cut", instruction: "Trim broccoli into even bite-sized florets.", ingredientIds: ["ing_0"] },
-        { station: "mix", instruction: "Toss florets with olive oil, salt, and garlic powder on a baking sheet.", ingredientIds: ["ing_0", "ing_1"] },
-        { station: "oven", instruction: "Roast at 425°F until crisp-tender.", ingredientIds: ["ing_0", "ing_1"] }
+        { id: "stg_0", station: "cut", instruction: "Trim broccoli into even bite-sized florets.", durationMin: 5, dependsOn: [], ingredientIds: ["ing_0"] },
+        { id: "stg_1", station: "mix", instruction: "Toss florets with olive oil, salt, and garlic powder on a baking sheet.", durationMin: 3, dependsOn: ["stg_0"], ingredientIds: ["ing_0", "ing_1"] },
+        { id: "stg_2", station: "oven", instruction: "Roast at 425°F until crisp-tender.", durationMin: 18, dependsOn: ["stg_1"], ingredientIds: ["ing_0", "ing_1"] }
       ],
       steps: "1. Toss broccoli florets with olive oil, salt, and garlic powder.\n2. Roast at 425°F for 16–18 minutes until crisp-tender."
     }),
@@ -279,8 +347,8 @@ export function sampleRecipes() {
         { id: "ing_1", name: "Apples", qty: 2, unit: "pcs", aisle: "Produce", calories: 190, protein: 1, carbs: 50, fat: 1 }
       ],
       stages: [
-        { station: "mix", instruction: "Portion cottage cheese into snack cups.", ingredientIds: ["ing_0"] },
-        { station: "cut", instruction: "Core and slice apples just before packing.", ingredientIds: ["ing_1"] }
+        { id: "stg_0", station: "mix", instruction: "Portion cottage cheese into snack cups.", durationMin: 3, dependsOn: [], ingredientIds: ["ing_0"] },
+        { id: "stg_1", station: "cut", instruction: "Core and slice apples just before packing.", durationMin: 4, dependsOn: [], ingredientIds: ["ing_1"] }
       ],
       steps: "1. Portion cottage cheese into snack cups.\n2. Core and slice apples just before packing."
     })

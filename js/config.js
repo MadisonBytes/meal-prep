@@ -56,14 +56,32 @@ export const AISLES = ["Produce", "Dairy & Eggs", "Pantry & Grains", "Sauces & S
 export const MEASURE_UNITS = ["g", "kg", "oz", "lb", "fl oz", "ml", "l", "tsp", "tbsp", "cup", "pint", "quart", "gal", "pcs", "servings"];
 
 export const PREP_STAGES = [
-  { key: "cut",   label: "Cut",   icon: "🔪", color: "#0ea5e9", bg: "#e0f2fe", text: "#0369a1" },
-  { key: "mix",   label: "Mix",   icon: "🥣", color: "#8b5cf6", bg: "#ede9fe", text: "#5b21b6" },
-  { key: "blend", label: "Blend", icon: "🌀", color: "#ec4899", bg: "#fce7f3", text: "#9d174d" },
-  { key: "stove", label: "Stove", icon: "🔥", color: "#f97316", bg: "#ffedd5", text: "#c2410c" },
-  { key: "oven",  label: "Oven",  icon: "♨️", color: "#ef4444", bg: "#fee2e2", text: "#b91c1c" }
+  { key: "cut",         label: "Cut",         icon: "🔪", color: "#0ea5e9", bg: "#e0f2fe", text: "#0369a1" },
+  { key: "mix",         label: "Mix",         icon: "🥣", color: "#8b5cf6", bg: "#ede9fe", text: "#5b21b6" },
+  { key: "blend",       label: "Blend",       icon: "🌀", color: "#ec4899", bg: "#fce7f3", text: "#9d174d" },
+  { key: "stove",       label: "Stove",       icon: "🔥", color: "#f97316", bg: "#ffedd5", text: "#c2410c" },
+  { key: "oven",        label: "Oven",        icon: "♨️", color: "#ef4444", bg: "#fee2e2", text: "#b91c1c" },
+  { key: "slow_cooker", label: "Slow Cooker", icon: "🍲", color: "#0d9488", bg: "#ccfbf1", text: "#115e59" }
 ];
 export const PREP_STAGE_KEYS = PREP_STAGES.map(s => s.key);
 export const PREP_STAGE_MAP = Object.fromEntries(PREP_STAGES.map(s => [s.key, s]));
+
+export const CUSTOM_STAGE_PALETTE = [
+  { name: "Teal",    color: "#0d9488", bg: "#ccfbf1", text: "#115e59" },
+  { name: "Amber",   color: "#d97706", bg: "#fef3c7", text: "#92400e" },
+  { name: "Emerald", color: "#10b981", bg: "#d1fae5", text: "#065f46" },
+  { name: "Indigo",  color: "#6366f1", bg: "#e0e7ff", text: "#3730a3" },
+  { name: "Rose",    color: "#f43f5e", bg: "#ffe4e6", text: "#9f1239" },
+  { name: "Sky",     color: "#0284c7", bg: "#e0f2fe", text: "#075985" },
+  { name: "Purple",  color: "#9333ea", bg: "#f3e8ff", text: "#6b21a8" },
+  { name: "Slate",   color: "#475569", bg: "#f1f5f9", text: "#1e293b" }
+];
+
+export const CUSTOM_STAGE_ICONS = [
+  "🍲", "🥘", "🫕", "💨", "❄️", "🧊", "🧂", "🥗",
+  "🍗", "🍚", "⏱️", "🥡", "🍳", "♨️", "🔥", "🥣",
+  "🔪", "🌀", "🫧", "🍖"
+];
 
 export const UNIT_META = {
   g: { family: "weight_metric", toBase: 1 },

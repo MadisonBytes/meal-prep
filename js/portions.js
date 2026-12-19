@@ -1,8 +1,8 @@
-import { PREP_STAGE_MAP } from "./config.js";
 import { esc } from "./utils.js";
 import { renderScopeBar } from "./navigation.js";
 import { displayPersonName, macrosForPortions } from "./calendar.js";
 import { batchDemandForScope, readoutFor, toNorm } from "./grocery.js";
+import { renderStagesViewHtml } from "./stages.js";
 
 /* =====================================================================
    PREP DAY & PORTION GUIDE (COLLAPSED BY DEFAULT, STAGED DIRECTIONS)
@@ -25,44 +25,8 @@ window.toggleAllPrepCards = function() {
   renderPortions();
 };
 
-export function renderStagesListHtml(stages, ingredients = [], mult = 1) {
-  if (!Array.isArray(stages) || !stages.length) return "";
-  const ingMap = new Map((Array.isArray(ingredients) ? ingredients : []).filter(Boolean).map(i => [i.id, i]));
-  const scale = (Number(mult) > 0) ? Number(mult) : 1;
-
-  return `
-    <div class="stage-timeline-list">
-      ${stages.map((st, idx) => {
-        const meta = PREP_STAGE_MAP[st.station] || PREP_STAGE_MAP.mix;
-        const stageIngs = (Array.isArray(st.ingredientIds) ? st.ingredientIds : [])
-          .map(id => ingMap.get(id))
-          .filter(Boolean);
-        const ingChipsHtml = stageIngs.length ? `
-          <div class="stage-ing-chips">
-            ${stageIngs.map(ing => {
-              const norm = toNorm((Number(ing.qty) || 0) * scale, ing.unit);
-              const amt = (Number(ing.qty) > 0) ? readoutFor(norm.family, norm.amount, ing.name) : "";
-              return `<span class="stage-ing-chip"><strong>${esc(ing.name)}</strong>${amt ? ` <span class="num stage-ing-amt">${esc(amt)}</span>` : ""}</span>`;
-            }).join("")}
-          </div>
-        ` : "";
-        return `
-          <div class="stage-timeline-row">
-            <span class="stage-step-num num">${idx + 1}</span>
-            <div class="stage-step-body">
-              <div class="stage-step-head">
-                <span class="stage-station-badge" style="background:${meta.bg}; color:${meta.text}; border-color:${meta.color}33;">
-                  <span>${meta.icon}</span><span>${esc(meta.label)}</span>
-                </span>
-              </div>
-              ${st.instruction ? `<div class="stage-step-text">${esc(st.instruction)}</div>` : ""}
-              ${ingChipsHtml}
-            </div>
-          </div>
-        `;
-      }).join("")}
-    </div>
-  `;
+export function renderStagesListHtml(stages, ingredients = [], mult = 1, idPrefix = "stages") {
+  return renderStagesViewHtml({ idPrefix, stages, ingredients, mult, defaultView: "gantt" });
 }
 
 export function renderPortions() {
@@ -154,8 +118,8 @@ export function renderPortions() {
             </div>
 
             <div class="prep-sub-block">
-              <div class="prep-sub-title">${hasStages ? "Prep Stages & Cooking Directions" : "Cooking Directions"}</div>
-              ${hasStages ? renderStagesListHtml(r.stages, r.ingredients, mult) : ""}
+              <div class="prep-sub-title">${hasStages ? "Prep Stages & Cooking Timeline" : "Cooking Directions"}</div>
+              ${hasStages ? renderStagesViewHtml({ idPrefix: `prep_${r.id}`, stages: r.stages, ingredients: r.ingredients, mult, defaultView: "gantt" }) : ""}
               ${r.steps ? `<div style="font-size:13.5px; white-space:pre-line; line-height:1.5; ${hasStages ? "margin-top:10px; padding-top:10px; border-top:0.5px solid var(--separator); color:var(--text-secondary);" : ""}">${esc(r.steps)}</div>` : (!hasStages ? `<div style="font-size:13.5px; color:var(--text-muted);">Cook batch according to recipe and divide into containers.</div>` : "")}
             </div>
           </div>

@@ -1,8 +1,8 @@
-import { PREP_STAGE_MAP } from "./config.js";
 import { esc, openSheet, toast } from "./utils.js";
 import { hydrateRecipe } from "./models.js";
 import { app, getGeminiKey, persist } from "./state.js";
 import { applyFormSnapshot, localEstimate } from "./recipes.js";
+import { getAllPrepStages, getPrepStageMeta } from "./stages.js";
 
 /* =====================================================================
    CONVERSATIONAL RECIPE AGENT (GEMINI 3.5 FLASH LITE & JSON PARSING)
@@ -108,7 +108,7 @@ function renderAgentSheet() {
       ${uniqueStations.length ? `
         <div class="recipe-station-row">
           ${uniqueStations.map(k => {
-            const m = PREP_STAGE_MAP[k] || PREP_STAGE_MAP.mix;
+            const m = getPrepStageMeta(k);
             return `<span class="stage-mini-pill" style="background:${m.bg}; color:${m.text};">${m.icon} ${esc(m.label)}</span>`;
           }).join("")}
         </div>
@@ -174,9 +174,9 @@ window.sendAgentMessage = async function() {
         "- Use ONLY these categories: Breakfast, Lunch, Dinner, Snack, Side.\n" +
         "- Use ONLY these units: g, kg, oz, lb, fl oz, ml, l, tsp, tbsp, cup, pint, quart, gal, pcs, servings.\n" +
         "- Use ONLY these aisles: Produce, Dairy & Eggs, Pantry & Grains, Sauces & Spices, Meat & Poultry, Frozen.\n" +
-        "- Break the recipe cooking workflow into ordered `stages` using ONLY these stations: cut, mix, blend, stove, oven. Each stage has `station`, `instruction`, and `ingredients` (an array of exact ingredient names from the recipe's ingredients list that are used in that stage, e.g. sauce ingredients for a mix stage).\n" +
+        "- Break the recipe cooking workflow into `stages` using these stations: " + getAllPrepStages().map(s => s.key).join(", ") + ". Each stage has `id` (e.g. 'stg_0'), `station`, `instruction`, `durationMin` (minutes), `dependsOn` (array of stage ids that must finish first, or [] if it can run in parallel), and `ingredients` (array of exact ingredient names used in that stage).\n" +
         "- Never invent URLs. Only populate `sourceUrl` if the user provided that exact URL; otherwise set `sourceUrl` to \"\".\n" +
-        "- Return ONLY valid JSON with shape: { \"reply\": string, \"recipe\": null | { \"name\": string, \"category\": string, \"servings\": number, \"sourceUrl\": string, \"steps\": string, \"stages\": [{ \"station\": string, \"instruction\": string, \"ingredients\": [string] }], \"ingredients\": [{ \"name\": string, \"qty\": number, \"unit\": string, \"aisle\": string, \"calories\": number, \"protein\": number, \"carbs\": number, \"fat\": number }] } }.";
+        "- Return ONLY valid JSON with shape: { \"reply\": string, \"recipe\": null | { \"name\": string, \"category\": string, \"servings\": number, \"sourceUrl\": string, \"steps\": string, \"stages\": [{ \"id\": string, \"station\": string, \"instruction\": string, \"durationMin\": number, \"dependsOn\": [string], \"ingredients\": [string] }], \"ingredients\": [{ \"name\": string, \"qty\": number, \"unit\": string, \"aisle\": string, \"calories\": number, \"protein\": number, \"carbs\": number, \"fat\": number }] } }.";
 
       const contextLines = [
         `Person 1 target: ${app.people.p1.calories} kcal, ${app.people.p1.protein}g protein.`,
