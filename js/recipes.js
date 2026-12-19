@@ -251,11 +251,10 @@ function readFormSnapshot() {
     const id = c.dataset.stageId || `stg_${idx}`;
     const station = c.querySelector(".s-station")?.value || "mix";
     const instruction = c.querySelector(".s-instruction")?.value || "";
-    const durationMin = Math.max(1, Math.round(Number(c.querySelector(".s-duration")?.value) || 10));
-    const delayMin = Math.max(0, Math.round(Number(c.querySelector(".s-delay")?.value) || 0));
+    const durationMin = readStageDurationMin(c);
     const ingredientIds = c._ingredientIds instanceof Set ? Array.from(c._ingredientIds) : [];
     const dependsOn = c._dependsOn instanceof Set ? Array.from(c._dependsOn) : [];
-    stages.push({ id, station, instruction, durationMin, delayMin, dependsOn, ingredientIds });
+    stages.push({ id, station, instruction, durationMin, delayMin: 0, dependsOn, ingredientIds });
   });
   return {
     name: document.getElementById("f-name")?.value || "",
@@ -813,17 +812,54 @@ window.deleteCustomStage = function(key) {
 /* =====================================================================
    STAGE EDITOR CARDS + DEPENDENCIES + LIVE GANTT PREVIEW
    ===================================================================== */
+function readStageDurationMin(card) {
+  const raw = Number(card?.querySelector(".s-duration")?.value) || 0;
+  const unit = card?.dataset?.durationUnit === "hr" ? "hr" : "min";
+  if (raw <= 0) return 10;
+  return Math.max(1, Math.round(unit === "hr" ? raw * 60 : raw));
+}
+
+function setStageDurationInputs(card, durationMin, preferUnit = null) {
+  const durEl = card?.querySelector(".s-duration");
+  if (!card || !durEl) return;
+  const mins = Math.max(1, Math.round(Number(durationMin) || 10));
+  const unit = preferUnit || ((mins >= 60 && mins % 15 === 0) ? "hr" : "min");
+  card.dataset.durationUnit = unit;
+  if (unit === "hr") {
+    durEl.min = "0.1";
+    durEl.step = "any";
+    durEl.value = Number((mins / 60).toFixed(2));
+  } else {
+    durEl.min = "1";
+    durEl.step = "1";
+    durEl.value = mins;
+  }
+  card.querySelectorAll(".s-dur-unit-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.unit === unit);
+  });
+}
+
+window.setStageDurationUnit = function(btn, nextUnit) {
+  const card = btn?.closest?.(".stage-editor-card");
+  if (!card) return;
+  const unit = nextUnit === "hr" ? "hr" : "min";
+  const curUnit = card.dataset.durationUnit === "hr" ? "hr" : "min";
+  if (curUnit === unit) return;
+  const curMins = readStageDurationMin(card);
+  setStageDurationInputs(card, curMins, unit);
+  refreshAllStageDependentsAndPreview();
+};
+
 function getFormStagesList() {
   const list = [];
   document.querySelectorAll("#f-stages .stage-editor-card").forEach((card, idx) => {
     const id = card.dataset.stageId || `stg_${idx}`;
     const station = card.querySelector(".s-station")?.value || "mix";
     const instruction = (card.querySelector(".s-instruction")?.value || "").trim();
-    const durationMin = Math.max(1, Math.round(Number(card.querySelector(".s-duration")?.value) || 10));
-    const delayMin = Math.max(0, Math.round(Number(card.querySelector(".s-delay")?.value) || 0));
+    const durationMin = readStageDurationMin(card);
     const dependsOn = card._dependsOn instanceof Set ? Array.from(card._dependsOn) : [];
     const ingredientIds = card._ingredientIds instanceof Set ? Array.from(card._ingredientIds) : [];
-    list.push({ id, station, instruction, durationMin, delayMin, dependsOn, ingredientIds });
+    list.push({ id, station, instruction, durationMin, delayMin: 0, dependsOn, ingredientIds });
   });
   return list;
 }
@@ -887,13 +923,13 @@ window.refreshAllStageDependentsAndPreview = function() {
     if (!depWrap) return;
     const others = stages.filter(s => s.id !== sid);
     if (!others.length) {
-      depWrap.innerHTML = `<span class="stage-ing-empty">Add another stage to set inputs or run stages in parallel.</span>`;
+      depWrap.innerHTML = `<span class="stage-ing-empty">Add another stage to set inputs.</span>`;
       return;
     }
 
     const selectedDeps = card._dependsOn;
-    const parallelChip = `
-      <button type="button" class="stage-dep-toggle is-none ${selectedDeps.size === 0 ? "active" : ""}" onclick="clearStageDependencies(this)" title="Starts right away (can run in parallel)">⚡ Parallel (no wait)</button>
+    const noneChip = `
+      <button type="button" class="stage-dep-toggle is-none ${selectedDeps.size === 0 ? "active" : ""}" onclick="clearStageDependencies(this)" title="No prior stage inputs">None</button>
     `;
     const otherChips = others.map(other => {
       const otherItem = itemById.get(other.id);
@@ -908,7 +944,7 @@ window.refreshAllStageDependentsAndPreview = function() {
       `;
     }).join("");
 
-    depWrap.innerHTML = `${parallelChip}${otherChips}`;
+    depWrap.innerHTML = `${noneChip}${otherChips}`;
   });
 };
 
@@ -944,9 +980,8 @@ window.onStageStationChange = function(sel) {
   if (card) {
     card.style.borderLeftColor = meta.color;
     // Gently bump default duration if user switches to slow cooker from a short default
-    const durEl = card.querySelector(".s-duration");
-    if (sel?.value === "slow_cooker" && durEl && Number(durEl.value) <= 15) {
-      durEl.value = 240;
+    if (sel?.value === "slow_cooker" && readStageDurationMin(card) <= 15) {
+      setStageDurationInputs(card, 240, "hr");
     }
   }
   refreshAllStageDependentsAndPreview();
@@ -978,11 +1013,13 @@ window.addStageField = function(st = {}, refresh = true) {
   const stageId = String(st.id || "").trim() || `stg_${Date.now()}_${++stageRowSeq}`;
   const defaultDur = station === "slow_cooker" ? 240 : (station === "oven" ? 25 : (station === "stove" ? 15 : 10));
   const durationMin = Math.max(1, Math.round(Number(st.durationMin) || defaultDur));
-  const delayMin = Math.max(0, Math.round(Number(st.delayMin) || 0));
+  const initUnit = (durationMin >= 60 && durationMin % 15 === 0) ? "hr" : "min";
+  const initVal = initUnit === "hr" ? Number((durationMin / 60).toFixed(2)) : durationMin;
 
   const card = document.createElement("div");
   card.className = "stage-editor-card";
   card.dataset.stageId = stageId;
+  card.dataset.durationUnit = initUnit;
   card.style.borderLeftColor = meta.color;
   card._ingredientIds = new Set(Array.isArray(st.ingredientIds) ? st.ingredientIds.map(String) : []);
   card._dependsOn = new Set(Array.isArray(st.dependsOn) ? st.dependsOn.map(String) : []);
@@ -1010,26 +1047,22 @@ window.addStageField = function(st = {}, refresh = true) {
     </div>
 
     <div class="stage-timing-row">
-      <label class="stage-mini-input">
+      <div class="stage-mini-input">
         <span>Duration</span>
-        <div class="stage-unit-wrap">
-          <input type="number" class="control s-duration num" min="1" step="1" value="${durationMin}" oninput="refreshAllStageDependentsAndPreview()" />
-          <em>min</em>
+        <div class="stage-duration-control">
+          <input type="number" class="control s-duration num" min="${initUnit === "hr" ? "0.1" : "1"}" step="${initUnit === "hr" ? "any" : "1"}" value="${initVal}" oninput="refreshAllStageDependentsAndPreview()" />
+          <div class="ios-segmented stage-unit-seg" role="group" aria-label="Duration unit">
+            <button type="button" class="ios-seg-btn s-dur-unit-btn ${initUnit === "min" ? "active" : ""}" data-unit="min" onclick="setStageDurationUnit(this, 'min')">min</button>
+            <button type="button" class="ios-seg-btn s-dur-unit-btn ${initUnit === "hr" ? "active" : ""}" data-unit="hr" onclick="setStageDurationUnit(this, 'hr')">hrs</button>
+          </div>
         </div>
-      </label>
-      <label class="stage-mini-input">
-        <span>Start Offset</span>
-        <div class="stage-unit-wrap">
-          <input type="number" class="control s-delay num" min="0" step="1" value="${delayMin}" oninput="refreshAllStageDependentsAndPreview()" title="Optional wait/offset in minutes before starting" />
-          <em>min</em>
-        </div>
-      </label>
+      </div>
     </div>
 
     <input type="text" class="control s-instruction" placeholder="What happens at this stage? (e.g., Season chicken, Simmer rice)" value="${esc(st.instruction || "")}" oninput="refreshAllStageDependentsAndPreview()" />
 
     <div class="stage-ing-section">
-      <span class="stage-ing-label">Starts after (inputs / dependencies)</span>
+      <span class="stage-ing-label">Inputs</span>
       <div class="stage-dep-picker"></div>
     </div>
 
@@ -1271,12 +1304,11 @@ window.saveRecipeForm = function() {
     const id = c.dataset.stageId || `stg_${idx}`;
     const station = c.querySelector(".s-station")?.value || "mix";
     const instruction = (c.querySelector(".s-instruction")?.value || "").trim();
-    const durationMin = Math.max(1, Math.round(Number(c.querySelector(".s-duration")?.value) || 10));
-    const delayMin = Math.max(0, Math.round(Number(c.querySelector(".s-delay")?.value) || 0));
+    const durationMin = readStageDurationMin(c);
     const ingredientIds = c._ingredientIds instanceof Set ? Array.from(c._ingredientIds) : [];
     const dependsOn = c._dependsOn instanceof Set ? Array.from(c._dependsOn) : [];
     if (instruction || ingredientIds.length > 0) {
-      stages.push({ id, station, instruction, durationMin, delayMin, dependsOn, ingredientIds });
+      stages.push({ id, station, instruction, durationMin, delayMin: 0, dependsOn, ingredientIds });
     }
   });
 

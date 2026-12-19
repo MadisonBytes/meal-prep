@@ -250,40 +250,63 @@ function renderIngredientChipsHtml(ingredientIds, ingMap, scale) {
   `;
 }
 
-export function renderPortionLabelsHtml(portionLabels, scopeKey = "") {
+export function renderPortionLabelsHtml(portionLabels, scopeKey = "", recipeId = "") {
   if (!Array.isArray(portionLabels) || !portionLabels.length) return "";
   const checkedMap = (scopeKey && app?.prepPrefs?.checkedLabelsByScope?.[scopeKey]) || {};
+
+  // Group containers by person (preserving order)
+  const groups = [];
+  const groupByPk = new Map();
+  portionLabels.forEach(lbl => {
+    const key = lbl.pk || lbl.person || "other";
+    if (!groupByPk.has(key)) {
+      const grp = { pk: lbl.pk || "", person: lbl.person || "", items: [] };
+      groupByPk.set(key, grp);
+      groups.push(grp);
+    }
+    groupByPk.get(key).items.push(lbl);
+  });
+
   return `
-    <div class="portion-label-list">
-      ${portionLabels.map(lbl => {
-        const isDone = Boolean(scopeKey && checkedMap[lbl.labelKey]);
-        const weightStr = lbl.weightGrams > 0
-          ? `~${lbl.weightGrams} g (${lbl.weightOz} oz)`
-          : `${lbl.portions} srv`;
-        const srvSub = lbl.weightGrams > 0 ? ` • ${lbl.portions} srv` : "";
-        return `
-          <div class="portion-label-row ${lbl.pk} ${isDone ? "is-done" : ""}" ${scopeKey ? `onclick="togglePortionLabelCheck('${esc(scopeKey)}', '${esc(lbl.labelKey)}')"` : ""}>
-            ${scopeKey ? `<span class="portion-label-check" aria-hidden="true">${isDone ? "✓" : ""}</span>` : ""}
-            <span class="p-dot ${lbl.pk}"></span>
-            <div class="portion-label-main">
-              <div class="portion-label-top">
-                <strong>${esc(lbl.person)}</strong>
-                <span class="portion-label-dot">•</span>
-                <span>${esc(lbl.dateLabel)}</span>
-                <span class="portion-label-slot">${esc(lbl.slot)}${lbl.isSide ? " (Side)" : ""}</span>
-              </div>
-            </div>
-            <div class="portion-label-weight num">
-              <strong>${esc(weightStr)}</strong><span>${esc(srvSub)}</span>
-            </div>
+    <div class="portion-label-groups">
+      ${groups.map(grp => `
+        <div class="portion-person-group">
+          <div class="portion-person-group-head">
+            <span class="p-dot ${esc(grp.pk)}"></span>
+            <span>${esc(grp.person)}</span>
+            <span class="portion-group-count num">${grp.items.length}</span>
           </div>
-        `;
-      }).join("")}
+          <div class="portion-label-list">
+            ${grp.items.map(lbl => {
+              const isDone = Boolean(scopeKey && checkedMap[lbl.labelKey]);
+              const weightStr = lbl.weightGrams > 0
+                ? `~${lbl.weightGrams} g (${lbl.weightOz} oz)`
+                : `${lbl.portions} srv`;
+              const srvSub = lbl.weightGrams > 0 ? ` • ${lbl.portions} srv` : "";
+              return `
+                <div class="portion-label-row ${lbl.pk} ${isDone ? "is-done" : ""}" ${scopeKey ? `onclick="event.stopPropagation(); togglePortionLabelCheck('${esc(scopeKey)}', '${esc(lbl.labelKey)}', '${esc(recipeId)}')"` : ""}>
+                  ${scopeKey ? `<span class="portion-label-check" aria-hidden="true">${isDone ? "✓" : ""}</span>` : ""}
+                  <div class="portion-label-main">
+                    <div class="portion-label-top">
+                      <strong>${esc(lbl.person)}</strong>
+                      <span class="portion-label-date num">${esc(lbl.dateLabel)}</span>
+                      <span class="portion-label-slot">${esc(lbl.slot)}${lbl.isSide ? " (Side)" : ""}</span>
+                    </div>
+                  </div>
+                  <div class="portion-label-weight num">
+                    <strong>${esc(weightStr)}</strong><span>${esc(srvSub)}</span>
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      `).join("")}
     </div>
   `;
 }
 
-export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], mult = 1, compact = false, scopeKey = "" }) {
+export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], mult = 1, compact = false, scopeKey = "", recipeId = "" }) {
   const sched = computeStageSchedule(stages);
   if (!sched.items.length) {
     return `<div class="gantt-empty">Add stages above to see your parallel cooking timeline.</div>`;
@@ -293,6 +316,9 @@ export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], m
   const scale = (Number(mult) > 0) ? Number(mult) : 1;
   const itemById = new Map(sched.items.map(it => [it.id, it]));
   const selectedId = compact ? null : (selectedGanttStageMap.get(idPrefix) || null);
+  const checkable = Boolean(!compact && scopeKey && recipeId);
+  const checkedStages = checkable ? (app?.prepPrefs?.checkedByScope?.[scopeKey] || {}) : {};
+  const doneCount = checkable ? sched.items.filter(it => Boolean(checkedStages[`${recipeId}::${it.id}`])).length : 0;
 
   // Row geometry for SVG dependency connectors (matches CSS .gantt-row height = 44px)
   const ROW_H = compact ? 36 : 44;
@@ -338,16 +364,21 @@ export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], m
     const rawWidthPct = (item.durationMin / sched.totalMin) * 100;
     const widthPct = Math.max(4.5, Math.min(100 - leftPct, rawWidthPct));
     const isSel = selectedId === item.id;
+    const masterKey = checkable ? `${recipeId}::${item.id}` : "";
+    const isDone = checkable && Boolean(checkedStages[masterKey]);
     const depNums = item.dependsOn.map(id => itemById.get(id)?.stepNum).filter(Boolean);
     const shortTxt = shortStageLabel(item, item.meta);
     const barLabelInside = widthPct >= 18;
 
     return `
-      <div class="gantt-row ${compact ? "is-compact" : ""} ${isSel ? "is-selected" : ""}" data-stage-id="${esc(item.id)}" ${compact ? "" : `onclick="selectGanttStage('${esc(idPrefix)}', '${esc(item.id)}')"`}>
+      <div class="gantt-row ${compact ? "is-compact" : ""} ${isSel ? "is-selected" : ""} ${isDone ? "is-done" : ""}" data-stage-id="${esc(item.id)}" ${compact ? "" : `onclick="selectGanttStage('${esc(idPrefix)}', '${esc(item.id)}')"`}>
         <div class="gantt-row-label">
-          <span class="gantt-step-dot num" style="background:${item.meta.bg}; color:${item.meta.text}; border-color:${item.meta.color}44;">${item.stepNum}</span>
+          ${checkable
+            ? `<button type="button" class="stage-check-btn ${isDone ? "checked" : ""}" onclick="toggleMasterStageCheck(event, '${esc(masterKey)}')" aria-label="${isDone ? "Uncheck" : "Check off"} step ${item.stepNum}">${isDone ? "✓" : ""}</button>`
+            : `<span class="gantt-step-dot num" style="background:${item.meta.bg}; color:${item.meta.text}; border-color:${item.meta.color}44;">${item.stepNum}</span>`}
           <div class="gantt-row-text">
             <div class="gantt-row-station">
+              ${checkable ? `<span class="stage-step-num-inline num">#${item.stepNum}</span>` : ""}
               <span>${item.meta.icon}</span>
               <span>${esc(item.meta.label)}</span>
               ${depNums.length ? `<span class="gantt-dep-tag num" title="Starts after step ${depNums.join(", ")}">← #${depNums.join(",")}</span>` : (item.parallelWith.length ? `<span class="gantt-par-tag" title="Runs in parallel">⚡</span>` : "")}
@@ -357,7 +388,7 @@ export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], m
         </div>
         <div class="gantt-track">
           ${gridLinesHtml}
-          <div class="gantt-bar" style="left:${leftPct.toFixed(2)}%; width:${widthPct.toFixed(2)}%; background:${item.meta.bg}; border-color:${item.meta.color}; color:${item.meta.text};" title="#${item.stepNum} ${esc(item.meta.label)}: ${formatDurationMin(item.startMin)}–${formatDurationMin(item.endMin)} (${formatDurationMin(item.durationMin)})">
+          <div class="gantt-bar ${isDone ? "is-done" : ""}" style="left:${leftPct.toFixed(2)}%; width:${widthPct.toFixed(2)}%; background:${item.meta.bg}; border-color:${item.meta.color}; color:${item.meta.text};" title="#${item.stepNum} ${esc(item.meta.label)}: ${formatDurationMin(item.startMin)}–${formatDurationMin(item.endMin)} (${formatDurationMin(item.durationMin)})">
             <span class="gantt-bar-accent" style="background:${item.meta.color};"></span>
             ${barLabelInside ? `<span class="gantt-bar-text num">${item.meta.icon} ${formatDurationMin(item.durationMin)}</span>` : ""}
           </div>
@@ -369,6 +400,8 @@ export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], m
 
   const detailCardsHtml = compact ? "" : sched.items.map(item => {
     const isSel = selectedId === item.id;
+    const masterKey = checkable ? `${recipeId}::${item.id}` : "";
+    const isDone = checkable && Boolean(checkedStages[masterKey]);
     const inputsHtml = item.dependsOn.length ? item.dependsOn.map(id => {
       const d = itemById.get(id);
       if (!d) return "";
@@ -397,10 +430,17 @@ export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], m
             </span>
             <span class="gantt-time-window num">${formatDurationMin(item.startMin)} – ${formatDurationMin(item.endMin)} (${formatDurationMin(item.durationMin)})</span>
           </div>
-          <button type="button" class="btn btn-xs" onclick="selectGanttStage('${esc(idPrefix)}', '${esc(item.id)}')" aria-label="Close details">✕</button>
+          <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+            ${checkable ? `
+              <button type="button" class="btn btn-xs ${isDone ? "btn-tint-green" : "btn-blue"}" onclick="toggleMasterStageCheck(event, '${esc(masterKey)}')">
+                ${isDone ? "✓ Done" : "Mark Done"}
+              </button>
+            ` : ""}
+            <button type="button" class="btn btn-xs" onclick="selectGanttStage('${esc(idPrefix)}', '${esc(item.id)}')" aria-label="Close details">✕</button>
+          </div>
         </div>
         ${item.instruction ? `<div class="stage-step-text">${esc(item.instruction)}</div>` : ""}
-        ${item.portionLabels?.length ? renderPortionLabelsHtml(item.portionLabels, scopeKey) : ""}
+        ${item.portionLabels?.length ? renderPortionLabelsHtml(item.portionLabels, scopeKey, recipeId) : ""}
         ${renderIngredientChipsHtml(item.ingredientIds, ingMap, scale)}
         ${(inputsHtml || outputsHtml || parallelHtml) ? `
           <div class="gantt-rel-grid">
@@ -419,7 +459,8 @@ export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], m
         <span class="gantt-total-pill">⏱ ${formatDurationMin(sched.totalMin)} total</span>
         ${sched.timeSavedMin > 0
           ? `<span class="gantt-saved-pill">⚡ Saves ${formatDurationMin(sched.timeSavedMin)} in parallel</span>`
-          : `<span class="gantt-seq-pill">${sched.items.length} stage${sched.items.length === 1 ? "" : "s"}</span>`}
+          : `<span class="gantt-seq-pill">${sched.items.length} step${sched.items.length === 1 ? "" : "s"}</span>`}
+        ${checkable ? `<span class="gantt-done-pill ${doneCount === sched.items.length ? "all-done" : ""}">${doneCount}/${sched.items.length} done</span>` : ""}
       </div>
 
       <div class="gantt-board">
@@ -447,7 +488,7 @@ export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], m
   `;
 }
 
-export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult = 1, defaultView = "gantt", scopeKey = "" }) {
+export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult = 1, defaultView = "gantt", scopeKey = "", recipeId = "" }) {
   const sched = computeStageSchedule(stages);
   if (!sched.items.length) return "";
 
@@ -455,19 +496,26 @@ export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult 
   const ingMap = new Map((Array.isArray(ingredients) ? ingredients : []).filter(Boolean).map(i => [i.id, i]));
   const scale = (Number(mult) > 0) ? Number(mult) : 1;
   const itemById = new Map(sched.items.map(it => [it.id, it]));
+  const checkable = Boolean(scopeKey && recipeId);
+  const checkedStages = checkable ? (app?.prepPrefs?.checkedByScope?.[scopeKey] || {}) : {};
 
   const listHtml = `
     <div class="stage-timeline-list">
       ${sched.items.map(item => {
+        const masterKey = checkable ? `${recipeId}::${item.id}` : "";
+        const isDone = checkable && Boolean(checkedStages[masterKey]);
         const depBadges = item.dependsOn.map(id => {
           const d = itemById.get(id);
           return d ? `#${d.stepNum} ${d.meta.icon}` : "";
         }).filter(Boolean);
         return `
-          <div class="stage-timeline-row">
-            <span class="stage-step-num num">${item.stepNum}</span>
+          <div class="stage-timeline-row ${isDone ? "is-done" : ""}">
+            ${checkable
+              ? `<button type="button" class="stage-check-btn ${isDone ? "checked" : ""}" onclick="toggleMasterStageCheck(event, '${esc(masterKey)}')" aria-label="${isDone ? "Uncheck" : "Check off"} step ${item.stepNum}">${isDone ? "✓" : ""}</button>`
+              : `<span class="stage-step-num num">${item.stepNum}</span>`}
             <div class="stage-step-body">
               <div class="stage-step-head">
+                ${checkable ? `<span class="stage-step-num-tag num">#${item.stepNum}</span>` : ""}
                 <span class="stage-station-badge" style="background:${item.meta.bg}; color:${item.meta.text}; border-color:${item.meta.color}33;">
                   <span>${item.meta.icon}</span><span>${esc(item.meta.label)}</span>
                 </span>
@@ -477,7 +525,7 @@ export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult 
                   : (item.parallelWith.length ? `<span class="stage-par-pill">⚡ Parallel</span>` : "")}
               </div>
               ${item.instruction ? `<div class="stage-step-text">${esc(item.instruction)}</div>` : ""}
-              ${item.portionLabels?.length ? renderPortionLabelsHtml(item.portionLabels, scopeKey) : ""}
+              ${item.portionLabels?.length ? renderPortionLabelsHtml(item.portionLabels, scopeKey, recipeId) : ""}
               ${renderIngredientChipsHtml(item.ingredientIds, ingMap, scale)}
             </div>
           </div>
@@ -495,7 +543,7 @@ export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult 
         </div>
       </div>
       <div class="gantt-pane ${activeMode === "gantt" ? "" : "hidden"}">
-        ${renderGanttChartOnlyHtml({ idPrefix, stages, ingredients, mult, compact: false, scopeKey })}
+        ${renderGanttChartOnlyHtml({ idPrefix, stages, ingredients, mult, compact: false, scopeKey, recipeId })}
       </div>
       <div class="stage-list-pane ${activeMode === "list" ? "" : "hidden"}">
         ${listHtml}

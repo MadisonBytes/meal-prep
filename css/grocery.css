@@ -286,8 +286,6 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 10px;
-  cursor: pointer;
-  user-select: none;
 }
 
 .prep-card-header-actions {
@@ -297,32 +295,11 @@
   flex-shrink: 0;
 }
 
-.prep-chevron {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--r-full);
-  background: var(--bg-fill-secondary);
-  color: var(--text-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  font-weight: 700;
-  transition: transform 0.18s ease, background 0.14s ease;
-  transform: rotate(-90deg);
-}
-
-.prep-chevron.open {
-  transform: rotate(0deg);
-  background: rgba(0, 122, 255, 0.12);
-  color: var(--accent-blue);
-}
-
 .prep-expanded-details {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-top: 4px;
+  padding-top: 8px;
   border-top: 0.5px solid var(--separator);
 }
 
@@ -333,6 +310,40 @@
 /* =====================================================================
    WEIGH & LABEL CONTAINER CHECKLIST (FINAL PORTION & LABEL STAGE)
    ===================================================================== */
+.portion-label-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.portion-person-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.portion-person-group-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-secondary);
+  padding: 0 2px;
+}
+
+.portion-group-count {
+  padding: 1px 6px;
+  border-radius: var(--r-full);
+  background: var(--bg-fill);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
 .portion-label-list {
   display: flex;
   flex-direction: column;
@@ -394,13 +405,15 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
   font-size: 13px;
   color: var(--text-primary);
 }
 
-.portion-label-dot {
-  color: var(--text-muted);
+.portion-label-date {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .portion-label-slot {

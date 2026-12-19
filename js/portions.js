@@ -1,19 +1,23 @@
-import { DAY_NAMES, MEAL_SLOTS } from "./config.js";
+import { MEAL_SLOTS } from "./config.js";
 import { esc, toast } from "./utils.js";
-import { formatHumanDate, getDowIndex } from "./dates.js";
 import { app, persist } from "./state.js";
 import { getActiveBatchRange, renderScopeBar } from "./navigation.js";
-import { displayPersonName, macrosForPortions } from "./calendar.js";
+import { displayPersonName } from "./calendar.js";
 import { batchDemandForScope, readoutFor, toNorm } from "./grocery.js";
 import { computeStageSchedule, formatDurationMin, getPrepStageMeta, renderPortionLabelsHtml, renderStagesViewHtml, shortStageLabel } from "./stages.js";
 
 /* =====================================================================
    PREP DAY & PORTION GUIDE
-   - View 1: Per-Recipe Breakdown (Name, Directions, Mini Gantt + Portion & Label)
+   - View 1: Per-Recipe Breakdown (Always expanded: Name, Directions, Steps)
    - View 2: Master Gantt Chart (All stages across meals, checkable & repositionable)
    ===================================================================== */
-const collapsedPrepIds = new Set();
 let selectedMasterKey = null;
+
+function formatShortSlashDate(iso) {
+  const [y, m, d] = String(iso || "").split("-");
+  if (!y || !m || !d) return String(iso || "");
+  return `${m.padStart(2, "0")}/${d.padStart(2, "0")}/${y.slice(-2)}`;
+}
 
 const RECIPE_ACCENTS = [
   "#007aff", "#10b981", "#8b5cf6", "#f97316", "#ec4899", "#0d9488", "#eab308", "#ef4444"
@@ -45,27 +49,29 @@ window.setPrepViewMode = function(mode) {
   renderPortions();
 };
 
-window.togglePrepCard = function(recipeId) {
-  if (collapsedPrepIds.has(recipeId)) collapsedPrepIds.delete(recipeId);
-  else collapsedPrepIds.add(recipeId);
-  renderPortions();
-};
-
-window.toggleAllPrepCards = function() {
-  const batches = batchDemandForScope();
-  const anyCollapsed = batches.some(b => collapsedPrepIds.has(b.recipe.id));
-  collapsedPrepIds.clear();
-  if (!anyCollapsed) {
-    batches.forEach(b => collapsedPrepIds.add(b.recipe.id));
-  }
-  renderPortions();
-};
-
-window.togglePortionLabelCheck = function(scopeKey, labelKey) {
+window.togglePortionLabelCheck = function(scopeKey, labelKey, recipeId = "") {
   const prefs = ensurePrepPrefs();
   const map = getScopeMap(prefs.checkedLabelsByScope, scopeKey);
-  if (map[labelKey]) delete map[labelKey];
-  else map[labelKey] = true;
+  const nextChecked = !map[labelKey];
+  if (nextChecked) map[labelKey] = true;
+  else delete map[labelKey];
+
+  // Keep the final Portion & Label step in sync when all containers are checked/unchecked
+  if (recipeId) {
+    const batches = batchDemandForScope();
+    const batch = batches.find(b => b.recipe.id === recipeId);
+    if (batch) {
+      const labels = buildBatchPortionLabels(batch);
+      const checkedStages = getScopeMap(prefs.checkedByScope, scopeKey);
+      const finalKey = `${recipeId}::__portion_label__`;
+      if (labels.length > 0 && labels.every(l => Boolean(map[l.labelKey]))) {
+        checkedStages[finalKey] = true;
+      } else if (!nextChecked) {
+        delete checkedStages[finalKey];
+      }
+    }
+  }
+
   persist();
   renderPortions();
 };
@@ -82,11 +88,11 @@ function buildBatchPortionLabels(batch) {
   const srv = r.servings > 0 ? r.servings : 1;
   const slotOrder = new Map(MEAL_SLOTS.map((s, i) => [s, i]));
   const sorted = [...(batch.containers || [])].sort((a, b) => {
+    if (a.pk !== b.pk) return a.pk.localeCompare(b.pk);
     if (a.dateIso !== b.dateIso) return a.dateIso.localeCompare(b.dateIso);
     const sa = slotOrder.get(a.slot) ?? 99;
     const sb = slotOrder.get(b.slot) ?? 99;
-    if (sa !== sb) return sa - sb;
-    return a.pk.localeCompare(b.pk);
+    return sa - sb;
   });
 
   return sorted.map((c, idx) => {
@@ -94,13 +100,12 @@ function buildBatchPortionLabels(batch) {
       ? Math.round(r.totalWeightGrams * (c.portions / srv))
       : 0;
     const oz = grams > 0 ? Number((grams / 28.3495).toFixed(1)) : 0;
-    const dow = DAY_NAMES[getDowIndex(c.dateIso)]?.slice(0, 3) || "";
     return {
       labelKey: `${r.id}__${c.dateIso}__${c.slot}__${c.pk}__${idx}`,
       person: displayPersonName(c.pk),
       pk: c.pk,
       dateIso: c.dateIso,
-      dateLabel: `${dow}, ${formatHumanDate(c.dateIso)}`,
+      dateLabel: formatShortSlashDate(c.dateIso),
       slot: c.slot,
       isSide: Boolean(c.isSide),
       portions: Number((Number(c.portions) || 0).toFixed(2)),
@@ -150,50 +155,17 @@ function buildBatchStagesWithPortionLabel(batch) {
    VIEW 1: PER-RECIPE BREAKDOWN
    ===================================================================== */
 function renderPerRecipeView(batches, scopeKey) {
-  const p1n = displayPersonName("p1");
-  const p2n = displayPersonName("p2");
-
   return batches.map(b => {
     const r = b.recipe;
-    const isExpanded = !collapsedPrepIds.has(r.id);
     const srv = r.servings > 0 ? r.servings : 1;
     const mult = b.batchMult || Math.max(1, Math.ceil((b.totalSrv / srv) - 1e-6));
     const batchTotalSrv = mult * srv;
-    const { stages, portionLabels } = buildBatchStagesWithPortionLabel(b);
+    const { stages } = buildBatchStagesWithPortionLabel(b);
     const sched = computeStageSchedule(stages);
 
-    const batchIngHtml = (r.ingredients || []).map(ing => {
-      const norm = toNorm((Number(ing.qty) || 0) * mult, ing.unit);
-      return `<li><strong>${esc(ing.name)}:</strong> <span class="num">${esc(readoutFor(norm.family, norm.amount, ing.name))}</span></li>`;
-    }).join("");
-
-    const renderPersonSplit = (pk, label, personSrv, containerCount) => {
-      const m = macrosForPortions(r.id, personSrv);
-      const perContainerWeight = (r.totalWeightGrams > 0 && containerCount > 0)
-        ? Math.round(((r.totalWeightGrams * (personSrv / srv)) / containerCount))
-        : 0;
-
-      return `
-        <div class="portion-person-card ${pk}">
-          <div style="display:flex; justify-content:space-between; align-items:baseline;">
-            <strong style="font-size:15px;">${esc(label)}</strong>
-            <span class="cat-pill num">${containerCount} container${containerCount === 1 ? "" : "s"}</span>
-          </div>
-          <div class="num" style="font-size:13px; font-weight:700; color:var(--text-secondary);">
-            ${Number(personSrv.toFixed(2))} total srv • ${Math.round(m.calories)} kcal • ${Math.round(m.protein)}g P
-          </div>
-          ${perContainerWeight > 0 ? `
-            <div class="num" style="font-size:12px; color:var(--text-muted);">
-              Avg per container: ~${perContainerWeight} g (${Number((perContainerWeight / 28.3495).toFixed(1))} oz)
-            </div>
-          ` : ""}
-        </div>
-      `;
-    };
-
     return `
-      <div class="prep-guide-card ${isExpanded ? "is-expanded" : "is-collapsed"}">
-        <div class="prep-card-header" onclick="togglePrepCard('${esc(r.id)}')" role="button" tabindex="0" aria-expanded="${isExpanded}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();togglePrepCard('${esc(r.id)}');}">
+      <div class="prep-guide-card">
+        <div class="prep-card-header">
           <div style="min-width:0; flex:1;">
             <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:4px;">
               <span class="cat-pill">${esc(r.category)}</span>
@@ -203,43 +175,23 @@ function renderPerRecipeView(batches, scopeKey) {
             <h3 style="margin:0; font-size:19px; font-weight:800;">${esc(r.name)}</h3>
           </div>
           <div class="prep-card-header-actions no-print">
-            <button type="button" class="btn btn-sm btn-tint-blue" onclick="event.stopPropagation(); openRecipeDetail('${esc(r.id)}')">Full Recipe</button>
-            <span class="prep-chevron ${isExpanded ? "open" : ""}" aria-hidden="true">▾</span>
+            <button type="button" class="btn btn-sm btn-tint-blue" onclick="openRecipeDetail('${esc(r.id)}')">Full Details</button>
           </div>
         </div>
 
-        <div class="portion-person-grid">
-          ${renderPersonSplit("p1", p1n, b.p1Srv, b.p1Count)}
-          ${renderPersonSplit("p2", p2n, b.p2Srv, b.p2Count)}
-        </div>
-
-        ${isExpanded ? `
-          <div class="prep-expanded-details">
+        <div class="prep-expanded-details">
+          ${r.steps ? `
             <div class="prep-sub-block">
-              <div class="prep-sub-title">Total Batch Ingredients to Cook</div>
-              <ul class="batch-ing-list">${batchIngHtml || "<li>No ingredients listed.</li>"}</ul>
+              <div class="prep-sub-title">Directions</div>
+              <div style="font-size:13.5px; white-space:pre-line; line-height:1.5; color:var(--text-primary);">${esc(r.steps)}</div>
             </div>
+          ` : ""}
 
-            ${r.steps ? `
-              <div class="prep-sub-block">
-                <div class="prep-sub-title">Directions</div>
-                <div style="font-size:13.5px; white-space:pre-line; line-height:1.5; color:var(--text-primary);">${esc(r.steps)}</div>
-              </div>
-            ` : ""}
-
-            <div class="prep-sub-block">
-              <div class="prep-sub-title">Mini Gantt Chart &amp; Steps (Incl. Final Portion &amp; Label)</div>
-              ${renderStagesViewHtml({ idPrefix: `prep_${r.id}`, stages, ingredients: r.ingredients, mult, defaultView: "gantt", scopeKey })}
-            </div>
-
-            ${portionLabels.length ? `
-              <div class="prep-sub-block">
-                <div class="prep-sub-title">🏷️ Final Stage: Weigh &amp; Label Containers (${portionLabels.length})</div>
-                ${renderPortionLabelsHtml(portionLabels, scopeKey)}
-              </div>
-            ` : ""}
+          <div class="prep-sub-block">
+            <div class="prep-sub-title">Steps</div>
+            ${renderStagesViewHtml({ idPrefix: `prep_${r.id}`, stages, ingredients: r.ingredients, mult, defaultView: "gantt", scopeKey, recipeId: r.id })}
           </div>
-        ` : ""}
+        </div>
       </div>
     `;
   }).join("");
@@ -604,7 +556,7 @@ function renderMasterGanttView(batches, scopeKey) {
         </div>
 
         ${selItem.instruction ? `<div class="stage-step-text">${esc(selItem.instruction)}</div>` : ""}
-        ${selItem.portionLabels?.length ? renderPortionLabelsHtml(selItem.portionLabels, scopeKey) : ""}
+        ${selItem.portionLabels?.length ? renderPortionLabelsHtml(selItem.portionLabels, scopeKey, selItem.recipeId) : ""}
         ${ingChipsHtml}
 
         <div class="mg-position-bar">
@@ -686,14 +638,12 @@ export function renderPortions() {
     btn.classList.toggle("active", btn.dataset.mode === mode);
   });
 
-  const toggleAllBtn = document.getElementById("portions-toggle-all-btn");
   const uncheckAllBtn = document.getElementById("portions-uncheck-all-btn");
   const resetPosBtn = document.getElementById("portions-reset-pos-btn");
 
   if (!batches.length) {
     document.getElementById("portions-empty").classList.remove("hidden");
     document.getElementById("portions-content").classList.add("hidden");
-    toggleAllBtn?.classList.add("hidden");
     uncheckAllBtn?.classList.add("hidden");
     resetPosBtn?.classList.add("hidden");
     return;
@@ -703,19 +653,13 @@ export function renderPortions() {
   const contentEl = document.getElementById("portions-content");
   contentEl.classList.remove("hidden");
 
+  uncheckAllBtn?.classList.remove("hidden");
+
   if (mode === "master_gantt") {
-    toggleAllBtn?.classList.add("hidden");
-    uncheckAllBtn?.classList.remove("hidden");
     resetPosBtn?.classList.remove("hidden");
     contentEl.innerHTML = renderMasterGanttView(batches, scopeKey);
   } else {
-    uncheckAllBtn?.classList.add("hidden");
     resetPosBtn?.classList.add("hidden");
-    if (toggleAllBtn) {
-      toggleAllBtn.classList.remove("hidden");
-      const anyCollapsed = batches.some(b => collapsedPrepIds.has(b.recipe.id));
-      toggleAllBtn.textContent = anyCollapsed ? "Expand All" : "Collapse All";
-    }
     contentEl.innerHTML = renderPerRecipeView(batches, scopeKey);
   }
 }
