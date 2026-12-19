@@ -157,12 +157,74 @@ function getScopedMap(rootObj, scopeKey) {
   return rootObj[scopeKey];
 }
 
+const GROCERY_UNIT_DIM = {
+  g:        { dim: "weight",    toBase: 1 },
+  oz:       { dim: "weight",    toBase: 28.349523125 },
+  lb:       { dim: "weight",    toBase: 453.59237 },
+  kg:       { dim: "weight",    toBase: 1000 },
+  ml:       { dim: "volume",    toBase: 1 },
+  tsp:      { dim: "volume",    toBase: 4.92892159375 },
+  tbsp:     { dim: "volume",    toBase: 14.78676478125 },
+  "fl oz":  { dim: "volume",    toBase: 29.5735295625 },
+  cup:      { dim: "volume",    toBase: 236.5882365 },
+  pint:     { dim: "volume",    toBase: 473.176473 },
+  quart:    { dim: "volume",    toBase: 946.352946 },
+  l:        { dim: "volume",    toBase: 1000 },
+  gal:      { dim: "volume",    toBase: 3785.411784 },
+  pcs:      { dim: "count_pcs", toBase: 1 },
+  servings: { dim: "count_srv", toBase: 1 }
+};
+
+function pickLargestUnit(units) {
+  let best = null;
+  let bestSize = -1;
+  units.forEach(u => {
+    const meta = GROCERY_UNIT_DIM[u];
+    if (meta && meta.toBase > bestSize) {
+      bestSize = meta.toBase;
+      best = u;
+    }
+  });
+  return best || units[0] || "oz";
+}
+
+function formatUnitLabel(qty, unit) {
+  const n = Math.max(0, Number(qty) || 0);
+  const rounded = n >= 0.01 ? Number(n.toFixed(2)) : Number(n.toFixed(3));
+  const isOne = Math.abs(rounded - 1) < 1e-6;
+  let label = unit;
+  if (unit === "l") label = "L";
+  else if (unit === "cup") label = isOne ? "cup" : "cups";
+  else if (unit === "pint") label = isOne ? "pint" : "pints";
+  else if (unit === "quart") label = isOne ? "quart" : "quarts";
+  else if (unit === "servings") label = isOne ? "serving" : "servings";
+  return `${rounded} ${label}`;
+}
+
+function formatGroceryDim(baseAmount, targetUnit) {
+  const meta = GROCERY_UNIT_DIM[targetUnit] || { toBase: 1 };
+  const val = Math.max(0, Number(baseAmount) || 0) / (meta.toBase || 1);
+  return formatUnitLabel(val, targetUnit);
+}
+
+function mergeLiquidDimsIfNeeded(amountsByDim, unitsByDim, itemName) {
+  if (!isLikelyLiquid(itemName)) return;
+  if (amountsByDim.weight !== undefined && amountsByDim.volume !== undefined) {
+    // 1 g ≈ 1 ml for liquids; combine into volume and pick the largest unit across both
+    amountsByDim.volume += amountsByDim.weight;
+    delete amountsByDim.weight;
+    if (!unitsByDim.volume) unitsByDim.volume = new Set();
+    (unitsByDim.weight || []).forEach(u => unitsByDim.volume.add(u));
+    delete unitsByDim.weight;
+  }
+}
+
 function computeGroceryItems() {
   const scopeKey = getActiveBatchRange().key;
   const scopeOnHand = getScopedMap(app.onHandByScope, scopeKey);
   const batches = batchDemandForScope();
 
-  // Step 1: Merge exact cleaned ingredient names across recipes (even if units differ!)
+  // Step 1: Merge exact cleaned ingredient names across recipes
   const itemMap = new Map();
   batches.forEach(({ recipe, batchMult }) => {
     const mult = batchMult;
@@ -171,7 +233,9 @@ function computeGroceryItems() {
       const displayName = String(ing.name || "").trim() || "Ingredient";
       const baseKey = cleanIngredientBaseName(displayName);
       const aisle = AISLES.includes(ing.aisle) ? ing.aisle : "Pantry & Grains";
-      const norm = toNorm((Number(ing.qty) || 0) * mult, ing.unit);
+      const qty = Math.max(0, Number(ing.qty) || 0) * mult;
+      const unit = MEASURE_UNITS.includes(ing.unit) ? ing.unit : "oz";
+      const meta = GROCERY_UNIT_DIM[unit] || GROCERY_UNIT_DIM.oz;
 
       if (!itemMap.has(baseKey)) {
         itemMap.set(baseKey, {
@@ -179,8 +243,8 @@ function computeGroceryItems() {
           baseKey,
           name: displayName,
           aisleCounts: {},
-          amountsByFamily: {}, // family -> baseAmount
-          primaryUnitByFamily: {},
+          amountsByDim: {}, // dim -> baseAmount (g, ml, pcs, servings)
+          unitsByDim: {},   // dim -> Set<unit> listed in recipes
           recipeBreakdown: []
         });
       }
@@ -188,48 +252,52 @@ function computeGroceryItems() {
       if (displayName.length < rec.name.length) rec.name = displayName;
       rec.aisleCounts[aisle] = (rec.aisleCounts[aisle] || 0) + 1;
 
-      // If liquid appears in both weight and volume, convert weight_us/weight_metric into volume (1g ~ 1ml)
-      let fam = norm.family;
-      let amt = norm.amount;
-      let u = norm.unit;
-      if (isLikelyLiquid(displayName) && (fam === "weight_us" || fam === "weight_metric")) {
-        const grams = fam === "weight_us" ? amt * 28.3495 : amt;
-        fam = "vol_us";
-        amt = grams / 14.7868; // tbsp
-        u = "fl oz";
-      }
-
-      rec.amountsByFamily[fam] = (rec.amountsByFamily[fam] || 0) + amt;
-      if (!rec.primaryUnitByFamily[fam]) rec.primaryUnitByFamily[fam] = u;
-      rec.recipeBreakdown.push(`${recipe.name}: ${Number(((Number(ing.qty) || 0) * mult).toFixed(2))} ${ing.unit}`);
+      const dim = meta.dim;
+      rec.amountsByDim[dim] = (rec.amountsByDim[dim] || 0) + qty * meta.toBase;
+      if (!rec.unitsByDim[dim]) rec.unitsByDim[dim] = new Set();
+      if (qty > 0 || rec.unitsByDim[dim].size === 0) rec.unitsByDim[dim].add(unit);
+      rec.recipeBreakdown.push(`${recipe.name}: ${Number(qty.toFixed(2))} ${unit}`);
     });
   });
 
   const items = Array.from(itemMap.values()).map(it => {
     const topAisle = Object.entries(it.aisleCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || "Pantry & Grains";
-    const families = Object.keys(it.amountsByFamily);
-    const primaryFam = families[0] || "weight_us";
-    const primaryUnit = it.primaryUnitByFamily[primaryFam] || "oz";
+    mergeLiquidDimsIfNeeded(it.amountsByDim, it.unitsByDim, it.name);
+
+    const dims = Object.keys(it.amountsByDim);
+    const primaryDim = dims[0] || "weight";
+    const unitByDim = {};
+    dims.forEach(d => {
+      unitByDim[d] = pickLargestUnit(Array.from(it.unitsByDim[d] || []));
+    });
+    const primaryUnit = unitByDim[primaryDim] || "oz";
 
     const oh = scopeOnHand[it.id] || { qty: 0, unit: primaryUnit };
     const ohUnit = MEASURE_UNITS.includes(oh.unit) ? oh.unit : primaryUnit;
-    const ohNorm = toNorm(Number(oh.qty) || 0, ohUnit);
+    const ohMeta = GROCERY_UNIT_DIM[ohUnit] || GROCERY_UNIT_DIM.oz;
+    const ohBase = Math.max(0, Number(oh.qty) || 0) * ohMeta.toBase;
 
     let totalBuyBase = 0;
-    const labels = families.map(fam => {
-      let needed = it.amountsByFamily[fam];
-      if (ohNorm.family === fam) {
-        needed = Math.max(0, needed - ohNorm.amount);
+    const neededByDim = dims.map(dim => {
+      let needed = it.amountsByDim[dim];
+      const compatible =
+        ohMeta.dim === dim ||
+        (isLikelyLiquid(it.name) && (ohMeta.dim === "weight" || ohMeta.dim === "volume") && (dim === "weight" || dim === "volume"));
+      if (compatible) {
+        needed = Math.max(0, needed - ohBase);
       }
       totalBuyBase += needed;
-      return readoutFor(fam, needed, it.name);
+      return { dim, needed, unit: unitByDim[dim] };
     });
+
+    const nonZero = neededByDim.filter(x => x.needed > 1e-6);
+    const labels = (nonZero.length ? nonZero : neededByDim).map(x => formatGroceryDim(x.needed, x.unit));
 
     return {
       ...it,
       aisle: topAisle,
-      families,
-      primaryFamily: primaryFam,
+      dims,
+      primaryDim,
       primaryUnit,
       onHandQty: Math.max(0, Number(oh.qty) || 0),
       onHandUnit: ohUnit,
@@ -286,31 +354,50 @@ function buildGroupedGroceryByAisle(items) {
     g.isMerged = g.isMulti && Boolean(mergedGroups[g.groupId]);
 
     if (g.isMerged) {
-      const mergedAmountsByFam = {};
-      let primaryFam = g.items[0].primaryFamily;
-      let primaryUnit = g.items[0].primaryUnit;
+      const mergedAmountsByDim = {};
+      const mergedUnitsByDim = {};
       g.items.forEach(it => {
-        Object.entries(it.amountsByFamily).forEach(([fam, amt]) => {
-          mergedAmountsByFam[fam] = (mergedAmountsByFam[fam] || 0) + amt;
+        Object.entries(it.amountsByDim).forEach(([dim, amt]) => {
+          mergedAmountsByDim[dim] = (mergedAmountsByDim[dim] || 0) + amt;
+          if (!mergedUnitsByDim[dim]) mergedUnitsByDim[dim] = new Set();
+          (it.unitsByDim[dim] || []).forEach(u => mergedUnitsByDim[dim].add(u));
         });
       });
+      mergeLiquidDimsIfNeeded(mergedAmountsByDim, mergedUnitsByDim, g.title);
+
+      const dims = Object.keys(mergedAmountsByDim);
+      const primaryDim = dims[0] || g.items[0].primaryDim || "weight";
+      const unitByDim = {};
+      dims.forEach(d => {
+        unitByDim[d] = pickLargestUnit(Array.from(mergedUnitsByDim[d] || []));
+      });
+      const primaryUnit = unitByDim[primaryDim] || g.items[0].primaryUnit || "oz";
+
       const mergedKey = `gmerged_${g.groupId}`;
       const oh = scopeOnHand[mergedKey] || { qty: 0, unit: primaryUnit };
       const ohUnit = MEASURE_UNITS.includes(oh.unit) ? oh.unit : primaryUnit;
-      const ohNorm = toNorm(Number(oh.qty) || 0, ohUnit);
+      const ohMeta = GROCERY_UNIT_DIM[ohUnit] || GROCERY_UNIT_DIM.oz;
+      const ohBase = Math.max(0, Number(oh.qty) || 0) * ohMeta.toBase;
 
       let mergedBuyBase = 0;
-      const labels = Object.keys(mergedAmountsByFam).map(fam => {
-        let needed = mergedAmountsByFam[fam];
-        if (ohNorm.family === fam) needed = Math.max(0, needed - ohNorm.amount);
+      const neededByDim = dims.map(dim => {
+        let needed = mergedAmountsByDim[dim];
+        const compatible =
+          ohMeta.dim === dim ||
+          (isLikelyLiquid(g.title) && (ohMeta.dim === "weight" || ohMeta.dim === "volume") && (dim === "weight" || dim === "volume"));
+        if (compatible) needed = Math.max(0, needed - ohBase);
         mergedBuyBase += needed;
-        return readoutFor(fam, needed, g.title);
+        return { dim, needed, unit: unitByDim[dim] };
       });
+
+      const nonZero = neededByDim.filter(x => x.needed > 1e-6);
+      const labels = (nonZero.length ? nonZero : neededByDim).map(x => formatGroceryDim(x.needed, x.unit));
 
       g.mergedRow = {
         id: mergedKey,
         name: `${g.title} (Combined)`,
-        primaryFamily: primaryFam,
+        primaryDim,
+        primaryUnit,
         onHandQty: Math.max(0, Number(oh.qty) || 0),
         onHandUnit: ohUnit,
         buyBase: mergedBuyBase,
@@ -462,8 +549,11 @@ function renderCompactGroceryRow(row, isDone) {
 }
 
 function renderSingleGroceryRow(row, isDone, indent = false) {
-  const units = MEASURE_UNITS.filter(u => UNIT_META[u].family === row.primaryFamily);
-  const unitOptions = units.length ? units : MEASURE_UNITS;
+  const units = MEASURE_UNITS.filter(u => GROCERY_UNIT_DIM[u]?.dim === row.primaryDim);
+  const unitOptions = units.length ? [...units] : [...MEASURE_UNITS];
+  if (row.onHandUnit && MEASURE_UNITS.includes(row.onHandUnit) && !unitOptions.includes(row.onHandUnit)) {
+    unitOptions.push(row.onHandUnit);
+  }
   const badge = row.buyBase <= 0.001
     ? `<span style="font-size:12px; font-weight:700; color:var(--p1-deep);">Covered by pantry</span>`
     : `<span style="font-size:13px; font-weight:800; color:var(--p1-deep);" class="num">Buy: ${esc(row.buyLabel)}</span>`;
