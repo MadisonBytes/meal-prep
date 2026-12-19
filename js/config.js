@@ -1,6 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { getFirestore } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { getFirestore, initializeFirestore } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAFUxfAJ5hOjMYViDX825bPkGQeffxft5k",
@@ -17,7 +17,15 @@ export const PASSWORD_UNLOCKED_KEY = "meal_prep_password_unlocked_v1";
 
 const firebaseApp = initializeApp(firebaseConfig);
 export const auth = getAuth(firebaseApp);
-export const db = getFirestore(firebaseApp);
+let firestoreDb;
+try {
+  firestoreDb = initializeFirestore(firebaseApp, {
+    experimentalAutoDetectLongPolling: true
+  });
+} catch (_) {
+  firestoreDb = getFirestore(firebaseApp);
+}
+export const db = firestoreDb;
 
 export const DEVICE_ID = "dev_" + Math.random().toString(36).slice(2, 10);
 

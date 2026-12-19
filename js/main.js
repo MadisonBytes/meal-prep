@@ -18,9 +18,19 @@ applyGateVisibility();
 try {
   const saved = localStorage.getItem(KEY);
   if (saved) setApp(normalizeState(JSON.parse(saved)));
-} catch (_) {}
-applyPinnedTemplatesForDates(getWeekDates(app.activeWeekStart));
-goTab(app.tab);
+} catch (err) {
+  console.error("[Init] Failed to restore local state:", err);
+}
+try {
+  applyPinnedTemplatesForDates(getWeekDates(app.activeWeekStart));
+} catch (err) {
+  console.error("[Init] Failed to apply pinned templates:", err);
+}
+try {
+  goTab(app.tab);
+} catch (err) {
+  console.error("[Init] Failed to render initial tab:", err);
+}
 if (isPasswordUnlocked()) {
   bindCloudSync();
 }

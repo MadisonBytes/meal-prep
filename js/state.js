@@ -7,9 +7,15 @@ import { defaultWeeklyTemplate, emptyDayRecord, getPersonSlotList, hydrateRecipe
 import { renderCurrentTab } from "./navigation.js";
 
 let unsubscribeSnapshot = null;
+let unsubscribeAuth = null;
 let saveDebounceTimer = null;
+let reconnectTimer = null;
+let reconnectAttempts = 0;
 let isApplyingRemote = false;
+let isBindingSync = false;
 let cloudConnected = false;
+let hasPendingLocalSave = false;
+let lastSyncError = "";
 
 export let app = {
   tab: "planner",
@@ -83,11 +89,56 @@ export function normalizeState(cand) {
 export function getGeminiKey() { return (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); }
 function getSharedDocRef() { return doc(db, "mealPrepHouseholds", SHARED_DOC_ID); }
 
-function setSyncStatus(mode, label) {
+function formatSyncError(err) {
+  if (!err) return "Offline or unreachable";
+  return err.code || err.message || String(err);
+}
+
+function setSyncStatus(mode, label, errMsg = "") {
+  lastSyncError = mode === "live" ? "" : (errMsg || (mode === "saving" ? "" : lastSyncError));
   const chip = document.getElementById("sync-status-chip");
   const txt = document.getElementById("sync-status-label");
-  if (chip) chip.className = "sync-pill " + (mode || "");
+  if (chip) {
+    chip.className = "sync-pill " + (mode || "");
+    chip.title = lastSyncError ? `Sync error: ${lastSyncError}` : "Sync & settings";
+  }
   if (txt) txt.textContent = label;
+  renderProfileSettingsFields();
+}
+
+function scheduleReconnect() {
+  if (!isPasswordUnlocked()) return;
+  if (reconnectTimer) return;
+  const delayMs = Math.min(30000, 3000 * Math.pow(2, reconnectAttempts));
+  reconnectAttempts = Math.min(reconnectAttempts + 1, 4);
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    if (!cloudConnected && isPasswordUnlocked()) {
+      bindCloudSync();
+    }
+  }, delayMs);
+}
+
+function applyRemoteState(remoteState, applyPins = false) {
+  try {
+    isApplyingRemote = true;
+    const curTab = app.tab;
+    const curScope = app.batchScope;
+    app = normalizeState(remoteState);
+    app.tab = curTab;
+    app.batchScope = curScope;
+    if (applyPins) {
+      applyPinnedTemplatesForDates(getWeekDates(app.activeWeekStart));
+    }
+    try { localStorage.setItem(KEY, JSON.stringify(app)); } catch (_) {}
+  } finally {
+    isApplyingRemote = false;
+  }
+  try {
+    renderCurrentTab();
+  } catch (renderErr) {
+    console.error("[Sync] Render after remote update failed:", renderErr);
+  }
 }
 
 export function persist(syncRemote = true) {
@@ -96,7 +147,12 @@ export function persist(syncRemote = true) {
 }
 
 async function pushCloud() {
-  if (!cloudConnected || isApplyingRemote) return;
+  if (isApplyingRemote) return false;
+  if (!cloudConnected) {
+    hasPendingLocalSave = true;
+    if (isPasswordUnlocked() && !isBindingSync) bindCloudSync();
+    return false;
+  }
   setSyncStatus("saving", "Saving…");
   try {
     const clean = JSON.parse(JSON.stringify({
@@ -115,65 +171,128 @@ async function pushCloud() {
       }
     }));
     await setDoc(getSharedDocRef(), clean, { merge: true });
+    hasPendingLocalSave = false;
+    reconnectAttempts = 0;
     setSyncStatus("live", "Synced");
-  } catch (_) {
-    setSyncStatus("", "Local");
+    return true;
+  } catch (err) {
+    console.error("[Sync] pushCloud failed:", err);
+    hasPendingLocalSave = true;
+    cloudConnected = false;
+    setSyncStatus("", "Local", formatSyncError(err));
+    scheduleReconnect();
+    return false;
   }
 }
 
 function scheduleCloudSave() {
-  if (!cloudConnected || isApplyingRemote) return;
+  if (isApplyingRemote) return;
+  if (!cloudConnected) {
+    hasPendingLocalSave = true;
+    if (isPasswordUnlocked() && !isBindingSync) bindCloudSync();
+    return;
+  }
   setSyncStatus("saving", "Saving…");
   clearTimeout(saveDebounceTimer);
   saveDebounceTimer = setTimeout(() => pushCloud(), 350);
 }
 
-export async function bindCloudSync() {
-  if (!isPasswordUnlocked()) return;
-  if (unsubscribeSnapshot) { unsubscribeSnapshot(); unsubscribeSnapshot = null; }
-  try {
-    await signInAnonymously(auth);
-  } catch (_) {
-    setSyncStatus("", "Local");
-    return;
+async function connectFirestore() {
+  const ref = getSharedDocRef();
+  const snap = await getDoc(ref);
+  if (hasPendingLocalSave) {
+    cloudConnected = true;
+    const pushed = await pushCloud();
+    if (!pushed) return false;
+  } else if (snap.exists() && snap.data()?.state) {
+    applyRemoteState(snap.data().state, true);
   }
 
-  onAuthStateChanged(auth, async (user) => {
-    if (!user) return;
-    const ref = getSharedDocRef();
-    try {
-      const snap = await getDoc(ref);
-      if (snap.exists() && snap.data()?.state) {
-        isApplyingRemote = true;
-        const curTab = app.tab;
-        const curScope = app.batchScope;
-        app = normalizeState(snap.data().state);
-        app.tab = curTab;
-        app.batchScope = curScope;
-        applyPinnedTemplatesForDates(getWeekDates(app.activeWeekStart));
-        try { localStorage.setItem(KEY, JSON.stringify(app)); } catch (_) {}
-        isApplyingRemote = false;
-        renderCurrentTab();
-      }
-      cloudConnected = true;
-      setSyncStatus("live", "Synced");
-      if (unsubscribeSnapshot) unsubscribeSnapshot();
-      unsubscribeSnapshot = onSnapshot(ref, (s) => {
-        if (!s.exists() || s.data()?.updatedBy === DEVICE_ID || !s.data()?.state) return;
-        isApplyingRemote = true;
-        const curTab = app.tab;
-        const curScope = app.batchScope;
-        app = normalizeState(s.data().state);
-        app.tab = curTab;
-        app.batchScope = curScope;
-        try { localStorage.setItem(KEY, JSON.stringify(app)); } catch (_) {}
-        isApplyingRemote = false;
-        renderCurrentTab();
-        setSyncStatus("live", "Synced");
-      }, () => setSyncStatus("", "Local"));
-    } catch (_) {
-      cloudConnected = true;
-      setSyncStatus("", "Local");
+  cloudConnected = true;
+  reconnectAttempts = 0;
+  setSyncStatus("live", "Synced");
+
+  if (unsubscribeSnapshot) { unsubscribeSnapshot(); unsubscribeSnapshot = null; }
+  unsubscribeSnapshot = onSnapshot(ref, (s) => {
+    cloudConnected = true;
+    if (s.exists() && s.data()?.updatedBy !== DEVICE_ID && s.data()?.state) {
+      applyRemoteState(s.data().state, false);
+    }
+    setSyncStatus("live", "Synced");
+  }, (err) => {
+    console.error("[Sync] onSnapshot error:", err);
+    cloudConnected = false;
+    setSyncStatus("", "Local", formatSyncError(err));
+    scheduleReconnect();
+  });
+  return true;
+}
+
+export async function bindCloudSync() {
+  if (!isPasswordUnlocked() || isBindingSync) return false;
+  isBindingSync = true;
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+  if (unsubscribeSnapshot) { unsubscribeSnapshot(); unsubscribeSnapshot = null; }
+  if (unsubscribeAuth) { unsubscribeAuth(); unsubscribeAuth = null; }
+
+  setSyncStatus("saving", "Syncing…");
+  try {
+    if (!auth.currentUser) {
+      await signInAnonymously(auth);
+    }
+    if (!auth.currentUser) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (unsubscribeAuth) { unsubscribeAuth(); unsubscribeAuth = null; }
+          reject(new Error("Auth timeout"));
+        }, 10000);
+        unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+          if (user) {
+            clearTimeout(timer);
+            if (unsubscribeAuth) { unsubscribeAuth(); unsubscribeAuth = null; }
+            resolve(user);
+          }
+        }, (err) => {
+          clearTimeout(timer);
+          if (unsubscribeAuth) { unsubscribeAuth(); unsubscribeAuth = null; }
+          reject(err);
+        });
+      });
+    }
+    return await connectFirestore();
+  } catch (err) {
+    console.error("[Sync] bindCloudSync failed:", err);
+    cloudConnected = false;
+    setSyncStatus("", "Local", formatSyncError(err));
+    scheduleReconnect();
+    return false;
+  } finally {
+    isBindingSync = false;
+  }
+}
+
+window.retryCloudSync = async function(notify = false) {
+  reconnectAttempts = 0;
+  const ok = await bindCloudSync();
+  if (ok && hasPendingLocalSave) {
+    await pushCloud();
+  }
+  if (notify) {
+    toast(ok ? "Synced with cloud" : `Still local (${lastSyncError || "offline"})`, !ok);
+  }
+};
+
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    if (isPasswordUnlocked() && !cloudConnected) {
+      reconnectAttempts = 0;
+      bindCloudSync();
+    }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && isPasswordUnlocked() && !cloudConnected) {
+      reconnectAttempts = 0;
+      bindCloudSync();
     }
   });
 }
@@ -182,15 +301,23 @@ window.saveProfileSettings = async function(notify = false) {
   const nextKey = (document.getElementById("profile-gemini-key")?.value || "").trim();
   localStorage.setItem(GEMINI_KEY_STORAGE, nextKey);
   renderProfileSettingsFields();
+  if (!cloudConnected) {
+    await bindCloudSync();
+  }
   await pushCloud();
-  if (notify) toast("Saved");
+  if (notify) toast(cloudConnected ? "Saved & synced" : "Saved locally");
 };
 
 export function renderProfileSettingsFields() {
   const kEl = document.getElementById("profile-gemini-key");
   const dEl = document.getElementById("sync-detail-text");
   if (kEl) kEl.value = getGeminiKey();
-  if (dEl) dEl.textContent = `Always synced • Agent: ${getGeminiKey() ? "Gemini Connected" : "Local Fallback"}`;
+  if (dEl) {
+    const syncText = cloudConnected
+      ? "Synced across devices"
+      : (lastSyncError ? `Local only (${lastSyncError})` : "Local only (not connected)");
+    dEl.textContent = `${syncText} • Agent: ${getGeminiKey() ? "Gemini Connected" : "Local Fallback"}`;
+  }
 }
 
 export function setApp(next) {
