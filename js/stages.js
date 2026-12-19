@@ -387,19 +387,26 @@ export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], m
       const src = itemById.get(depId);
       if (!src) return;
       const srcIdx = src.index;
-      const x1 = Math.max(8, Math.min(992, (src.endMin / sched.totalMin) * 1000));
+      const srcLeftPct = (src.startMin / sched.totalMin) * 100;
+      const srcWidthPct = Math.max(4.5, Math.min(100 - srcLeftPct, (src.durationMin / sched.totalMin) * 100));
+      const x1 = Math.max(4, Math.min(996, (srcLeftPct + srcWidthPct) * 10));
       const y1 = srcIdx * ROW_H + ROW_H / 2;
-      const x2 = Math.max(8, Math.min(992, (target.startMin / sched.totalMin) * 1000));
+      const x2 = Math.max(4, Math.min(996, (target.startMin / sched.totalMin) * 1000));
       const y2 = targetIdx * ROW_H + ROW_H / 2;
-      const midX = x2 > x1 + 14 ? (x1 + x2) / 2 : x1 + 10;
       const goingDown = y2 >= y1;
-      const curve = goingDown ? 6 : -6;
-      const path = (Math.abs(x2 - x1) < 12)
-        ? `M ${x1} ${y1} L ${x1 + 8} ${y1} Q ${x1 + 14} ${y1} ${x1 + 14} ${y1 + curve} L ${x1 + 14} ${y2 - curve} Q ${x1 + 14} ${y2} ${x1 + 8} ${y2} L ${x2} ${y2}`
-        : `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`;
+      const dir = goingDown ? 1 : -1;
+      let path;
+      if (x2 >= x1 + 18) {
+        const midX = (x1 + x2) / 2;
+        path = `M ${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`;
+      } else {
+        const laneY = y1 + dir * (ROW_H / 2);
+        const exitX = Math.min(996, x1 + 12);
+        const entryX = Math.max(4, x2 - 12);
+        path = `M ${x1} ${y1} L ${exitX} ${y1} L ${exitX} ${laneY} L ${entryX} ${laneY} L ${entryX} ${y2} L ${x2} ${y2}`;
+      }
       connectorPaths.push(`
-        <path d="${path}" fill="none" stroke="${src.meta.color}" stroke-opacity="0.55" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-        <circle cx="${x2}" cy="${y2}" r="3" fill="${src.meta.color}" fill-opacity="0.85" />
+        <path d="${path}" fill="none" stroke="${src.meta.color}" stroke-opacity="0.55" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" />
       `);
     });
   });

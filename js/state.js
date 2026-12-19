@@ -84,9 +84,15 @@ export let app = {
   },
   prepPrefs: {
     viewMode: "per_recipe", // "per_recipe" | "master_gantt"
+    groupBy: "smart",       // "smart" | "station" | "recipe" | "timeline"
+    batchSimilar: true,
+    showLines: "all",       // "all" | "selected" | "off"
+    zoom: "fit",            // "fit" | "1x" | "2x"
+    hideDone: false,
     checkedByScope: {},     // scopeKey -> { [masterStageKey]: boolean }
     overridesByScope: {},   // scopeKey -> { [masterStageKey]: { startMin?: number, order?: number } }
-    checkedLabelsByScope: {} // scopeKey -> { [labelKey]: boolean }
+    checkedLabelsByScope: {}, // scopeKey -> { [labelKey]: boolean }
+    splitBatchesByScope: {} // scopeKey -> { [batchKey]: boolean }
   }
 };
 
@@ -146,9 +152,15 @@ export function normalizeState(cand) {
     },
     prepPrefs: {
       viewMode: d.prepPrefs?.viewMode === "master_gantt" ? "master_gantt" : "per_recipe",
+      groupBy: ["smart", "station", "recipe", "timeline"].includes(d.prepPrefs?.groupBy) ? d.prepPrefs.groupBy : "smart",
+      batchSimilar: d.prepPrefs?.batchSimilar !== false,
+      showLines: ["all", "selected", "off"].includes(d.prepPrefs?.showLines) ? d.prepPrefs.showLines : "all",
+      zoom: ["fit", "1x", "2x"].includes(d.prepPrefs?.zoom) ? d.prepPrefs.zoom : "fit",
+      hideDone: Boolean(d.prepPrefs?.hideDone),
       checkedByScope: (d.prepPrefs?.checkedByScope && typeof d.prepPrefs.checkedByScope === "object") ? d.prepPrefs.checkedByScope : {},
       overridesByScope: (d.prepPrefs?.overridesByScope && typeof d.prepPrefs.overridesByScope === "object") ? d.prepPrefs.overridesByScope : {},
-      checkedLabelsByScope: (d.prepPrefs?.checkedLabelsByScope && typeof d.prepPrefs.checkedLabelsByScope === "object") ? d.prepPrefs.checkedLabelsByScope : {}
+      checkedLabelsByScope: (d.prepPrefs?.checkedLabelsByScope && typeof d.prepPrefs.checkedLabelsByScope === "object") ? d.prepPrefs.checkedLabelsByScope : {},
+      splitBatchesByScope: (d.prepPrefs?.splitBatchesByScope && typeof d.prepPrefs.splitBatchesByScope === "object") ? d.prepPrefs.splitBatchesByScope : {}
     }
   };
 }
