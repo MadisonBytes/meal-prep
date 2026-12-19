@@ -1,0 +1,80 @@
+import { MONTH_SHORT } from "./config.js";
+
+/* =====================================================================
+   DATE & MULTI-WEEK BATCH WINDOW HELPERS
+   ===================================================================== */
+function toIsoDate(dt) {
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+export function parseIsoDate(iso) {
+  const [y, m, d] = String(iso || "").split("-").map(Number);
+  return (!y || !m || !d) ? new Date() : new Date(y, m - 1, d, 12, 0, 0);
+}
+
+export function formatHumanDate(iso, includeYear = false) {
+  const dt = parseIsoDate(iso);
+  const base = `${MONTH_SHORT[dt.getMonth()]} ${dt.getDate()}`;
+  return includeYear ? `${base}, ${dt.getFullYear()}` : base;
+}
+
+export function addDaysIso(iso, delta) {
+  const dt = parseIsoDate(iso);
+  dt.setDate(dt.getDate() + delta);
+  return toIsoDate(dt);
+}
+
+export function getMondayIso(iso) {
+  const dt = parseIsoDate(iso);
+  const day = dt.getDay();
+  dt.setDate(dt.getDate() + (day === 0 ? -6 : 1 - day));
+  return toIsoDate(dt);
+}
+
+export function getWeekDates(mondayIso) {
+  return Array.from({ length: 7 }, (_, i) => addDaysIso(mondayIso, i));
+}
+
+export function getDowIndex(iso) {
+  return (parseIsoDate(iso).getDay() + 6) % 7; // 0 = Monday .. 6 = Sunday
+}
+
+export function toYearMonth(iso) {
+  const s = String(iso || "");
+  return /^\d{4}-\d{2}/.test(s) ? s.slice(0, 7) : todayIso.slice(0, 7);
+}
+
+export function addMonthsYm(ym, delta) {
+  const [y, m] = String(ym || todayIso.slice(0, 7)).split("-").map(Number);
+  const dt = new Date((y || 2026), ((m || 1) - 1) + delta, 1, 12, 0, 0);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export function formatMonthLabel(ym) {
+  const [y, m] = String(ym || "").split("-").map(Number);
+  if (!y || !m) return ym;
+  return `${MONTH_SHORT[m - 1]} ${y}`;
+}
+
+export function getMonthDates(ym) {
+  const [y, m] = String(ym || "").split("-").map(Number);
+  const daysInMonth = new Date(y, m, 0).getDate();
+  return Array.from({ length: daysInMonth }, (_, i) =>
+    `${y}-${String(m).padStart(2, "0")}-${String(i + 1).padStart(2, "0")}`
+  );
+}
+
+export function getDatesInRange(startIso, endIso) {
+  const out = [];
+  let cur = startIso;
+  let guard = 0;
+  while (cur <= endIso && guard < 180) {
+    out.push(cur);
+    cur = addDaysIso(cur, 1);
+    guard++;
+  }
+  return out;
+}
+
+export const todayIso = toIsoDate(new Date());
+export const currentMondayIso = getMondayIso(todayIso);

@@ -1,0 +1,201 @@
+/* =====================================================================
+   GROCERY LIST (RELATED GROUPS + MERGE TOGGLE + MULTI-UNIT CONVERSIONS)
+   ===================================================================== */
+.prep-container {
+  max-width: 960px;
+  margin: 0 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.kpi-3-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.kpi-tile {
+  background: var(--bg-grouped);
+  border-radius: var(--r-md);
+  padding: 11px 12px;
+}
+
+.kpi-tile .lbl {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.kpi-tile .val {
+  font-size: 18px;
+  font-weight: 800;
+  margin-top: 2px;
+}
+
+.aisle-card {
+  background: var(--bg-grouped);
+  border-radius: var(--r-md);
+  padding: 14px;
+}
+
+.aisle-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 0.5px solid var(--separator);
+}
+
+.aisle-header h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.grocery-group-box {
+  background: var(--bg-surface);
+  border: 0.5px solid var(--separator-strong);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+
+.grocery-group-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 4px;
+  border-bottom: 0.5px solid var(--separator);
+}
+
+.grocery-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 0.5px solid var(--separator);
+}
+
+.grocery-row:last-child { border-bottom: none; padding-bottom: 0; }
+
+.grocery-check-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1;
+  min-width: 210px;
+  cursor: pointer;
+}
+
+.grocery-check-label input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  accent-color: var(--accent-blue);
+  flex-shrink: 0;
+}
+
+.grocery-row.done .item-title {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.pantry-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-surface);
+  border: 0.5px solid var(--separator-strong);
+  border-radius: 10px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.pantry-pill input {
+  width: 64px;
+  height: 32px;
+  border: 0.5px solid var(--separator-strong);
+  border-radius: 7px;
+  text-align: right;
+  font-weight: 700;
+  font-size: 16px;
+  font-family: inherit;
+  padding: 0 6px;
+}
+
+.pantry-pill select {
+  height: 32px;
+  border: 0.5px solid var(--separator-strong);
+  border-radius: 7px;
+  background: var(--bg-surface);
+  font-size: 16px;
+  font-weight: 600;
+  font-family: inherit;
+}
+
+.prep-guide-card {
+  background: var(--bg-surface);
+  border-radius: var(--r-lg);
+  padding: 18px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.prep-sub-block {
+  background: var(--bg-grouped);
+  border-radius: var(--r-md);
+  padding: 12px 14px;
+}
+
+.prep-sub-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.batch-ing-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13.5px;
+}
+
+.portion-person-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.portion-person-card {
+  background: var(--bg-grouped);
+  border-radius: var(--r-md);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.portion-person-card.p1 { border-left: 4px solid var(--p1); }
+.portion-person-card.p2 { border-left: 4px solid var(--p2); }
