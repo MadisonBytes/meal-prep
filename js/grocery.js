@@ -13,15 +13,24 @@ export function batchDemandForScope() {
   const scopeDates = getDatesInRange(startIso, endIso);
   const map = new Map();
 
-  const addRecipeDemand = (recipeId, srv, pk) => {
+  const addRecipeDemand = (recipeId, srv, pk, meta = null) => {
     if (!recipeId || !srv) return;
     const raw = app.recipes.find(x => x && x.id === recipeId);
     if (!raw) return;
     const r = hydrateRecipe(raw);
-    if (!map.has(r.id)) map.set(r.id, { recipe: r, p1Srv: 0, p2Srv: 0, totalSrv: 0, p1Count: 0, p2Count: 0 });
+    if (!map.has(r.id)) map.set(r.id, { recipe: r, p1Srv: 0, p2Srv: 0, totalSrv: 0, p1Count: 0, p2Count: 0, containers: [] });
     const it = map.get(r.id);
     if (pk === "p1") { it.p1Srv += srv; it.p1Count++; } else { it.p2Srv += srv; it.p2Count++; }
     it.totalSrv += srv;
+    if (meta) {
+      it.containers.push({
+        dateIso: meta.dateIso,
+        slot: meta.slot,
+        pk,
+        portions: srv,
+        isSide: Boolean(meta.isSide)
+      });
+    }
   };
 
   scopeDates.forEach(iso => {
@@ -32,10 +41,10 @@ export function batchDemandForScope() {
         getPersonSlotList(dayRec[s], pk, s).forEach(entry => {
           if (!entry?.recipeId) return;
           const srv = Math.max(0, Number(entry.portions) || 0);
-          addRecipeDemand(entry.recipeId, srv, pk);
+          addRecipeDemand(entry.recipeId, srv, pk, { dateIso: iso, slot: s, isSide: false });
           (entry.sides || []).forEach(side => {
             if (side?.recipeId) {
-              addRecipeDemand(side.recipeId, Math.max(0, Number(side.portions) || 0), pk);
+              addRecipeDemand(side.recipeId, Math.max(0, Number(side.portions) || 0), pk, { dateIso: iso, slot: s, isSide: true });
             }
           });
         });

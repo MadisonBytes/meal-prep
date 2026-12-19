@@ -134,9 +134,14 @@
     <section id="sec-portions" class="hidden">
       <div class="prep-container">
         <div class="section-toolbar no-print">
-          <span style="font-size:13px; color:var(--text-muted); font-weight:500;">Tap a recipe to expand batch ingredients &amp; cooking stages</span>
-          <div style="display:flex; gap:6px;">
+          <div class="ios-segmented prep-view-toggle" id="portions-view-seg" role="tablist" aria-label="Prep guide view">
+            <button type="button" class="ios-seg-btn active" data-mode="per_recipe" onclick="setPrepViewMode('per_recipe')">Per Recipe</button>
+            <button type="button" class="ios-seg-btn" data-mode="master_gantt" onclick="setPrepViewMode('master_gantt')">Master Gantt</button>
+          </div>
+          <div id="portions-toolbar-actions" style="display:flex; flex-wrap:wrap; gap:6px;">
             <button type="button" class="btn btn-sm" id="portions-toggle-all-btn" onclick="toggleAllPrepCards()">Expand All</button>
+            <button type="button" class="btn btn-sm hidden" id="portions-uncheck-all-btn" onclick="uncheckAllMasterStages()">Uncheck All</button>
+            <button type="button" class="btn btn-sm hidden" id="portions-reset-pos-btn" onclick="resetMasterStagePositions()">Reset Positions</button>
           </div>
         </div>
 

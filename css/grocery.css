@@ -325,3 +325,444 @@
   padding-top: 4px;
   border-top: 0.5px solid var(--separator);
 }
+
+.prep-view-toggle {
+  min-width: 220px;
+}
+
+/* =====================================================================
+   WEIGH & LABEL CONTAINER CHECKLIST (FINAL PORTION & LABEL STAGE)
+   ===================================================================== */
+.portion-label-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.portion-label-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-surface);
+  border: 0.5px solid var(--separator-strong);
+  border-left: 3.5px solid var(--separator-strong);
+  border-radius: 11px;
+  padding: 8px 11px;
+  cursor: pointer;
+  transition: opacity 0.14s ease, background 0.14s ease;
+}
+
+.portion-label-row.p1 { border-left-color: var(--p1); }
+.portion-label-row.p2 { border-left-color: var(--p2); }
+
+.portion-label-row.is-done {
+  opacity: 0.56;
+  background: var(--bg-grouped);
+}
+
+.portion-label-row.is-done .portion-label-top,
+.portion-label-row.is-done .portion-label-weight {
+  text-decoration: line-through;
+}
+
+.portion-label-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.8px solid var(--separator-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #ffffff;
+  flex-shrink: 0;
+  background: var(--bg-surface);
+}
+
+.portion-label-row.is-done .portion-label-check {
+  background: var(--p1);
+  border-color: var(--p1);
+}
+
+.portion-label-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.portion-label-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.portion-label-dot {
+  color: var(--text-muted);
+}
+
+.portion-label-slot {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--r-full);
+  background: var(--bg-fill);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.portion-label-weight {
+  text-align: right;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.portion-label-weight span {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+/* =====================================================================
+   MASTER GANTT CHART (ALL MEALS, CHECKABLE & DRAGGABLE)
+   ===================================================================== */
+.mg-card {
+  --mg-label-w: 224px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mg-top-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mg-progress-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mg-done-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--r-full);
+  background: var(--bg-fill);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mg-done-pill.all-done {
+  background: var(--p1-soft);
+  color: var(--p1-text);
+}
+
+.mg-progress-track {
+  height: 7px;
+  border-radius: var(--r-full);
+  background: var(--bg-fill);
+  overflow: hidden;
+}
+
+.mg-progress-fill {
+  height: 100%;
+  border-radius: var(--r-full);
+  background: linear-gradient(90deg, var(--accent-blue), var(--p1));
+  transition: width 0.2s ease;
+}
+
+.mg-legend-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mg-legend-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--r-full);
+  background: var(--bg-grouped);
+  border: 0.5px solid var(--separator);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.mg-recipe-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.mg-corner-lbl {
+  width: var(--mg-label-w);
+}
+
+.mg-row {
+  display: flex;
+  align-items: stretch;
+  height: 50px;
+  border-bottom: 0.5px solid var(--separator);
+  transition: background 0.12s ease;
+}
+
+.mg-row:last-child {
+  border-bottom: none;
+}
+
+.mg-row:hover {
+  background: rgba(0, 122, 255, 0.03);
+}
+
+.mg-row.is-selected {
+  background: rgba(0, 122, 255, 0.08);
+}
+
+.mg-row.is-done {
+  background: rgba(16, 185, 129, 0.035);
+}
+
+.mg-row-label {
+  width: var(--mg-label-w);
+  flex-shrink: 0;
+  padding: 0 8px;
+  border-right: 0.5px solid var(--separator);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.mg-check-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid var(--separator-strong);
+  background: var(--bg-surface);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+
+.mg-check-btn:active {
+  transform: scale(0.9);
+}
+
+.mg-check-btn.checked {
+  background: var(--p1);
+  border-color: var(--p1);
+}
+
+.mg-label-text {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.2;
+}
+
+.mg-label-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mg-stage-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mg-moved-dot {
+  color: var(--accent-blue);
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.mg-label-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.mg-row.is-done .mg-label-top,
+.mg-row.is-done .mg-label-sub {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+
+.mg-track {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  margin: 0 10px;
+  display: flex;
+  align-items: center;
+}
+
+.mg-bar {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  border-radius: 8px;
+  border: 1.5px solid transparent;
+  display: flex;
+  align-items: center;
+  padding: 0 7px 0 10px;
+  overflow: visible;
+  z-index: 2;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.07);
+  transition: box-shadow 0.12s ease, opacity 0.14s ease;
+}
+
+.mg-bar:active,
+.mg-bar.is-dragging {
+  cursor: grabbing;
+  z-index: 5;
+  box-shadow: 0 4px 14px rgba(0, 122, 255, 0.28), 0 0 0 2px var(--accent-blue);
+}
+
+.mg-row.is-selected .mg-bar {
+  box-shadow: 0 0 0 2px var(--accent-blue), 0 2px 6px rgba(0, 122, 255, 0.22);
+}
+
+.mg-bar.is-done {
+  opacity: 0.42;
+}
+
+.mg-bar-drag-time {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--text-primary);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.mg-svg-overlay {
+  left: calc(var(--mg-label-w) + 10px);
+}
+
+.mg-inspector-card {
+  background: var(--bg-grouped);
+  border: 0.5px solid var(--separator-strong);
+  border-left: 4px solid var(--accent-blue);
+  border-radius: 14px;
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mg-inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mg-recipe-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--r-full);
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.mg-position-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--separator);
+}
+
+.mg-pos-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mg-pos-lbl {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.mg-pos-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.mg-start-input {
+  width: 62px;
+  min-height: 28px !important;
+  height: 28px;
+  padding: 0 6px !important;
+  text-align: center;
+  font-size: 12.5px !important;
+  font-weight: 700;
+  background: var(--bg-surface) !important;
+}
+
+@media (max-width: 560px) {
+  .mg-card {
+    --mg-label-w: 148px;
+  }
+  .portion-label-row {
+    flex-wrap: wrap;
+  }
+  .portion-label-weight {
+    width: 100%;
+    text-align: left;
+    padding-left: 36px;
+  }
+}

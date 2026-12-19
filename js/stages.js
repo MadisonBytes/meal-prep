@@ -16,7 +16,17 @@ export function getAllPrepStages() {
   return [...PREP_STAGES, ...getCustomStages()];
 }
 
+export const PORTION_LABEL_META = {
+  key: "portion_label",
+  label: "Portion & Label",
+  icon: "🏷️",
+  color: "#059669",
+  bg: "#d1fae5",
+  text: "#065f46"
+};
+
 export function getPrepStageMeta(key) {
+  if (key === "portion_label") return PORTION_LABEL_META;
   if (PREP_STAGE_MAP[key]) return PREP_STAGE_MAP[key];
   const custom = getCustomStages().find(s => s.key === key);
   if (custom) return custom;
@@ -240,7 +250,40 @@ function renderIngredientChipsHtml(ingredientIds, ingMap, scale) {
   `;
 }
 
-export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], mult = 1, compact = false }) {
+export function renderPortionLabelsHtml(portionLabels, scopeKey = "") {
+  if (!Array.isArray(portionLabels) || !portionLabels.length) return "";
+  const checkedMap = (scopeKey && app?.prepPrefs?.checkedLabelsByScope?.[scopeKey]) || {};
+  return `
+    <div class="portion-label-list">
+      ${portionLabels.map(lbl => {
+        const isDone = Boolean(scopeKey && checkedMap[lbl.labelKey]);
+        const weightStr = lbl.weightGrams > 0
+          ? `~${lbl.weightGrams} g (${lbl.weightOz} oz)`
+          : `${lbl.portions} srv`;
+        const srvSub = lbl.weightGrams > 0 ? ` • ${lbl.portions} srv` : "";
+        return `
+          <div class="portion-label-row ${lbl.pk} ${isDone ? "is-done" : ""}" ${scopeKey ? `onclick="togglePortionLabelCheck('${esc(scopeKey)}', '${esc(lbl.labelKey)}')"` : ""}>
+            ${scopeKey ? `<span class="portion-label-check" aria-hidden="true">${isDone ? "✓" : ""}</span>` : ""}
+            <span class="p-dot ${lbl.pk}"></span>
+            <div class="portion-label-main">
+              <div class="portion-label-top">
+                <strong>${esc(lbl.person)}</strong>
+                <span class="portion-label-dot">•</span>
+                <span>${esc(lbl.dateLabel)}</span>
+                <span class="portion-label-slot">${esc(lbl.slot)}${lbl.isSide ? " (Side)" : ""}</span>
+              </div>
+            </div>
+            <div class="portion-label-weight num">
+              <strong>${esc(weightStr)}</strong><span>${esc(srvSub)}</span>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], mult = 1, compact = false, scopeKey = "" }) {
   const sched = computeStageSchedule(stages);
   if (!sched.items.length) {
     return `<div class="gantt-empty">Add stages above to see your parallel cooking timeline.</div>`;
@@ -357,6 +400,7 @@ export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], m
           <button type="button" class="btn btn-xs" onclick="selectGanttStage('${esc(idPrefix)}', '${esc(item.id)}')" aria-label="Close details">✕</button>
         </div>
         ${item.instruction ? `<div class="stage-step-text">${esc(item.instruction)}</div>` : ""}
+        ${item.portionLabels?.length ? renderPortionLabelsHtml(item.portionLabels, scopeKey) : ""}
         ${renderIngredientChipsHtml(item.ingredientIds, ingMap, scale)}
         ${(inputsHtml || outputsHtml || parallelHtml) ? `
           <div class="gantt-rel-grid">
@@ -403,7 +447,7 @@ export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], m
   `;
 }
 
-export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult = 1, defaultView = "gantt" }) {
+export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult = 1, defaultView = "gantt", scopeKey = "" }) {
   const sched = computeStageSchedule(stages);
   if (!sched.items.length) return "";
 
@@ -433,6 +477,7 @@ export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult 
                   : (item.parallelWith.length ? `<span class="stage-par-pill">⚡ Parallel</span>` : "")}
               </div>
               ${item.instruction ? `<div class="stage-step-text">${esc(item.instruction)}</div>` : ""}
+              ${item.portionLabels?.length ? renderPortionLabelsHtml(item.portionLabels, scopeKey) : ""}
               ${renderIngredientChipsHtml(item.ingredientIds, ingMap, scale)}
             </div>
           </div>
@@ -450,7 +495,7 @@ export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult 
         </div>
       </div>
       <div class="gantt-pane ${activeMode === "gantt" ? "" : "hidden"}">
-        ${renderGanttChartOnlyHtml({ idPrefix, stages, ingredients, mult, compact: false })}
+        ${renderGanttChartOnlyHtml({ idPrefix, stages, ingredients, mult, compact: false, scopeKey })}
       </div>
       <div class="stage-list-pane ${activeMode === "list" ? "" : "hidden"}">
         ${listHtml}

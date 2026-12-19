@@ -81,6 +81,12 @@ export let app = {
     mergedGroups: {},   // groupId -> boolean
     customGroups: {},   // cleanedBaseKey -> customGroupLabel
     viewMode: "detailed" // "detailed" | "compact"
+  },
+  prepPrefs: {
+    viewMode: "per_recipe", // "per_recipe" | "master_gantt"
+    checkedByScope: {},     // scopeKey -> { [masterStageKey]: boolean }
+    overridesByScope: {},   // scopeKey -> { [masterStageKey]: { startMin?: number, order?: number } }
+    checkedLabelsByScope: {} // scopeKey -> { [labelKey]: boolean }
   }
 };
 
@@ -137,6 +143,12 @@ export function normalizeState(cand) {
       mergedGroups: (d.groceryPrefs?.mergedGroups && typeof d.groceryPrefs.mergedGroups === "object") ? d.groceryPrefs.mergedGroups : {},
       customGroups: (d.groceryPrefs?.customGroups && typeof d.groceryPrefs.customGroups === "object") ? d.groceryPrefs.customGroups : {},
       viewMode: d.groceryPrefs?.viewMode === "compact" ? "compact" : "detailed"
+    },
+    prepPrefs: {
+      viewMode: d.prepPrefs?.viewMode === "master_gantt" ? "master_gantt" : "per_recipe",
+      checkedByScope: (d.prepPrefs?.checkedByScope && typeof d.prepPrefs.checkedByScope === "object") ? d.prepPrefs.checkedByScope : {},
+      overridesByScope: (d.prepPrefs?.overridesByScope && typeof d.prepPrefs.overridesByScope === "object") ? d.prepPrefs.overridesByScope : {},
+      checkedLabelsByScope: (d.prepPrefs?.checkedLabelsByScope && typeof d.prepPrefs.checkedLabelsByScope === "object") ? d.prepPrefs.checkedLabelsByScope : {}
     }
   };
 }
@@ -237,7 +249,8 @@ async function pushCloud() {
         days: app.days,
         onHandByScope: app.onHandByScope,
         checkedByScope: app.checkedByScope,
-        groceryPrefs: app.groceryPrefs
+        groceryPrefs: app.groceryPrefs,
+        prepPrefs: app.prepPrefs
       }
     }));
     await setDoc(getSharedDocRef(), clean, { merge: true });
