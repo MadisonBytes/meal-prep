@@ -1,14 +1,21 @@
 import { TAB_SUBTITLES, TAB_TITLES } from "./config.js";
 import { addDaysIso, currentMondayIso, formatHumanDate } from "./dates.js";
-import { app, persist, renderProfileSettingsFields } from "./state.js";
+import { app, getActiveSession, getActiveSessionDates, persist, renderProfileSettingsFields } from "./state.js";
 import { renderPlanner } from "./calendar.js";
 import { renderProfiles } from "./profile.js";
 import { renderGrocery } from "./grocery.js";
 import { renderPortions } from "./portions.js";
 
 export function getActiveBatchRange() {
-  const baseMon = app.activeWeekStart || currentMondayIso;
-  const mode = app.batchScope?.mode || "1w";
+  const session = getActiveSession();
+  const baseMon = session?.startDate || app.activeWeekStart || currentMondayIso;
+  const mode = app.batchScope?.mode || "session";
+  if (mode === "session") {
+    const dates = getActiveSessionDates();
+    const s = dates[0] || baseMon;
+    const e = dates[dates.length - 1] || addDaysIso(s, 6);
+    return { startIso: s, endIso: e, key: `session_${session.id}_${s}_${e}` };
+  }
   if (mode === "next1w") {
     const s = addDaysIso(baseMon, 7);
     return { startIso: s, endIso: addDaysIso(s, 6), key: `next1w_${s}` };
@@ -51,11 +58,12 @@ window.setBatchCustomDates = function(startVal, endVal) {
 export function renderScopeBar(targetId) {
   const el = document.getElementById(targetId);
   if (!el) return;
-  const mode = app.batchScope?.mode || "1w";
+  const session = getActiveSession();
+  const mode = app.batchScope?.mode || "session";
   const { startIso, endIso } = getActiveBatchRange();
   const presets = [
-    { id: "1w", label: "Active Week" },
-    { id: "next1w", label: "Next Week" },
+    { id: "session", label: `Session (${session.weeks}w)` },
+    { id: "1w", label: "1 Week" },
     { id: "2w", label: "2 Weeks" },
     { id: "4w", label: "4 Weeks" },
     { id: "custom", label: "Custom" }

@@ -2,7 +2,7 @@ import { KEY } from "./config.js";
 import { injectDynamicAppIcons } from "./utils.js";
 import { getWeekDates } from "./dates.js";
 import "./models.js";
-import { app, applyGateVisibility, applyPinnedTemplatesForDates, bindCloudSync, isPasswordUnlocked, normalizeState, setApp } from "./state.js";
+import { app, applyGateVisibility, applyPinnedTemplatesForDates, bindCloudSync, getActiveSessionDates, isPasswordUnlocked, normalizeState, setApp } from "./state.js";
 import "./navigation.js";
 import "./calendar.js";
 import "./picker.js";
@@ -22,7 +22,7 @@ try {
   console.error("[Init] Failed to restore local state:", err);
 }
 try {
-  applyPinnedTemplatesForDates(getWeekDates(app.activeWeekStart));
+  applyPinnedTemplatesForDates(getActiveSessionDates());
 } catch (err) {
   console.error("[Init] Failed to apply pinned templates:", err);
 }

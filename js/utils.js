@@ -42,9 +42,20 @@ if (typeof window !== "undefined") {
 /* =====================================================================
    ACTION SHEET SCROLL LOCKING & DISMISSAL
    ===================================================================== */
+const ALL_SHEET_IDS = [
+  "confirm-backdrop",
+  "session-actions-backdrop",
+  "session-manager-backdrop",
+  "picker-backdrop",
+  "grocery-group-backdrop",
+  "copy-backdrop",
+  "agent-backdrop",
+  "recipe-detail-backdrop",
+  "recipe-modal-backdrop"
+];
+
 function anySheetOpen() {
-  return ["recipe-detail-backdrop", "agent-backdrop", "recipe-modal-backdrop", "grocery-group-backdrop", "copy-backdrop", "picker-backdrop", "confirm-backdrop"]
-    .some(id => !document.getElementById(id)?.classList.contains("hidden"));
+  return ALL_SHEET_IDS.some(id => !document.getElementById(id)?.classList.contains("hidden"));
 }
 
 export function openSheet(id) {
@@ -61,7 +72,7 @@ export function openSheet(id) {
   syncVisualViewport();
 }
 
-window.closeSheet = function(id) {
+export function closeSheet(id) {
   const el = document.getElementById(id);
   if (el) el.classList.add("hidden");
   if (!anySheetOpen() && document.body.classList.contains("sheet-open")) {
@@ -69,7 +80,8 @@ window.closeSheet = function(id) {
     document.body.style.top = "";
     window.scrollTo(0, lockedScrollY);
   }
-};
+}
+window.closeSheet = closeSheet;
 
 window.handleBackdropClick = function(e, id) {
   if (e.target && e.target.id === id) closeSheet(id);
@@ -77,7 +89,7 @@ window.handleBackdropClick = function(e, id) {
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    ["confirm-backdrop", "picker-backdrop", "grocery-group-backdrop", "copy-backdrop", "agent-backdrop", "recipe-detail-backdrop", "recipe-modal-backdrop"].forEach(id => {
+    ALL_SHEET_IDS.forEach(id => {
       if (!document.getElementById(id)?.classList.contains("hidden")) closeSheet(id);
     });
   }

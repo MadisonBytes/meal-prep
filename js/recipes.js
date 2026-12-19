@@ -1,4 +1,4 @@
-import { AISLES, APPROX_GRAMS_PER_UNIT, KEY, MEASURE_UNITS, PREP_STAGES, PREP_STAGE_KEYS, PREP_STAGE_MAP, RECIPE_CATEGORIES } from "./config.js";
+import { AISLES, APPROX_GRAMS_PER_UNIT, MEASURE_UNITS, PREP_STAGES, PREP_STAGE_KEYS, PREP_STAGE_MAP, RECIPE_CATEGORIES } from "./config.js";
 import { confirmAction, esc, openSheet, renderPersonDotsBadge, sanitizeUrl, toast } from "./utils.js";
 import { hydrateRecipe } from "./models.js";
 import { app, getGeminiKey, persist } from "./state.js";
@@ -882,69 +882,6 @@ window.deleteRecipe = function(e, id) {
     persist();
     renderRecipes();
     toast("Deleted recipe");
-  });
-};
-
-window.downloadRecipesJson = function() {
-  let rawSaved = null;
-  try {
-    const rawStr = localStorage.getItem(KEY);
-    if (rawStr) rawSaved = JSON.parse(rawStr);
-  } catch (_) {}
-  const payload = {
-    version: 5,
-    exportedAt: new Date().toISOString(),
-    recipes: app.recipes,
-    rawLocalRecipes: rawSaved?.recipes ?? null
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `meal-prep-recipes-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-  toast(`Downloaded ${Array.isArray(app.recipes) ? app.recipes.length : 0} recipes JSON`);
-};
-
-window.uploadRecipesJson = function(e) {
-  const file = e?.target?.files?.[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = ev => {
-    try {
-      const parsed = JSON.parse(String(ev.target.result || "{}"));
-      let incoming = null;
-      if (Array.isArray(parsed)) incoming = parsed;
-      else if (Array.isArray(parsed?.recipes)) incoming = parsed.recipes;
-      else if (Array.isArray(parsed?.state?.recipes)) incoming = parsed.state.recipes;
-      else if (parsed?.recipes && typeof parsed.recipes === "object") incoming = Object.values(parsed.recipes);
-      else if (parsed?.state?.recipes && typeof parsed.state.recipes === "object") incoming = Object.values(parsed.state.recipes);
-
-      if (!incoming) {
-        toast("No recipes array found in JSON", true);
-        return;
-      }
-      app.recipes = incoming.filter(r => r && typeof r === "object").map(hydrateRecipe);
-      persist();
-      renderRecipes();
-      toast(`Imported ${app.recipes.length} recipes`);
-    } catch (err) {
-      toast(`Invalid JSON: ${err?.message || "parse error"}`, true);
-    } finally {
-      if (e?.target) e.target.value = "";
-    }
-  };
-  reader.readAsText(file);
-};
-
-window.clearAllRecipes = function() {
-  confirmAction("Clear All Recipes?", "Remove every recipe from your library?", () => {
-    app.recipes = [];
-    persist();
-    renderRecipes();
   });
 };
 

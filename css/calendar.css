@@ -1,66 +1,584 @@
 /* =====================================================================
-   CALENDAR: iOS WEEK STRIP + DAILY AGENDA + SIDES + DESKTOP OVERVIEW
+   CALENDAR: MEAL PREP SESSIONS + QUICK LIST + DAY DETAIL VIEW
    ===================================================================== */
+
+/* Active Session Header Bar */
+.session-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.session-selector-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--r-lg);
+  border: 0.5px solid var(--separator);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.14s ease;
+}
+
+.session-selector-btn:active {
+  transform: scale(0.985);
+}
+
+.session-selector-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.session-selector-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.session-selector-name {
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-weeks-badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--r-full);
+  background: rgba(0, 122, 255, 0.11);
+  color: var(--accent-blue);
+}
+
+.session-selector-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-selector-chevron {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.session-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.session-add-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-lg);
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: 0 3px 10px rgba(0, 122, 255, 0.24);
+}
+
+.session-more-btn {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: var(--r-lg);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: var(--text-secondary);
+}
+
+/* Compact Per-Person Calorie Summary Card */
+.cal-summary-card {
+  padding: 13px 14px;
+}
+
+.cal-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.cal-summary-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  letter-spacing: -0.01em;
+}
+
+.cal-summary-sub {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 .cal-summary-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 10px;
+  gap: 9px;
 }
 
 .cal-person-box {
   border-radius: var(--r-md);
-  padding: 12px;
+  padding: 10px 11px;
   background: var(--bg-grouped);
   border: 1px solid var(--separator);
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
-.cal-person-box.p1 { border-left: 4px solid var(--p1); }
-.cal-person-box.p2 { border-left: 4px solid var(--p2); }
+.cal-person-box.p1 { border-left: 3.5px solid var(--p1); }
+.cal-person-box.p2 { border-left: 3.5px solid var(--p2); }
+
+.cal-person-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cal-person-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-person-box.p1 .cal-person-name { color: var(--p1-text); }
+.cal-person-box.p2 .cal-person-name { color: var(--p2-text); }
+
+.cal-person-val {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.cal-person-goal {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.cal-person-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
 
 .meter {
-  height: 6px;
+  height: 5px;
   background: var(--bg-fill);
   border-radius: var(--r-full);
   overflow: hidden;
 }
 
-.meter-fill { height: 100%; border-radius: var(--r-full); transition: width 0.25s ease; }
+.meter-fill {
+  height: 100%;
+  border-radius: var(--r-full);
+  transition: width 0.25s ease;
+}
+
+/* View Controls (Quick List vs Day View + Week Filter Pills) */
+.planner-view-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.planner-view-seg {
+  min-width: 210px;
+  flex: 1;
+  max-width: 280px;
+}
+
+.session-week-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.session-week-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.week-filter-pill {
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: var(--r-full);
+  border: 0.5px solid var(--separator-strong);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.week-filter-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+/* =====================================================================
+   QUICK LIST VIEW (CLEAN, SCANNABLE SESSION OVERVIEW)
+   ===================================================================== */
+.session-list-view {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.session-week-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.session-week-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.session-week-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.session-week-dates {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.session-days-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+@media (min-width: 820px) {
+  .session-days-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .session-days-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.session-day-card {
+  background: var(--bg-surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-card);
+  border: 1px solid transparent;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.session-day-card.is-today {
+  border-color: rgba(0, 122, 255, 0.32);
+}
+
+.session-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 13px;
+  background: var(--bg-grouped);
+  border-bottom: 0.5px solid var(--separator);
+}
+
+.session-day-head-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.session-day-name {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+
+.session-today-tag {
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: var(--r-full);
+  background: rgba(0, 122, 255, 0.12);
+  color: var(--accent-blue);
+}
+
+.session-day-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.day-cal-pills {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.day-cal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: var(--r-full);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.day-cal-pill.p1 {
+  background: var(--p1-soft);
+  color: var(--p1-text);
+}
+
+.day-cal-pill.p2 {
+  background: var(--p2-soft);
+  color: var(--p2-text);
+}
+
+.day-cal-pill.empty {
+  background: var(--bg-fill-secondary);
+  color: var(--text-muted);
+}
+
+.day-quick-add-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-full);
+  border: none;
+  background: rgba(0, 122, 255, 0.11);
+  color: var(--accent-blue);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.day-quick-add-btn:active {
+  transform: scale(0.92);
+}
+
+.session-day-meals {
+  display: flex;
+  flex-direction: column;
+}
+
+.session-meal-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 13px;
+  background: transparent;
+  border: none;
+  border-bottom: 0.5px solid var(--separator);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.session-meal-row:last-child {
+  border-bottom: none;
+}
+
+.session-meal-row:active {
+  background: var(--bg-grouped);
+}
+
+.session-meal-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.slot-tag {
+  flex-shrink: 0;
+  min-width: 58px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-align: center;
+  background: var(--bg-fill-secondary);
+  color: var(--text-secondary);
+  margin-top: 1px;
+}
+
+.slot-tag.Breakfast { background: #fef3c7; color: #92400e; }
+.slot-tag.Lunch { background: #e0f2fe; color: #075985; }
+.slot-tag.Dinner { background: #ede9fe; color: #5b21b6; }
+.slot-tag.Snack { background: #fce7f3; color: #9d174d; }
+
+.session-meal-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.session-meal-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-meal-sides {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-meal-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.meal-person-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.meal-person-tag.p1 { color: var(--p1-text); }
+.meal-person-tag.p2 { color: var(--p2-text); }
+
+.session-day-empty {
+  padding: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* =====================================================================
+   DAY DETAIL VIEW (MULTI-WEEK DAY STRIP + CLEAN SLOT CARDS)
+   ===================================================================== */
+.session-day-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 
 .ios-day-strip {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 .ios-day-pill {
   border: 1px solid transparent;
   background: var(--bg-grouped);
-  border-radius: 14px;
-  padding: 8px 4px;
+  border-radius: 13px;
+  padding: 7px 3px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
   cursor: pointer;
   font-family: inherit;
   transition: all 0.14s ease;
 }
 
 .ios-day-pill .dow {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
   color: var(--text-muted);
 }
 
 .ios-day-pill .dom {
-  font-size: 16px;
+  font-size: 15.5px;
   font-weight: 800;
   color: var(--text-primary);
   line-height: 1.1;
@@ -85,23 +603,25 @@
 }
 
 .ios-day-pill.selected {
-  background: var(--accent);
-  box-shadow: 0 4px 12px rgba(28, 28, 30, 0.22);
+  background: var(--accent-blue);
+  box-shadow: 0 3px 10px rgba(0, 122, 255, 0.28);
 }
 
-.ios-day-pill.selected .dow { color: rgba(255, 255, 255, 0.72); }
+.ios-day-pill.selected .dow { color: rgba(255, 255, 255, 0.82); }
 .ios-day-pill.selected .dom { color: #ffffff; }
+.ios-day-pill.selected .dot-p1 { background: #a7f3d0; }
+.ios-day-pill.selected .dot-p2 { background: #c7d2fe; }
 
 .mobile-day-agenda {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 11px;
 }
 
 .slot-card {
   background: var(--bg-surface);
   border-radius: var(--r-lg);
-  padding: 14px;
+  padding: 13px;
   box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
@@ -155,8 +675,8 @@
 
 .meal-select-btn {
   width: 100%;
-  min-height: 42px;
-  padding: 8px 10px;
+  min-height: 40px;
+  padding: 7px 10px;
   border-radius: 10px;
   border: 0.5px solid var(--separator-strong);
   background: #ffffff;
@@ -212,7 +732,7 @@
 .ios-stepper button:disabled { color: var(--text-muted); opacity: 0.4; }
 
 .ios-stepper input {
-  width: 52px;
+  width: 50px;
   height: 34px;
   border: none;
   border-left: 0.5px solid var(--separator);
@@ -283,64 +803,112 @@
 
 .add-snack-pill {
   width: 100%;
-  min-height: 34px;
+  min-height: 32px;
   border-radius: 9px;
   border: 1px dashed var(--separator-strong);
   background: rgba(255, 255, 255, 0.75);
   color: var(--accent-blue);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
 }
 
-.desktop-week-grid-wrap {
-  display: none;
-  background: var(--bg-surface);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-card);
-  overflow-x: auto;
-}
-
-@media (min-width: 1060px) {
-  .mobile-day-agenda { display: none; }
-  .desktop-week-grid-wrap { display: block; }
-}
-
-table.week-grid {
-  width: 100%;
-  min-width: 1220px;
-  border-collapse: collapse;
-  table-layout: fixed;
-}
-
-table.week-grid th {
+/* =====================================================================
+   SESSION MANAGER & ACTIONS SHEETS
+   ===================================================================== */
+.session-list-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: var(--r-md);
+  border: 1.5px solid var(--separator);
   background: var(--bg-grouped);
-  font-size: 12px;
-  font-weight: 700;
-  padding: 10px 8px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.session-list-card.active {
+  border-color: var(--accent-blue);
+  background: rgba(0, 122, 255, 0.06);
+}
+
+.session-list-pick {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  padding: 0;
   text-align: left;
-  border-bottom: 0.5px solid var(--separator);
-  border-right: 0.5px solid var(--separator);
-}
-
-table.week-grid th:first-child { width: 88px; }
-table.week-grid th:last-child, table.week-grid td:last-child { border-right: none; }
-
-table.week-grid td {
-  padding: 8px;
-  border-bottom: 0.5px solid var(--separator);
-  border-right: 0.5px solid var(--separator);
-  vertical-align: top;
-}
-
-.desktop-portion-input {
-  width: 58px;
-  height: 30px;
-  border-radius: 7px;
-  border: 0.5px solid var(--separator-strong);
-  text-align: center;
-  font-weight: 700;
-  font-size: 16px;
   font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.session-form-card {
+  background: var(--bg-grouped);
+  border: 1px solid var(--separator);
+  border-radius: var(--r-md);
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.session-action-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 0.5px solid var(--separator);
+  background: var(--bg-grouped);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-action-row:active {
+  background: var(--bg-fill);
+}
+
+.session-action-row.danger {
+  background: var(--danger-soft);
+  border-color: rgba(255, 59, 48, 0.2);
+  color: var(--danger);
+}
+
+.session-action-sub {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* Mobile polish: keep 2-col calorie summary even on small phones */
+@media (max-width: 900px) {
+  .cal-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 420px) {
+  .session-add-btn {
+    padding: 0 11px;
+    font-size: 13px;
+  }
+  .cal-person-box {
+    padding: 9px;
+  }
+  .cal-person-val {
+    font-size: 12px;
+  }
 }

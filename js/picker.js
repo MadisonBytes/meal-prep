@@ -1,12 +1,12 @@
-import { DAY_NAMES, RECIPE_CATEGORIES, SLOT_CALORIE_WEIGHTS } from "./config.js";
-import { confirmAction, esc, openSheet, renderPersonDotsBadge, toast } from "./utils.js";
-import { addDaysIso, formatHumanDate, getDowIndex, getMondayIso, getWeekDates, parseIsoDate } from "./dates.js";
+import { DAY_NAMES, MEAL_SLOTS, RECIPE_CATEGORIES, SLOT_CALORIE_WEIGHTS } from "./config.js";
+import { closeSheet, confirmAction, esc, openSheet, renderPersonDotsBadge, toast } from "./utils.js";
+import { addDaysIso, formatHumanDate, getDowIndex, getMondayIso, getWeekDates, parseIsoDate, todayIso } from "./dates.js";
 import { emptyDayRecord, getPersonSlotList, hydrateRecipe } from "./models.js";
-import { app, persist } from "./state.js";
+import { app, getActiveSession, getActiveSessionDates, persist } from "./state.js";
 import { balancePortionsForDates, balanceWeekForIso, dayTotals, displayPersonName, renderPlanner, snapPortions } from "./calendar.js";
 
 /* =====================================================================
-   CHICK-FIL-A STYLE 3-STEP MEAL BUILDER (MEAL -> SIDE -> DAYS & PEOPLE)
+   3-STEP MEAL BUILDER (MEAL -> SIDES -> SCHEDULE: TIME, DAYS & PEOPLE)
    ===================================================================== */
 let pickerCtx = null;
 let pickerCat = "ALL";
@@ -47,15 +47,66 @@ function suggestedPortionsForPerson(recipeId, pk) {
   return snapPortions((goal * weight) / perSrv);
 }
 
-window.openMealPicker = function(iso, slot, pk, idx = 0) {
-  const existing = getPersonSlotList(app.days?.[iso]?.[slot], pk, slot)[idx];
-  const dayWindow = Array.from({ length: 7 }, (_, i) => addDaysIso(iso, i));
+function getBuilderDayWindow(anchorIso) {
+  const sessionDates = getActiveSessionDates();
+  if (sessionDates.includes(anchorIso)) return sessionDates;
+  return getWeekDates(getMondayIso(anchorIso));
+}
+
+function slotHasMealOnDay(iso, slot, people) {
+  const rec = app.days?.[iso]?.[slot];
+  if (!rec) return false;
+  return (people || ["p1", "p2"]).some(pk =>
+    getPersonSlotList(rec, pk, slot).some(e => Boolean(e?.recipeId))
+  );
+}
+
+window.openQuickAddMeal = function(defaultDayIso = null) {
+  const sessionDates = getActiveSessionDates();
+  const anchorIso = (defaultDayIso && sessionDates.includes(defaultDayIso))
+    ? defaultDayIso
+    : (sessionDates.includes(app.selectedDayIso)
+      ? app.selectedDayIso
+      : (sessionDates.includes(todayIso) ? todayIso : sessionDates[0]));
 
   pickerCtx = {
     mode: "meal",
+    quickAdd: true,
+    step: 1,
+    iso: anchorIso,
+    slot: "Lunch",
+    slotCustomized: false,
+    pk: "p1",
+    idx: 0,
+    existingRecipeId: null,
+    selectedMealId: null,
+    selectedSideIds: [],
+    showAllAsSides: false,
+    dayWindow: sessionDates,
+    selectedDays: [anchorIso],
+    selectedPeople: ["p1", "p2"],
+    peopleCustomized: false
+  };
+  pickerCat = "ALL";
+
+  const searchEl = document.getElementById("picker-search");
+  if (searchEl) searchEl.value = "";
+
+  renderPickerView();
+  openSheet("picker-backdrop");
+};
+
+window.openMealPicker = function(iso, slot, pk, idx = 0) {
+  const existing = getPersonSlotList(app.days?.[iso]?.[slot], pk, slot)[idx];
+  const dayWindow = getBuilderDayWindow(iso);
+
+  pickerCtx = {
+    mode: "meal",
+    quickAdd: false,
     step: 1,
     iso,
     slot,
+    slotCustomized: true,
     pk,
     idx,
     existingRecipeId: existing?.recipeId || null,
@@ -79,9 +130,11 @@ window.openMealPicker = function(iso, slot, pk, idx = 0) {
 window.openSidePicker = function(iso, slot, pk, idx = 0) {
   pickerCtx = {
     mode: "side",
+    quickAdd: false,
     step: 1,
     iso,
     slot,
+    slotCustomized: true,
     pk,
     idx,
     existingRecipeId: null,
@@ -113,6 +166,13 @@ window.setPickerCat = function(c) {
   renderMealPickerList();
 };
 
+window.setPickerSlot = function(nextSlot) {
+  if (!pickerCtx || !MEAL_SLOTS.includes(nextSlot)) return;
+  pickerCtx.slot = nextSlot;
+  pickerCtx.slotCustomized = true;
+  renderPickerView();
+};
+
 window.pickerGoToStep = function(targetStep) {
   if (!pickerCtx || pickerCtx.mode !== "meal") return;
   if (targetStep > 1 && !pickerCtx.selectedMealId) return;
@@ -142,7 +202,7 @@ function renderPickerPills() {
 
 function renderPickerHeader() {
   if (!pickerCtx) return;
-  const { mode, step, iso, slot, pk, existingRecipeId, selectedMealId } = pickerCtx;
+  const { mode, step, iso, slot, pk, quickAdd, existingRecipeId, selectedMealId } = pickerCtx;
 
   const titleEl = document.getElementById("picker-title");
   const subEl = document.getElementById("picker-sub");
@@ -162,13 +222,21 @@ function renderPickerHeader() {
     return;
   }
 
+  const session = getActiveSession();
   const goal = Number(app.people?.[pk]?.calories) || 0;
   const used = Math.round(dayTotals(iso)[pk].calories);
   const rem = goal - used;
-  const stepTitles = { 1: `Pick ${slot}`, 2: "Choose a Side", 3: "Days & People" };
 
-  titleEl.textContent = stepTitles[step] || `Build ${slot}`;
-  subEl.textContent = `${formatHumanDate(iso)} • ${displayPersonName(pk)}${goal ? ` • ${rem >= 0 ? rem + " kcal left" : Math.abs(rem) + " kcal over"}` : ""}`;
+  const stepTitles = {
+    1: quickAdd ? "Choose a Meal" : `Pick ${slot}`,
+    2: "Add a Side",
+    3: "Schedule Meal"
+  };
+
+  titleEl.textContent = stepTitles[step] || "Build Meal";
+  subEl.textContent = quickAdd
+    ? `${session.name} • ${formatHumanDate(iso)}`
+    : `${formatHumanDate(iso)} • ${displayPersonName(pk)}${goal ? ` • ${rem >= 0 ? rem + " kcal left" : Math.abs(rem) + " kcal over"}` : ""}`;
 
   backBtn?.classList.toggle("hidden", step === 1);
   clearBtn?.classList.toggle("hidden", !existingRecipeId);
@@ -178,8 +246,8 @@ function renderPickerHeader() {
   if (stepperBar) {
     const steps = [
       { n: 1, label: "Meal" },
-      { n: 2, label: "Side" },
-      { n: 3, label: "Quantity" }
+      { n: 2, label: "Sides" },
+      { n: 3, label: "Schedule" }
     ];
     stepperBar.innerHTML = steps.map(s => {
       const isActive = step === s.n;
@@ -247,7 +315,7 @@ window.renderMealPickerList = function() {
           <div class="cfa-menu-card-meta">
             <span class="cat-pill">${esc(r.category)}</span>
             ${renderPersonDotsBadge(r.eatenBy)}
-            ${isCurrent ? `<span style="color:var(--cfa-red); font-weight:700;">Current</span>` : ""}
+            ${isCurrent ? `<span style="color:var(--cfa-accent); font-weight:700;">Current</span>` : ""}
             ${pickerCtx.mode === "meal" && sugCount ? `<span>• ${sugCount} suggested side${sugCount > 1 ? "s" : ""}</span>` : ""}
           </div>
         </div>
@@ -273,7 +341,7 @@ function renderSideCard(r, isSelected, tagText = "") {
           <div class="cfa-menu-card-title" style="font-size:14.5px;">${esc(r.name)}</div>
           <div class="cfa-menu-card-meta">
             <span class="cat-pill">${esc(r.category)}</span>
-            ${tagText ? `<span style="color:var(--cfa-red); font-weight:700;">${esc(tagText)}</span>` : ""}
+            ${tagText ? `<span style="color:var(--cfa-accent); font-weight:700;">${esc(tagText)}</span>` : ""}
           </div>
         </div>
       </div>
@@ -363,24 +431,23 @@ function renderSideStep(body, footer) {
   footer.classList.remove("hidden");
   footer.innerHTML = `
     <button type="button" class="cfa-cta-btn" onclick="pickerGoToStep(3)">
-      <span>Next: Days &amp; People</span>
+      <span>Next: Schedule</span>
       <span class="cfa-cta-pill num">${sideSummary} • ${combo.calories} kcal</span>
     </button>
   `;
 }
 
 function formatSelectedDaysSummary(days) {
-  if (!days.length) return "";
+  if (!days.length) return "No days selected";
   if (days.length === 1) return formatHumanDate(days[0]);
-  // Check if consecutive
   let consecutive = true;
   for (let i = 1; i < days.length; i++) {
     if (addDaysIso(days[i - 1], 1) !== days[i]) { consecutive = false; break; }
   }
   if (consecutive) {
-    return `${formatHumanDate(days[0])} – ${formatHumanDate(days[days.length - 1])}`;
+    return `${formatHumanDate(days[0])} – ${formatHumanDate(days[days.length - 1])} (${days.length}d)`;
   }
-  return days.map(d => DAY_NAMES[getDowIndex(d)].slice(0, 3)).join(", ");
+  return `${days.length} days selected`;
 }
 
 function renderQuantityStep(body, footer) {
@@ -388,6 +455,8 @@ function renderQuantityStep(body, footer) {
   const sideRecipes = (pickerCtx.selectedSideIds || []).map(getHydratedRecipe).filter(Boolean);
   const combo = comboMacros(pickerCtx.selectedMealId, pickerCtx.selectedSideIds);
 
+  const dayWindow = pickerCtx.dayWindow || [];
+  const totalWindowDays = dayWindow.length;
   const dayCount = pickerCtx.selectedDays.length;
   const peopleCount = pickerCtx.selectedPeople.length;
   const totalMeals = dayCount * peopleCount;
@@ -398,10 +467,23 @@ function renderQuantityStep(body, footer) {
     ? `${displayPersonName("p1")} & ${displayPersonName("p2")} • Auto-sized`
     : `${displayPersonName(pickerCtx.selectedPeople[0])} only`;
 
+  // Group dayWindow into 7-day weeks
+  const weeks = [];
+  for (let i = 0; i < dayWindow.length; i += 7) {
+    weeks.push(dayWindow.slice(i, i + 7));
+  }
+
+  const allSelected = totalWindowDays > 0 && dayCount === totalWindowDays;
+  const weekdaysInWindow = dayWindow.filter(d => getDowIndex(d) < 5);
+  const weekdaysSelected = weekdaysInWindow.length > 0 &&
+    dayCount === weekdaysInWindow.length &&
+    weekdaysInWindow.every(d => pickerCtx.selectedDays.includes(d));
+  const singleSelected = dayCount === 1 && pickerCtx.selectedDays[0] === pickerCtx.iso;
+
   body.innerHTML = `
     <div class="cfa-selected-banner">
       <div style="min-width:0;">
-        <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted);">Your Meal Combo</div>
+        <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--text-muted);">Your Meal</div>
         <div style="font-size:14.5px; font-weight:800; color:var(--text-primary);">${esc(mainRecipe?.name || "Meal")}</div>
         <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">
           ${sideRecipes.length ? `Side${sideRecipes.length > 1 ? "s" : ""}: ${sideRecipes.map(s => esc(s.name)).join(", ")}` : "No side selected"}
@@ -411,41 +493,73 @@ function renderQuantityStep(body, footer) {
       <button type="button" class="cfa-change-link" onclick="pickerGoToStep(2)">Edit</button>
     </div>
 
-    <!-- Quantity 1: Number of Days -->
+    <!-- Meal Time Selector -->
+    <div class="cfa-qty-card" style="gap:9px;">
+      <div class="cfa-qty-title">Meal Time</div>
+      <div class="ios-segmented">
+        ${MEAL_SLOTS.map(s => `
+          <button type="button" class="ios-seg-btn ${pickerCtx.slot === s ? "active" : ""}" onclick="setPickerSlot('${s}')">${s === "Breakfast" ? "Brkfst" : s}</button>
+        `).join("")}
+      </div>
+    </div>
+
+    <!-- Session Day Selector -->
     <div class="cfa-qty-card">
       <div class="cfa-qty-header">
         <div>
-          <div class="cfa-qty-title">Number of Days</div>
+          <div class="cfa-qty-title">Select Days</div>
           <div class="cfa-qty-sub num">${esc(formatSelectedDaysSummary(pickerCtx.selectedDays))}</div>
         </div>
         <div class="cfa-stepper num">
           <button type="button" class="cfa-stepper-btn" ${dayCount <= 1 ? "disabled" : ""} onclick="stepPickerDays(-1)" aria-label="Decrease days">−</button>
           <span class="cfa-stepper-val">${dayCount}</span>
-          <button type="button" class="cfa-stepper-btn" ${dayCount >= 7 ? "disabled" : ""} onclick="stepPickerDays(1)" aria-label="Increase days">+</button>
+          <button type="button" class="cfa-stepper-btn" ${dayCount >= totalWindowDays ? "disabled" : ""} onclick="stepPickerDays(1)" aria-label="Increase days">+</button>
         </div>
       </div>
 
-      <div class="cfa-day-pills">
-        ${pickerCtx.dayWindow.map((dIso, i) => {
-          const isOn = pickerCtx.selectedDays.includes(dIso);
-          const isPrimary = dIso === pickerCtx.iso;
-          const dow = DAY_NAMES[getDowIndex(dIso)].slice(0, 3);
-          const dom = parseIsoDate(dIso).getDate();
-          return `
-            <button type="button" class="cfa-day-pill ${isOn ? "active" : ""} ${isPrimary ? "primary-day" : ""}" onclick="togglePickerDay('${dIso}')">
-              <span class="dow">${dow}</span>
-              <span class="dom num">${dom}</span>
-            </button>
-          `;
-        }).join("")}
+      <div class="cfa-quick-presets">
+        <button type="button" class="cfa-preset-chip ${singleSelected ? "active" : ""}" onclick="applyPickerDayPreset('single')">Just ${formatHumanDate(pickerCtx.iso)}</button>
+        <button type="button" class="cfa-preset-chip ${weekdaysSelected ? "active" : ""}" onclick="applyPickerDayPreset('weekdays')">Weekdays</button>
+        <button type="button" class="cfa-preset-chip ${allSelected ? "active" : ""}" onclick="applyPickerDayPreset('all')">All ${totalWindowDays} Days</button>
       </div>
+
+      ${weeks.map((wkDays, wkIdx) => {
+        const allWkOn = wkDays.every(d => pickerCtx.selectedDays.includes(d));
+        const wkRange = `${formatHumanDate(wkDays[0])} – ${formatHumanDate(wkDays[wkDays.length - 1])}`;
+        return `
+          <div class="cfa-week-block">
+            ${weeks.length > 1 ? `
+              <div class="cfa-week-block-head">
+                <span class="cfa-week-block-label num">Week ${wkIdx + 1} • ${wkRange}</span>
+                <button type="button" class="cfa-week-toggle-btn" onclick="togglePickerWeek(${wkIdx})">${allWkOn ? "Clear Wk" : "All Wk"}</button>
+              </div>
+            ` : ""}
+            <div class="cfa-day-pills">
+              ${wkDays.map(dIso => {
+                const isOn = pickerCtx.selectedDays.includes(dIso);
+                const isPrimary = dIso === pickerCtx.iso;
+                const dow = DAY_NAMES[getDowIndex(dIso)].slice(0, 3);
+                const dom = parseIsoDate(dIso).getDate();
+                const hasExisting = slotHasMealOnDay(dIso, pickerCtx.slot, pickerCtx.selectedPeople);
+                return `
+                  <button type="button" class="cfa-day-pill ${isOn ? "active" : ""} ${isPrimary ? "primary-day" : ""}" onclick="togglePickerDay('${dIso}')">
+                    <span class="dow">${dow}</span>
+                    <span class="dom num">${dom}</span>
+                    <span class="day-has-dot" style="visibility:${hasExisting ? "visible" : "hidden"};"></span>
+                  </button>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        `;
+      }).join("")}
     </div>
 
-    <!-- Quantity 2: Number of People -->
+    <!-- People Selector -->
     <div class="cfa-qty-card">
       <div class="cfa-qty-header">
         <div>
-          <div class="cfa-qty-title">Number of People</div>
+          <div class="cfa-qty-title">Who's Eating?</div>
           <div class="cfa-qty-sub">${esc(peopleLabel)}</div>
         </div>
         <div class="cfa-stepper num">
@@ -479,7 +593,7 @@ function renderQuantityStep(body, footer) {
   footer.classList.remove("hidden");
   footer.innerHTML = `
     <button type="button" class="cfa-cta-btn" onclick="confirmPickerMealBuilder()">
-      <span>Add to Calendar</span>
+      <span>Add to Session</span>
       <span class="cfa-cta-pill num">${dayCount}d × ${peopleCount}p • ${totalMeals} meal${totalMeals > 1 ? "s" : ""}</span>
     </button>
   `;
@@ -497,15 +611,20 @@ window.choosePickerMeal = function(rid) {
 
   document.getElementById("picker-search")?.blur();
 
-  // If switching to a different meal, reset sides; if keeping same meal, keep existing sides
+  const r = getHydratedRecipe(rid);
+
   if (pickerCtx.selectedMealId !== rid) {
     pickerCtx.selectedMealId = rid;
     pickerCtx.selectedSideIds = [];
   }
 
-  // Smart default for people based on recipe's eatenBy (unless user already customized)
+  // Smart default for meal time when opened from Quick Add
+  if (pickerCtx.quickAdd && !pickerCtx.slotCustomized && r) {
+    pickerCtx.slot = MEAL_SLOTS.includes(r.category) ? r.category : "Lunch";
+  }
+
+  // Smart default for people based on recipe's eatenBy
   if (!pickerCtx.peopleCustomized) {
-    const r = getHydratedRecipe(rid);
     if (r?.eatenBy === "p1") pickerCtx.selectedPeople = ["p1"];
     else if (r?.eatenBy === "p2") pickerCtx.selectedPeople = ["p2"];
     else pickerCtx.selectedPeople = ["p1", "p2"];
@@ -537,8 +656,45 @@ window.toggleShowAllSides = function() {
 
 window.stepPickerDays = function(delta) {
   if (!pickerCtx) return;
-  const nextCount = Math.max(1, Math.min(7, pickerCtx.selectedDays.length + delta));
-  pickerCtx.selectedDays = pickerCtx.dayWindow.slice(0, nextCount);
+  const win = pickerCtx.dayWindow || [];
+  if (!win.length) return;
+  const startIdx = Math.max(0, win.indexOf(pickerCtx.iso));
+  const nextCount = Math.max(1, Math.min(win.length, pickerCtx.selectedDays.length + delta));
+  const picked = [];
+  for (let i = 0; i < nextCount; i++) {
+    picked.push(win[(startIdx + i) % win.length]);
+  }
+  pickerCtx.selectedDays = Array.from(new Set(picked)).sort();
+  renderPickerView();
+};
+
+window.applyPickerDayPreset = function(preset) {
+  if (!pickerCtx) return;
+  const win = pickerCtx.dayWindow || [];
+  if (!win.length) return;
+  if (preset === "all") {
+    pickerCtx.selectedDays = [...win];
+  } else if (preset === "weekdays") {
+    const wkdays = win.filter(d => getDowIndex(d) < 5);
+    pickerCtx.selectedDays = wkdays.length ? wkdays : [pickerCtx.iso];
+  } else {
+    pickerCtx.selectedDays = [pickerCtx.iso];
+  }
+  renderPickerView();
+};
+
+window.togglePickerWeek = function(wkIdx) {
+  if (!pickerCtx) return;
+  const win = pickerCtx.dayWindow || [];
+  const wkDays = win.slice(wkIdx * 7, wkIdx * 7 + 7);
+  if (!wkDays.length) return;
+  const allOn = wkDays.every(d => pickerCtx.selectedDays.includes(d));
+  if (allOn) {
+    const remaining = pickerCtx.selectedDays.filter(d => !wkDays.includes(d));
+    pickerCtx.selectedDays = remaining.length ? remaining : [pickerCtx.iso];
+  } else {
+    pickerCtx.selectedDays = Array.from(new Set([...pickerCtx.selectedDays, ...wkDays])).sort();
+  }
   renderPickerView();
 };
 
@@ -546,7 +702,7 @@ window.togglePickerDay = function(dIso) {
   if (!pickerCtx) return;
   const idx = pickerCtx.selectedDays.indexOf(dIso);
   if (idx >= 0) {
-    if (pickerCtx.selectedDays.length <= 1) return; // Always keep at least 1 day
+    if (pickerCtx.selectedDays.length <= 1) return;
     pickerCtx.selectedDays.splice(idx, 1);
   } else {
     pickerCtx.selectedDays.push(dIso);
@@ -568,7 +724,7 @@ window.togglePickerPerson = function(personKey) {
   pickerCtx.peopleCustomized = true;
   const idx = pickerCtx.selectedPeople.indexOf(personKey);
   if (idx >= 0) {
-    if (pickerCtx.selectedPeople.length <= 1) return; // Always keep at least 1 person
+    if (pickerCtx.selectedPeople.length <= 1) return;
     pickerCtx.selectedPeople.splice(idx, 1);
   } else {
     pickerCtx.selectedPeople.push(personKey);
@@ -577,13 +733,13 @@ window.togglePickerPerson = function(personKey) {
   renderPickerView();
 };
 
-function applyMealAssignment(targetDays, slot, primaryIso, primaryPk, primaryIdx, rid, sideIds, peopleToAssign, overwriteConflicts) {
+function applyMealAssignment(targetDays, slot, primaryIso, primaryPk, primaryIdx, rid, sideIds, peopleToAssign, overwriteConflicts, isQuickAdd = false) {
   targetDays.forEach(dIso => {
     if (!app.days[dIso]) app.days[dIso] = emptyDayRecord();
     if (!app.days[dIso]._cleared) app.days[dIso]._cleared = {};
 
     peopleToAssign.forEach(pk => {
-      const isPrimaryTarget = pk === primaryPk && dIso === primaryIso;
+      const isPrimaryTarget = !isQuickAdd && pk === primaryPk && dIso === primaryIso;
       const defaultPort = (!isPrimaryTarget) ? suggestedPortionsForPerson(rid, pk) : 1;
 
       if (slot === "Snack") {
@@ -623,25 +779,23 @@ function applyMealAssignment(targetDays, slot, primaryIso, primaryPk, primaryIdx
   });
 
   if (app.autoFit) {
-    const affectedWeeks = new Set(targetDays.map(dIso => getMondayIso(dIso)));
-    affectedWeeks.forEach(mon => balancePortionsForDates(getWeekDates(mon)));
+    balancePortionsForDates(getActiveSessionDates());
   }
 }
 
 window.confirmPickerMealBuilder = function() {
   if (!pickerCtx || !pickerCtx.selectedMealId) return;
 
-  const { iso, slot, pk, idx, selectedMealId, selectedSideIds, selectedDays, selectedPeople } = pickerCtx;
+  const { iso, slot, pk, idx, quickAdd, selectedMealId, selectedSideIds, selectedDays, selectedPeople } = pickerCtx;
   const targetDays = [...selectedDays];
   const peopleToAssign = [...selectedPeople];
   const sideIds = [...selectedSideIds];
 
-  // Check if any non-primary target slot already has a different meal
   const conflicts = [];
   if (slot !== "Snack") {
     targetDays.forEach(dIso => {
       peopleToAssign.forEach(personKey => {
-        const isPrimaryTarget = personKey === pk && dIso === iso;
+        const isPrimaryTarget = !quickAdd && personKey === pk && dIso === iso;
         const existing = app.days?.[dIso]?.[slot]?.[personKey];
         if (!isPrimaryTarget && existing?.recipeId && existing.recipeId !== selectedMealId) {
           conflicts.push(`${displayPersonName(personKey)} (${formatHumanDate(dIso)})`);
@@ -661,7 +815,7 @@ window.confirmPickerMealBuilder = function() {
       `Replace Existing ${slot}?`,
       `Existing ${slot.toLowerCase()} meals found for ${preview}. Replace them with this meal?`,
       () => {
-        applyMealAssignment(targetDays, slot, iso, pk, idx, selectedMealId, sideIds, peopleToAssign, true);
+        applyMealAssignment(targetDays, slot, iso, pk, idx, selectedMealId, sideIds, peopleToAssign, true, quickAdd);
         persist();
         renderPlanner();
         toast(successMsg);
@@ -670,7 +824,7 @@ window.confirmPickerMealBuilder = function() {
     return;
   }
 
-  applyMealAssignment(targetDays, slot, iso, pk, idx, selectedMealId, sideIds, peopleToAssign, true);
+  applyMealAssignment(targetDays, slot, iso, pk, idx, selectedMealId, sideIds, peopleToAssign, true, quickAdd);
   closeMealPicker();
   persist();
   renderPlanner();

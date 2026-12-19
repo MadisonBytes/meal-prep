@@ -262,13 +262,13 @@ html.keyboard-open .sheet-footer {
 .picker-option.selected { border-color: var(--accent-blue); background: rgba(0, 122, 255, 0.08); }
 
 /* =====================================================================
-   CHICK-FIL-A STYLE 3-STEP MEAL BUILDER
+   3-STEP MEAL BUILDER (APP COLORS + MOBILE-FIRST POLISH)
    ===================================================================== */
 .cfa-sheet {
-  --cfa-red: #dd0031;
-  --cfa-red-dark: #b80028;
-  --cfa-red-soft: rgba(221, 0, 49, 0.08);
-  --cfa-red-border: rgba(221, 0, 49, 0.28);
+  --cfa-accent: var(--accent-blue);
+  --cfa-accent-dark: #0062cc;
+  --cfa-accent-soft: rgba(0, 122, 255, 0.09);
+  --cfa-accent-border: rgba(0, 122, 255, 0.30);
 }
 
 .cfa-sheet-header {
@@ -332,15 +332,15 @@ html.keyboard-open .sheet-footer {
 }
 
 .cfa-step-pill.active {
-  background: var(--cfa-red);
-  border-color: var(--cfa-red);
+  background: var(--cfa-accent);
+  border-color: var(--cfa-accent);
   color: #ffffff;
 }
 
 .cfa-step-pill.done {
-  background: var(--cfa-red-soft);
-  border-color: var(--cfa-red-border);
-  color: var(--cfa-red-dark);
+  background: var(--cfa-accent-soft);
+  border-color: var(--cfa-accent-border);
+  color: var(--cfa-accent-dark);
 }
 
 .cfa-step-num {
@@ -362,7 +362,7 @@ html.keyboard-open .sheet-footer {
 }
 
 .cfa-step-pill.done .cfa-step-num {
-  background: var(--cfa-red);
+  background: var(--cfa-accent);
   color: #ffffff;
 }
 
@@ -464,8 +464,8 @@ html.keyboard-open .sheet-footer {
 }
 
 .cfa-menu-card.selected {
-  border-color: var(--cfa-red);
-  background: #fff8f9;
+  border-color: var(--cfa-accent);
+  background: #f4f9ff;
 }
 
 .cfa-menu-card-main {
@@ -538,7 +538,7 @@ html.keyboard-open .sheet-footer {
   padding: 4px 6px;
   font-size: 12.5px;
   font-weight: 700;
-  color: var(--cfa-red);
+  color: var(--cfa-accent);
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -565,8 +565,8 @@ html.keyboard-open .sheet-footer {
 }
 
 .cfa-side-card.selected {
-  border-color: var(--cfa-red);
-  background: #fff8f9;
+  border-color: var(--cfa-accent);
+  background: #f4f9ff;
 }
 
 .cfa-check-circle {
@@ -586,8 +586,8 @@ html.keyboard-open .sheet-footer {
 
 .cfa-side-card.selected .cfa-check-circle,
 .cfa-person-card.selected .cfa-check-circle {
-  background: var(--cfa-red);
-  border-color: var(--cfa-red);
+  background: var(--cfa-accent);
+  border-color: var(--cfa-accent);
   color: #ffffff;
 }
 
@@ -638,7 +638,7 @@ html.keyboard-open .sheet-footer {
   border-radius: 50%;
   border: none;
   background: var(--bg-surface);
-  color: var(--cfa-red);
+  color: var(--cfa-accent);
   font-size: 20px;
   font-weight: 700;
   line-height: 1;
@@ -667,6 +667,66 @@ html.keyboard-open .sheet-footer {
   color: var(--text-primary);
 }
 
+.cfa-quick-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cfa-preset-chip {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--separator);
+  background: var(--bg-grouped);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.cfa-preset-chip:active {
+  transform: scale(0.96);
+}
+
+.cfa-preset-chip.active {
+  background: var(--cfa-accent-soft);
+  border-color: var(--cfa-accent-border);
+  color: var(--cfa-accent-dark);
+}
+
+.cfa-week-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cfa-week-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cfa-week-block-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.cfa-week-toggle-btn {
+  background: none;
+  border: none;
+  padding: 2px 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--cfa-accent);
+  font-family: inherit;
+  cursor: pointer;
+}
+
 .cfa-day-pills {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -674,11 +734,12 @@ html.keyboard-open .sheet-footer {
 }
 
 .cfa-day-pill {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 7px 2px;
+  padding: 7px 2px 6px;
   border-radius: 12px;
   border: 1.5px solid var(--separator);
   background: var(--bg-grouped);
@@ -687,6 +748,10 @@ html.keyboard-open .sheet-footer {
   cursor: pointer;
   gap: 1px;
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.cfa-day-pill:active {
+  transform: scale(0.95);
 }
 
 .cfa-day-pill .dow {
@@ -701,14 +766,33 @@ html.keyboard-open .sheet-footer {
   font-weight: 800;
 }
 
+.cfa-day-pill .day-has-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  opacity: 0.6;
+  margin-top: 2px;
+}
+
 .cfa-day-pill.active {
-  background: var(--cfa-red);
-  border-color: var(--cfa-red);
+  background: var(--cfa-accent);
+  border-color: var(--cfa-accent);
   color: #ffffff;
 }
 
-.cfa-day-pill.primary-day {
-  box-shadow: 0 0 0 2px rgba(221, 0, 49, 0.22);
+.cfa-day-pill.active .day-has-dot {
+  background: rgba(255, 255, 255, 0.85);
+  opacity: 1;
+}
+
+.cfa-day-pill.primary-day:not(.active) {
+  border-color: var(--cfa-accent);
+  color: var(--cfa-accent);
+}
+
+.cfa-day-pill.primary-day.active {
+  box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.24);
 }
 
 .cfa-person-grid {
@@ -762,7 +846,7 @@ html.keyboard-open .sheet-footer {
   padding: 0 18px;
   border-radius: var(--r-full);
   border: none;
-  background: var(--cfa-red);
+  background: var(--cfa-accent);
   color: #ffffff;
   font-size: 15px;
   font-weight: 800;
@@ -772,13 +856,13 @@ html.keyboard-open .sheet-footer {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  box-shadow: 0 4px 14px rgba(221, 0, 49, 0.28);
+  box-shadow: 0 4px 14px rgba(0, 122, 255, 0.28);
   transition: transform 0.1s ease, background 0.14s ease;
 }
 
 .cfa-cta-btn:active {
   transform: scale(0.985);
-  background: var(--cfa-red-dark);
+  background: var(--cfa-accent-dark);
 }
 
 .cfa-cta-pill {

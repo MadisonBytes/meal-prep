@@ -2,7 +2,7 @@ import { signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/f
 import { doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { DEVICE_ID, GEMINI_KEY_STORAGE, KEY, PASSWORD_UNLOCKED_KEY, SHARED_DOC_ID, auth, db } from "./config.js";
 import { toast } from "./utils.js";
-import { addDaysIso, currentMondayIso, getDowIndex, getMondayIso, getWeekDates, todayIso } from "./dates.js";
+import { addDaysIso, currentMondayIso, formatSessionRange, getDowIndex, getMondayIso, getSessionDates, getWeekDates, todayIso } from "./dates.js";
 import { defaultWeeklyTemplate, emptyDayRecord, getPersonSlotList, hydrateRecipe, normalizeWeeklyTemplate, sampleRecipes, sanitizeDayRecord } from "./models.js";
 import { renderCurrentTab } from "./navigation.js";
 
@@ -17,11 +17,42 @@ let cloudConnected = false;
 let hasPendingLocalSave = false;
 let lastSyncError = "";
 
+export function createSessionRecord({ id, name, startDate, weeks = 1 } = {}) {
+  const mon = getMondayIso(startDate || currentMondayIso);
+  const wks = Math.max(1, Math.min(8, Math.round(Number(weeks) || 1)));
+  const cleanName = String(name || "").trim() || formatSessionRange(mon, wks);
+  return {
+    id: String(id || `sess_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
+    name: cleanName,
+    startDate: mon,
+    weeks: wks
+  };
+}
+
+function defaultSessions(fallbackMon = currentMondayIso) {
+  const mon = getMondayIso(fallbackMon || currentMondayIso);
+  return [createSessionRecord({ id: `sess_default_${mon}`, startDate: mon, weeks: 1 })];
+}
+
+function normalizeSessions(raw, fallbackMon = currentMondayIso) {
+  const list = Array.isArray(raw) ? raw : [];
+  const valid = list
+    .filter(s => s && typeof s === "object" && s.startDate)
+    .map(s => createSessionRecord(s));
+  if (valid.length) return valid;
+  return defaultSessions(fallbackMon);
+}
+
+const initialSessions = defaultSessions(currentMondayIso);
+
 export let app = {
   tab: "planner",
+  plannerView: "list",
+  sessions: initialSessions,
+  activeSessionId: initialSessions[0].id,
   activeWeekStart: currentMondayIso,
   selectedDayIso: todayIso,
-  batchScope: { mode: "1w", customStart: currentMondayIso, customEnd: addDaysIso(currentMondayIso, 13) },
+  batchScope: { mode: "session", customStart: currentMondayIso, customEnd: addDaysIso(currentMondayIso, 13) },
   autoFit: false,
   people: {
     p1: {
@@ -67,11 +98,23 @@ export function normalizeState(cand) {
     ? rawRecipes.filter(r => r && typeof r === "object").map(hydrateRecipe)
     : sampleRecipes();
 
+  const fallbackMon = getMondayIso(d.activeWeekStart || currentMondayIso);
+  const sessions = normalizeSessions(d.sessions, fallbackMon);
+  const activeSession = sessions.find(s => s.id === d.activeSessionId) || sessions[0];
+  const sessionDates = getSessionDates(activeSession.startDate, activeSession.weeks);
+  const rawSelDay = /^\d{4}-\d{2}-\d{2}$/.test(String(d.selectedDayIso || "")) ? String(d.selectedDayIso) : "";
+  const selectedDayIso = sessionDates.includes(rawSelDay)
+    ? rawSelDay
+    : (sessionDates.includes(todayIso) ? todayIso : sessionDates[0]);
+
   return {
     tab: validTab,
-    activeWeekStart: getMondayIso(d.activeWeekStart || currentMondayIso),
-    selectedDayIso: /^\d{4}-\d{2}-\d{2}$/.test(String(d.selectedDayIso || "")) ? String(d.selectedDayIso) : getMondayIso(d.activeWeekStart || currentMondayIso),
-    batchScope: (d.batchScope && typeof d.batchScope === "object") ? d.batchScope : { mode: "1w", customStart: currentMondayIso, customEnd: addDaysIso(currentMondayIso, 13) },
+    plannerView: d.plannerView === "day" ? "day" : "list",
+    sessions,
+    activeSessionId: activeSession.id,
+    activeWeekStart: activeSession.startDate,
+    selectedDayIso,
+    batchScope: (d.batchScope && typeof d.batchScope === "object") ? d.batchScope : { mode: "session", customStart: activeSession.startDate, customEnd: sessionDates[sessionDates.length - 1] },
     autoFit: Boolean(d.autoFit),
     people: { p1: p1Raw, p2: p2Raw },
     recipes,
@@ -84,6 +127,21 @@ export function normalizeState(cand) {
       viewMode: d.groceryPrefs?.viewMode === "compact" ? "compact" : "detailed"
     }
   };
+}
+
+export function getActiveSession() {
+  if (!Array.isArray(app.sessions) || !app.sessions.length) {
+    app.sessions = defaultSessions(app.activeWeekStart || currentMondayIso);
+  }
+  const found = app.sessions.find(s => s.id === app.activeSessionId);
+  if (found) return found;
+  app.activeSessionId = app.sessions[0].id;
+  return app.sessions[0];
+}
+
+export function getActiveSessionDates() {
+  const s = getActiveSession();
+  return getSessionDates(s.startDate, s.weeks);
 }
 
 export function getGeminiKey() { return (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); }
@@ -128,7 +186,7 @@ function applyRemoteState(remoteState, applyPins = false) {
     app.tab = curTab;
     app.batchScope = curScope;
     if (applyPins) {
-      applyPinnedTemplatesForDates(getWeekDates(app.activeWeekStart));
+      applyPinnedTemplatesForDates(getActiveSessionDates());
     }
     try { localStorage.setItem(KEY, JSON.stringify(app)); } catch (_) {}
   } finally {
@@ -159,6 +217,8 @@ async function pushCloud() {
       updatedAt: new Date().toISOString(),
       updatedBy: DEVICE_ID,
       state: {
+        sessions: app.sessions,
+        activeSessionId: app.activeSessionId,
         activeWeekStart: app.activeWeekStart,
         selectedDayIso: app.selectedDayIso,
         autoFit: app.autoFit,

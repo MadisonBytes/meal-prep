@@ -75,48 +75,25 @@
   <!-- Main Workspace -->
   <main class="page">
 
-    <!-- 1. CALENDAR -->
+    <!-- 1. CALENDAR (MEAL PREP SESSIONS) -->
     <section id="sec-planner" class="stack">
-      <!-- Daily & Weekly Calorie Progress -->
-      <div id="calendar-calorie-summary" class="ios-card num"></div>
+      <!-- Active Session Bar -->
+      <div id="session-bar" class="session-bar no-print"></div>
 
-      <!-- Week Switcher, Day Strip & Action Controls -->
-      <div class="ios-card no-print">
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-          <div style="display:flex; align-items:center; gap:6px;">
-            <button type="button" class="btn btn-sm" onclick="stepWeek(-1)" aria-label="Previous week">‹</button>
-            <button type="button" class="btn btn-sm" onclick="jumpToCurrentWeek()">Today</button>
-            <button type="button" class="btn btn-sm" onclick="stepWeek(1)" aria-label="Next week">›</button>
-          </div>
-          <strong id="active-week-range-label" class="num" style="font-size:13px; color:var(--text-secondary);"></strong>
-        </div>
+      <!-- Per-Person Calorie Summary -->
+      <div id="calendar-calorie-summary" class="ios-card cal-summary-card num"></div>
 
-        <!-- iOS 7-Day Horizontal Selector -->
-        <div id="ios-day-strip" class="ios-day-strip"></div>
+      <!-- View Switcher & Week Filter -->
+      <div id="planner-view-controls" class="planner-view-controls no-print"></div>
 
-        <!-- Auto-Fit, Fill Empty, Balance Portions & Copy Toolbar -->
-        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:12px; padding-top:12px; border-top:0.5px solid var(--separator);">
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm" onclick="smartFillEmpty()">Fill Empty</button>
-            <button type="button" class="btn btn-sm btn-tint-indigo" onclick="balanceWeekPortions()">Balance</button>
-            <button type="button" class="btn btn-sm btn-tint-blue" onclick="openCopyDialog()">Copy</button>
-          </div>
+      <!-- Quick List View (Session Overview) -->
+      <div id="session-list-view" class="session-list-view"></div>
 
-          <div style="display:flex; align-items:center; gap:8px;">
-            <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; font-weight:600; color:var(--text-secondary); cursor:pointer;">
-              <input type="checkbox" id="autofit-checkbox" style="width:16px; height:16px; accent-color:var(--accent-blue);" onchange="toggleAutoFit(this.checked)" />
-              <span>Auto-Fit</span>
-            </label>
-            <button type="button" class="btn btn-sm btn-danger-tint" onclick="clearCurrentWeek()">Clear</button>
-          </div>
-        </div>
+      <!-- Focused Day Detail View -->
+      <div id="session-day-view" class="session-day-view hidden">
+        <div id="session-day-nav" class="ios-card no-print"></div>
+        <div id="mobile-day-agenda" class="mobile-day-agenda"></div>
       </div>
-
-      <!-- Mobile-First Daily Agenda Cards -->
-      <div id="mobile-day-agenda" class="mobile-day-agenda"></div>
-
-      <!-- Desktop Full-Week Table -->
-      <div id="weeks-container" class="desktop-week-grid-wrap"></div>
     </section>
 
     <!-- 2. GROCERY LIST -->
@@ -192,18 +169,10 @@
             <svg class="cfa-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             <input type="search" id="r-search" class="control cfa-search-input" placeholder="Search recipes or ingredients…" enterkeyhint="search" oninput="renderRecipes()" />
           </div>
-          <button type="button" class="btn btn-sm btn-danger-tint" onclick="clearAllRecipes()" title="Clear all recipes">Clear</button>
         </div>
         <div class="recipes-action-row">
           <button type="button" class="btn btn-blue" style="flex:1;" onclick="openRecipeForm()">+ New Recipe</button>
           <button type="button" class="btn btn-tint-indigo" style="flex:1;" onclick="openAgentSheet()">✦ Recipe Agent</button>
-        </div>
-        <div class="recipes-json-row">
-          <button type="button" class="btn btn-sm" style="flex:1;" onclick="downloadRecipesJson()">↓ Download JSON</button>
-          <label class="btn btn-sm file-trigger" style="flex:1;">
-            ↑ Upload JSON
-            <input type="file" accept=".json,application/json" onchange="uploadRecipesJson(event)" />
-          </label>
         </div>
         <div id="r-cat-pills" class="cfa-cat-pills"></div>
       </div>
@@ -532,6 +501,34 @@
       <div class="subpage-body cfa-sheet-body" id="picker-step-content"></div>
 
       <div id="picker-footer" class="subpage-footer cfa-sheet-footer hidden"></div>
+    </div>
+  </div>
+
+  <!-- Meal Prep Sessions Manager Sheet -->
+  <div id="session-manager-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'session-manager-backdrop')">
+    <div class="sheet" style="max-width:520px;">
+      <div class="sheet-header">
+        <div class="sheet-grabber"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <h3 id="session-sheet-title" style="margin:0; font-size:17px; font-weight:700;">Meal Prep Sessions</h3>
+          <button type="button" class="btn btn-sm" onclick="closeSheet('session-manager-backdrop')">Done</button>
+        </div>
+      </div>
+      <div id="session-manager-body" class="sheet-body stack"></div>
+    </div>
+  </div>
+
+  <!-- Session Tools Action Sheet -->
+  <div id="session-actions-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'session-actions-backdrop')">
+    <div class="sheet" style="max-width:440px;">
+      <div class="sheet-header">
+        <div class="sheet-grabber"></div>
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <h3 style="margin:0; font-size:17px; font-weight:700;">Session Actions</h3>
+          <button type="button" class="btn btn-sm" onclick="closeSheet('session-actions-backdrop')">Done</button>
+        </div>
+      </div>
+      <div id="session-actions-body" class="sheet-body stack" style="gap:10px;"></div>
     </div>
   </div>
 

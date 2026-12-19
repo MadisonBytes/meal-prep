@@ -35,6 +35,19 @@ export function getWeekDates(mondayIso) {
   return Array.from({ length: 7 }, (_, i) => addDaysIso(mondayIso, i));
 }
 
+export function getSessionDates(startMondayIso, weeks = 1) {
+  const count = Math.max(1, Math.min(8, Math.round(Number(weeks) || 1)));
+  const mon = getMondayIso(startMondayIso);
+  return Array.from({ length: count * 7 }, (_, i) => addDaysIso(mon, i));
+}
+
+export function formatSessionRange(startMondayIso, weeks = 1, includeYear = false) {
+  const count = Math.max(1, Math.min(8, Math.round(Number(weeks) || 1)));
+  const mon = getMondayIso(startMondayIso);
+  const end = addDaysIso(mon, count * 7 - 1);
+  return `${formatHumanDate(mon)} – ${formatHumanDate(end, includeYear)}`;
+}
+
 export function getDowIndex(iso) {
   return (parseIsoDate(iso).getDay() + 6) % 7; // 0 = Monday .. 6 = Sunday
 }
