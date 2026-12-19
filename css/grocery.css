@@ -114,6 +114,86 @@
   color: var(--text-muted);
 }
 
+.grocery-view-toggle {
+  min-width: 210px;
+}
+
+.aisle-card-compact {
+  padding: 12px 14px;
+}
+
+.grocery-compact-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.grocery-compact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 2px;
+  border-bottom: 0.5px solid var(--separator);
+  cursor: pointer;
+}
+
+.grocery-compact-row:last-child {
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+
+.grocery-compact-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.grocery-compact-left input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent-blue);
+  flex-shrink: 0;
+}
+
+.grocery-compact-left .item-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grocery-compact-row.done .item-title,
+.grocery-compact-row.done .grocery-compact-qty {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.grocery-compact-row.is-covered .item-title {
+  color: var(--text-muted);
+}
+
+.grocery-compact-qty {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--p1-deep);
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.grocery-compact-qty.covered {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--bg-surface);
+  padding: 2px 7px;
+  border-radius: var(--r-full);
+}
+
 .pantry-pill {
   display: inline-flex;
   align-items: center;
@@ -199,3 +279,49 @@
 
 .portion-person-card.p1 { border-left: 4px solid var(--p1); }
 .portion-person-card.p2 { border-left: 4px solid var(--p2); }
+
+.prep-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.prep-card-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.prep-chevron {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-full);
+  background: var(--bg-fill-secondary);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 700;
+  transition: transform 0.18s ease, background 0.14s ease;
+  transform: rotate(-90deg);
+}
+
+.prep-chevron.open {
+  transform: rotate(0deg);
+  background: rgba(0, 122, 255, 0.12);
+  color: var(--accent-blue);
+}
+
+.prep-expanded-details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+  border-top: 0.5px solid var(--separator);
+}

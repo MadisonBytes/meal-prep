@@ -1,27 +1,80 @@
+import { PREP_STAGE_MAP } from "./config.js";
 import { esc } from "./utils.js";
 import { renderScopeBar } from "./navigation.js";
 import { displayPersonName, macrosForPortions } from "./calendar.js";
 import { batchDemandForScope, readoutFor, toNorm } from "./grocery.js";
 
 /* =====================================================================
-   PREP DAY & PORTION GUIDE (NO PER-PERSON INGREDIENT LIST)
+   PREP DAY & PORTION GUIDE (COLLAPSED BY DEFAULT, STAGED DIRECTIONS)
    ===================================================================== */
+const expandedPrepIds = new Set();
+
+window.togglePrepCard = function(recipeId) {
+  if (expandedPrepIds.has(recipeId)) expandedPrepIds.delete(recipeId);
+  else expandedPrepIds.add(recipeId);
+  renderPortions();
+};
+
+window.toggleAllPrepCards = function() {
+  const batches = batchDemandForScope();
+  const allExpanded = batches.length > 0 && batches.every(b => expandedPrepIds.has(b.recipe.id));
+  expandedPrepIds.clear();
+  if (!allExpanded) {
+    batches.forEach(b => expandedPrepIds.add(b.recipe.id));
+  }
+  renderPortions();
+};
+
+export function renderStagesListHtml(stages) {
+  if (!Array.isArray(stages) || !stages.length) return "";
+  return `
+    <div class="stage-timeline-list">
+      ${stages.map((st, idx) => {
+        const meta = PREP_STAGE_MAP[st.station] || PREP_STAGE_MAP.mix;
+        const dur = st.durationMin > 0 ? `<span class="stage-meta-pill num">${st.durationMin} min</span>` : "";
+        const mode = `<span class="stage-meta-pill ${st.active ? "active-work" : "passive-work"}">${st.active ? "Active" : "Passive"}</span>`;
+        return `
+          <div class="stage-timeline-row">
+            <span class="stage-step-num num">${idx + 1}</span>
+            <span class="stage-station-badge" style="background:${meta.bg}; color:${meta.text}; border-color:${meta.color}33;">
+              <span>${meta.icon}</span><span>${esc(meta.label)}</span>
+            </span>
+            <div class="stage-step-body">
+              <div class="stage-step-text">${esc(st.instruction || "—")}</div>
+              <div class="stage-step-meta">${dur}${mode}</div>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
 export function renderPortions() {
   renderScopeBar("portions-scope-bar");
   const batches = batchDemandForScope();
+  const toggleBtn = document.getElementById("portions-toggle-all-btn");
+
   if (!batches.length) {
     document.getElementById("portions-empty").classList.remove("hidden");
     document.getElementById("portions-content").classList.add("hidden");
+    if (toggleBtn) toggleBtn.classList.add("hidden");
     return;
   }
 
   document.getElementById("portions-empty").classList.add("hidden");
   document.getElementById("portions-content").classList.remove("hidden");
+  if (toggleBtn) {
+    toggleBtn.classList.remove("hidden");
+    const allExpanded = batches.every(b => expandedPrepIds.has(b.recipe.id));
+    toggleBtn.textContent = allExpanded ? "Collapse All" : "Expand All";
+  }
 
   const p1n = displayPersonName("p1"), p2n = displayPersonName("p2");
 
   document.getElementById("portions-content").innerHTML = batches.map(b => {
     const r = b.recipe;
+    const isExpanded = expandedPrepIds.has(r.id);
     const srv = r.servings > 0 ? r.servings : 1;
     const mult = b.batchMult || Math.max(1, Math.ceil((b.totalSrv / srv) - 1e-6));
     const batchTotalSrv = mult * srv;
@@ -55,36 +108,45 @@ export function renderPortions() {
       `;
     };
 
+    const hasStages = Array.isArray(r.stages) && r.stages.length > 0;
+    const totalStageMin = hasStages ? r.stages.reduce((acc, st) => acc + (Number(st.durationMin) || 0), 0) : 0;
+
     return `
-      <div class="prep-guide-card">
-        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:flex-start; gap:8px;">
-          <div>
-            <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
+      <div class="prep-guide-card ${isExpanded ? "is-expanded" : "is-collapsed"}">
+        <div class="prep-card-header" onclick="togglePrepCard('${esc(r.id)}')" role="button" tabindex="0" aria-expanded="${isExpanded}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();togglePrepCard('${esc(r.id)}');}">
+          <div style="min-width:0; flex:1;">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:4px;">
               <span class="cat-pill">${esc(r.category)}</span>
               <span class="cat-pill num">${mult}× recipe batch (${Number(batchTotalSrv.toFixed(2))} batch srv${Math.abs(batchTotalSrv - b.totalSrv) > 0.02 ? ` • ${Number(b.totalSrv.toFixed(2))} scheduled` : ""})</span>
+              ${totalStageMin > 0 ? `<span class="cat-pill num">⏱ ${totalStageMin} min</span>` : ""}
             </div>
             <h3 style="margin:0; font-size:19px; font-weight:800;">${esc(r.name)}</h3>
           </div>
-          <button type="button" class="btn btn-sm btn-tint-blue no-print" onclick="openRecipeDetail('${r.id}')">Full Recipe</button>
-        </div>
-
-        <div class="prep-sub-block">
-          <div class="prep-sub-title">Step 1 — Total Batch Ingredients to Cook</div>
-          <ul class="batch-ing-list">${batchIngHtml || "<li>No ingredients listed.</li>"}</ul>
-        </div>
-
-        <div class="prep-sub-block">
-          <div class="prep-sub-title">Step 2 — Cooking Directions</div>
-          <div style="font-size:13.5px; white-space:pre-line; line-height:1.5;">${esc(r.steps || "Cook batch according to recipe and divide into containers.")}</div>
-        </div>
-
-        <div>
-          <div class="prep-sub-title" style="padding-left:2px;">Step 3 — Container Breakdown Per Person</div>
-          <div class="portion-person-grid">
-            ${renderPersonSplit("p1", p1n, b.p1Srv, b.p1Count)}
-            ${renderPersonSplit("p2", p2n, b.p2Srv, b.p2Count)}
+          <div class="prep-card-header-actions no-print">
+            <button type="button" class="btn btn-sm btn-tint-blue" onclick="event.stopPropagation(); openRecipeDetail('${esc(r.id)}')">Full Recipe</button>
+            <span class="prep-chevron ${isExpanded ? "open" : ""}" aria-hidden="true">▾</span>
           </div>
         </div>
+
+        <div class="portion-person-grid">
+          ${renderPersonSplit("p1", p1n, b.p1Srv, b.p1Count)}
+          ${renderPersonSplit("p2", p2n, b.p2Srv, b.p2Count)}
+        </div>
+
+        ${isExpanded ? `
+          <div class="prep-expanded-details">
+            <div class="prep-sub-block">
+              <div class="prep-sub-title">Total Batch Ingredients to Cook</div>
+              <ul class="batch-ing-list">${batchIngHtml || "<li>No ingredients listed.</li>"}</ul>
+            </div>
+
+            <div class="prep-sub-block">
+              <div class="prep-sub-title">${hasStages ? "Prep Stages & Cooking Directions" : "Cooking Directions"}</div>
+              ${hasStages ? renderStagesListHtml(r.stages) : ""}
+              ${r.steps ? `<div style="font-size:13.5px; white-space:pre-line; line-height:1.5; ${hasStages ? "margin-top:10px; padding-top:10px; border-top:0.5px solid var(--separator); color:var(--text-secondary);" : ""}">${esc(r.steps)}</div>` : (!hasStages ? `<div style="font-size:13.5px; color:var(--text-muted);">Cook batch according to recipe and divide into containers.</div>` : "")}
+            </div>
+          </div>
+        ` : ""}
       </div>
     `;
   }).join("");

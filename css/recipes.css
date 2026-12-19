@@ -219,3 +219,161 @@
   gap: 8px;
   box-shadow: var(--shadow-card);
 }
+
+/* =====================================================================
+   RECIPE PREP STAGES (CUT / MIX / BLEND / STOVE / OVEN)
+   ===================================================================== */
+.recipe-station-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.stage-mini-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: var(--r-full);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.stage-mini-time {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-left: 2px;
+}
+
+.stage-timeline-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stage-timeline-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  background: var(--bg-surface);
+  border: 0.5px solid var(--separator);
+  border-radius: 11px;
+  padding: 9px 10px;
+}
+
+.stage-step-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-fill-secondary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.stage-station-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--r-full);
+  border: 1px solid transparent;
+  font-size: 11.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.stage-step-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stage-step-text {
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.stage-step-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.stage-meta-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--bg-fill-secondary);
+  color: var(--text-secondary);
+}
+
+.stage-meta-pill.active-work {
+  background: rgba(0, 122, 255, 0.1);
+  color: var(--accent-blue);
+}
+
+.stage-meta-pill.passive-work {
+  background: var(--bg-fill);
+  color: var(--text-muted);
+}
+
+.stage-editor-card {
+  background: var(--bg-grouped);
+  border-radius: var(--r-md);
+  border-left: 4px solid var(--accent-blue);
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.stage-editor-top {
+  display: grid;
+  grid-template-columns: 118px 92px 96px auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.stage-min-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stage-min-input-wrap span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.stage-quick-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.stage-quick-btn {
+  flex: 1 1 auto;
+  background: var(--bg-grouped);
+}
+
+@media (max-width: 560px) {
+  .stage-editor-top {
+    grid-template-columns: 1fr 1fr;
+  }
+}

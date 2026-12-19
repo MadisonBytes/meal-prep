@@ -320,6 +320,13 @@ function buildGroupedGroceryByAisle(items) {
   return byAisle;
 }
 
+window.setGroceryViewMode = function(mode) {
+  if (!app.groceryPrefs) app.groceryPrefs = { mergedGroups: {}, customGroups: {}, viewMode: "detailed" };
+  app.groceryPrefs.viewMode = mode === "compact" ? "compact" : "detailed";
+  persist();
+  renderGrocery();
+};
+
 window.toggleGroceryGroupMerge = function(groupId) {
   if (!app.groceryPrefs) app.groceryPrefs = { mergedGroups: {}, customGroups: {} };
   app.groceryPrefs.mergedGroups[groupId] = !app.groceryPrefs.mergedGroups[groupId];
@@ -428,6 +435,23 @@ window.resetGroceryChecks = function() {
   toast("Unchecked all");
 };
 
+function renderCompactGroceryRow(row, isDone) {
+  const isCovered = row.buyBase <= 0.001;
+  const qtyHtml = isCovered
+    ? `<span class="grocery-compact-qty covered">Covered</span>`
+    : `<span class="grocery-compact-qty num">${esc(row.buyLabel)}</span>`;
+
+  return `
+    <label class="grocery-compact-row ${isDone ? "done" : ""} ${isCovered ? "is-covered" : ""}">
+      <span class="grocery-compact-left">
+        <input type="checkbox" ${isDone ? "checked" : ""} onchange="toggleGroceryCheck('${esc(row.id)}', this.checked)" />
+        <span class="item-title">${esc(row.name)}</span>
+      </span>
+      ${qtyHtml}
+    </label>
+  `;
+}
+
 function renderSingleGroceryRow(row, isDone, indent = false) {
   const units = MEASURE_UNITS.filter(u => UNIT_META[u].family === row.primaryFamily);
   const unitOptions = units.length ? units : MEASURE_UNITS;
@@ -461,6 +485,11 @@ function renderSingleGroceryRow(row, isDone, indent = false) {
 
 export function renderGrocery() {
   renderScopeBar("grocery-scope-bar");
+  const viewMode = app.groceryPrefs?.viewMode === "compact" ? "compact" : "detailed";
+  document.querySelectorAll("#grocery-view-seg .ios-seg-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.mode === viewMode);
+  });
+
   const scopeKey = getActiveBatchRange().key;
   const checks = getScopedMap(app.checkedByScope, scopeKey);
   const items = computeGroceryItems();
@@ -497,6 +526,37 @@ export function renderGrocery() {
 
   const aislesHtml = AISLES.filter(a => byAisle[a]?.length).map(a => {
     const groups = byAisle[a];
+
+    if (viewMode === "compact") {
+      let aisleItemCount = 0;
+      const rowsHtml = groups.map(g => {
+        if (g.isMerged && g.mergedRow) {
+          totalRows++;
+          aisleItemCount++;
+          if (g.mergedRow.buyBase <= 0.001) coveredCount++;
+          return renderCompactGroceryRow(g.mergedRow, Boolean(checks[g.mergedRow.id]));
+        }
+        return g.items.map(it => {
+          totalRows++;
+          aisleItemCount++;
+          if (it.buyBase <= 0.001) coveredCount++;
+          return renderCompactGroceryRow(it, Boolean(checks[it.id]));
+        }).join("");
+      }).join("");
+
+      return `
+        <div class="aisle-card aisle-card-compact">
+          <div class="aisle-header">
+            <h4>${esc(a)}</h4>
+            <span class="num" style="font-size:11.5px; color:var(--text-muted); font-weight:700;">${aisleItemCount} item${aisleItemCount === 1 ? "" : "s"}</span>
+          </div>
+          <div class="grocery-compact-list">
+            ${rowsHtml}
+          </div>
+        </div>
+      `;
+    }
+
     const groupsHtml = groups.map(g => {
       if (!g.isMulti) {
         const it = g.items[0];

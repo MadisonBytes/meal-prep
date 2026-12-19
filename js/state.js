@@ -35,7 +35,8 @@ export let app = {
   checkedByScope: {},
   groceryPrefs: {
     mergedGroups: {},   // groupId -> boolean
-    customGroups: {}    // cleanedBaseKey -> customGroupLabel
+    customGroups: {},   // cleanedBaseKey -> customGroupLabel
+    viewMode: "detailed" // "detailed" | "compact"
   }
 };
 
@@ -66,7 +67,8 @@ export function normalizeState(cand) {
     checkedByScope: (d.checkedByScope && typeof d.checkedByScope === "object") ? d.checkedByScope : {},
     groceryPrefs: {
       mergedGroups: (d.groceryPrefs?.mergedGroups && typeof d.groceryPrefs.mergedGroups === "object") ? d.groceryPrefs.mergedGroups : {},
-      customGroups: (d.groceryPrefs?.customGroups && typeof d.groceryPrefs.customGroups === "object") ? d.groceryPrefs.customGroups : {}
+      customGroups: (d.groceryPrefs?.customGroups && typeof d.groceryPrefs.customGroups === "object") ? d.groceryPrefs.customGroups : {},
+      viewMode: d.groceryPrefs?.viewMode === "compact" ? "compact" : "detailed"
     }
   };
 }

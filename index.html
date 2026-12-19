@@ -123,7 +123,10 @@
     <section id="sec-grocery" class="hidden">
       <div class="prep-container">
         <div class="section-toolbar no-print">
-          <span style="font-size:13px; color:var(--text-muted); font-weight:500;">Grouped related ingredients with multi-unit conversions &amp; pantry tracking</span>
+          <div class="ios-segmented grocery-view-toggle" id="grocery-view-seg" role="tablist" aria-label="Grocery list view">
+            <button type="button" class="ios-seg-btn active" data-mode="detailed" onclick="setGroceryViewMode('detailed')">Detailed</button>
+            <button type="button" class="ios-seg-btn" data-mode="compact" onclick="setGroceryViewMode('compact')">Simple List</button>
+          </div>
           <div style="display:flex; flex-wrap:wrap; gap:6px;">
             <button type="button" class="btn btn-sm btn-tint-blue" onclick="copyGroceryList()">Copy List</button>
             <button type="button" class="btn btn-sm" onclick="clearOnHandQuantities()">Clear Have</button>
@@ -162,6 +165,13 @@
     <!-- 3. PREP DAY & PORTION GUIDE -->
     <section id="sec-portions" class="hidden">
       <div class="prep-container">
+        <div class="section-toolbar no-print">
+          <span style="font-size:13px; color:var(--text-muted); font-weight:500;">Tap a recipe to expand batch ingredients &amp; cooking stages</span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-sm" id="portions-toggle-all-btn" onclick="toggleAllPrepCards()">Expand All</button>
+          </div>
+        </div>
+
         <!-- Multi-Week Batch Window Selector -->
         <div id="portions-scope-bar" class="scope-bar no-print"></div>
 
@@ -394,9 +404,29 @@
           </button>
         </div>
 
+        <div style="margin-bottom:14px;">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px;">
+            <label style="font-size:12px; font-weight:700; color:var(--text-secondary);">
+              Prep Stages (Stations for Prep Day)
+            </label>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span id="f-stages-summary" class="num" style="font-size:11.5px; font-weight:700; color:var(--text-muted);">0 min total</span>
+              <button type="button" class="btn btn-xs" onclick="autoSplitStagesFromSteps()" title="Convert directions text below into prep stages">Split from Notes</button>
+            </div>
+          </div>
+          <div id="f-stages" class="stack" style="gap:8px;"></div>
+          <div class="stage-quick-add-row">
+            <button type="button" class="btn btn-xs stage-quick-btn" onclick="addStageField({ station: 'cut' })">+ 🔪 Cut</button>
+            <button type="button" class="btn btn-xs stage-quick-btn" onclick="addStageField({ station: 'mix' })">+ 🥣 Mix</button>
+            <button type="button" class="btn btn-xs stage-quick-btn" onclick="addStageField({ station: 'blend' })">+ 🌀 Blend</button>
+            <button type="button" class="btn btn-xs stage-quick-btn" onclick="addStageField({ station: 'stove' })">+ 🔥 Stove</button>
+            <button type="button" class="btn btn-xs stage-quick-btn" onclick="addStageField({ station: 'oven' })">+ ♨️ Oven</button>
+          </div>
+        </div>
+
         <div class="field">
-          <label for="f-steps">Directions &amp; Prep Notes</label>
-          <textarea id="f-steps" class="control directions-box" placeholder="Step-by-step cooking directions, temperature/time, and container packing notes…"></textarea>
+          <label for="f-steps">Directions &amp; Prep Notes (Optional)</label>
+          <textarea id="f-steps" class="control directions-box" placeholder="Additional cooking notes, container packing tips, or full directions text…"></textarea>
         </div>
       </div>
 

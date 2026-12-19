@@ -47,6 +47,16 @@ export const SLOT_CALORIE_WEIGHTS = { Breakfast: 0.25, Lunch: 0.32, Dinner: 0.33
 export const AISLES = ["Produce", "Dairy & Eggs", "Pantry & Grains", "Sauces & Spices", "Meat & Poultry", "Frozen"];
 export const MEASURE_UNITS = ["g", "kg", "oz", "lb", "fl oz", "ml", "l", "tsp", "tbsp", "cup", "pint", "quart", "gal", "pcs", "servings"];
 
+export const PREP_STAGES = [
+  { key: "cut",   label: "Cut",   icon: "🔪", color: "#0ea5e9", bg: "#e0f2fe", text: "#0369a1", defaultActive: true },
+  { key: "mix",   label: "Mix",   icon: "🥣", color: "#8b5cf6", bg: "#ede9fe", text: "#5b21b6", defaultActive: true },
+  { key: "blend", label: "Blend", icon: "🌀", color: "#ec4899", bg: "#fce7f3", text: "#9d174d", defaultActive: true },
+  { key: "stove", label: "Stove", icon: "🔥", color: "#f97316", bg: "#ffedd5", text: "#c2410c", defaultActive: true },
+  { key: "oven",  label: "Oven",  icon: "♨️", color: "#ef4444", bg: "#fee2e2", text: "#b91c1c", defaultActive: false }
+];
+export const PREP_STAGE_KEYS = PREP_STAGES.map(s => s.key);
+export const PREP_STAGE_MAP = Object.fromEntries(PREP_STAGES.map(s => [s.key, s]));
+
 export const UNIT_META = {
   g: { family: "weight_metric", toBase: 1 },
   kg: { family: "weight_metric", toBase: 1000 },
