@@ -1,6 +1,45 @@
 let lockedScrollY = 0;
 
 /* =====================================================================
+   VISUAL VIEWPORT TRACKING (KEEPS SHEETS ABOVE MOBILE KEYBOARD)
+   ===================================================================== */
+export function syncVisualViewport() {
+  const root = document.documentElement;
+  const vv = window.visualViewport;
+  if (vv) {
+    const h = Math.max(200, Math.round(vv.height));
+    const top = Math.max(0, Math.round(vv.offsetTop));
+    root.style.setProperty("--vv-height", `${h}px`);
+    root.style.setProperty("--vv-offset-top", `${top}px`);
+    const kbOpen = (window.innerHeight - vv.height) > 110;
+    root.classList.toggle("keyboard-open", kbOpen);
+  } else {
+    root.style.setProperty("--vv-height", `${window.innerHeight}px`);
+    root.style.setProperty("--vv-offset-top", "0px");
+    root.classList.remove("keyboard-open");
+  }
+}
+
+if (typeof window !== "undefined") {
+  syncVisualViewport();
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", syncVisualViewport);
+    window.visualViewport.addEventListener("scroll", syncVisualViewport);
+  }
+  window.addEventListener("resize", syncVisualViewport);
+  window.addEventListener("focusin", (e) => {
+    if (e.target && e.target.closest && e.target.closest(".sheet")) {
+      syncVisualViewport();
+      setTimeout(syncVisualViewport, 120);
+      setTimeout(syncVisualViewport, 320);
+    }
+  });
+  window.addEventListener("focusout", () => {
+    setTimeout(syncVisualViewport, 120);
+  });
+}
+
+/* =====================================================================
    ACTION SHEET SCROLL LOCKING & DISMISSAL
    ===================================================================== */
 function anySheetOpen() {
@@ -17,6 +56,7 @@ export function openSheet(id) {
     document.body.classList.add("sheet-open");
   }
   el.classList.remove("hidden");
+  syncVisualViewport();
 }
 
 window.closeSheet = function(id) {

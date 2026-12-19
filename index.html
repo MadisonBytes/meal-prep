@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Meal Prep" />
@@ -449,40 +449,41 @@
     </div>
   </div>
 
-  <!-- Meal & Side Picker Sheet -->
+  <!-- Chick-fil-A Style Meal Builder Sheet -->
   <div id="picker-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'picker-backdrop')">
-    <div class="sheet" style="max-width:560px;">
-      <div class="sheet-header">
+    <div class="sheet cfa-sheet" style="max-width:560px;">
+      <div class="sheet-header cfa-sheet-header">
         <div class="sheet-grabber"></div>
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
-          <div>
-            <h3 id="picker-title" style="margin:0; font-size:17px; font-weight:700;">Select Meal</h3>
-            <div id="picker-sub" class="num" style="font-size:12px; color:var(--text-muted);"></div>
+        <div class="cfa-top-row">
+          <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+            <button type="button" id="picker-back-btn" class="cfa-back-btn hidden" onclick="pickerGoBack()" aria-label="Back">‹</button>
+            <div style="min-width:0;">
+              <h3 id="picker-title" style="margin:0; font-size:17px; font-weight:800; letter-spacing:-0.015em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Build Your Meal</h3>
+              <div id="picker-sub" class="num" style="font-size:12px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+            </div>
           </div>
-          <button type="button" class="btn btn-sm" onclick="closeMealPicker()">✕</button>
+          <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+            <button type="button" id="picker-clear-btn" class="btn btn-xs btn-danger-tint hidden" onclick="clearPickerSlot()">Clear</button>
+            <button type="button" class="btn btn-xs" onclick="closeMealPicker()" aria-label="Close">✕</button>
+          </div>
         </div>
-        <div style="display:flex; gap:6px; margin-bottom:8px;">
-          <input type="text" id="picker-search" class="control" style="flex:1;" placeholder="Search meals or ingredients…" oninput="renderMealPickerList()" />
-          <button type="button" class="btn btn-sm btn-danger-tint" onclick="clearPickerSlot()">Clear</button>
+
+        <!-- 3-Step Progress Indicator -->
+        <div id="picker-stepper-bar" class="cfa-steps"></div>
+
+        <!-- Search & Category Filters (Step 1 / Side Picker) -->
+        <div id="picker-search-wrap" class="cfa-search-wrap">
+          <div class="cfa-search-input-row">
+            <svg class="cfa-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="search" id="picker-search" class="control cfa-search-input" placeholder="Search meals or ingredients…" enterkeyhint="search" oninput="renderMealPickerList()" onkeydown="if(event.key==='Enter'){this.blur();}" />
+          </div>
+          <div class="cfa-cat-pills" id="picker-cat-pills"></div>
         </div>
-        <div style="display:flex; flex-wrap:wrap; gap:5px;" id="picker-cat-pills"></div>
       </div>
 
-      <div class="sheet-body">
-        <div id="picker-assign-box" style="background:var(--bg-grouped); border-radius:12px; padding:9px 11px; margin-bottom:8px; display:flex; flex-direction:column; gap:8px;">
-          <label id="picker-both-label" style="display:flex; align-items:center; gap:8px; font-size:13px; font-weight:700; color:var(--text-primary); cursor:pointer;">
-            <input type="checkbox" id="picker-assign-both" style="width:17px; height:17px; accent-color:var(--accent-blue);" checked />
-            <span id="picker-assign-both-text">Also assign to Person 2 (auto-sized to their calorie goal)</span>
-          </label>
-          <div>
-            <div style="font-size:11.5px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
-              Also assign this meal to other days this week (batch prep):
-            </div>
-            <div id="picker-batch-days" class="chip-grid"></div>
-          </div>
-        </div>
-        <div class="picker-list" id="picker-results"></div>
-      </div>
+      <div class="sheet-body cfa-sheet-body" id="picker-step-content"></div>
+
+      <div id="picker-footer" class="sheet-footer cfa-sheet-footer hidden"></div>
     </div>
   </div>
 
