@@ -1,4 +1,4 @@
-import { AISLES, APPROX_GRAMS_PER_UNIT, MEASURE_UNITS, PREP_STAGES, PREP_STAGE_KEYS, PREP_STAGE_MAP, RECIPE_CATEGORIES } from "./config.js";
+import { AISLES, APPROX_GRAMS_PER_UNIT, KEY, MEASURE_UNITS, PREP_STAGES, PREP_STAGE_KEYS, PREP_STAGE_MAP, RECIPE_CATEGORIES } from "./config.js";
 import { confirmAction, esc, openSheet, renderPersonDotsBadge, sanitizeUrl, toast } from "./utils.js";
 import { hydrateRecipe } from "./models.js";
 import { app, getGeminiKey, persist } from "./state.js";
@@ -885,6 +885,61 @@ window.deleteRecipe = function(e, id) {
   });
 };
 
+window.downloadRecipesJson = function() {
+  let rawSaved = null;
+  try {
+    const rawStr = localStorage.getItem(KEY);
+    if (rawStr) rawSaved = JSON.parse(rawStr);
+  } catch (_) {}
+  const payload = {
+    version: 5,
+    exportedAt: new Date().toISOString(),
+    recipes: app.recipes,
+    rawLocalRecipes: rawSaved?.recipes ?? null
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `meal-prep-recipes-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast(`Downloaded ${Array.isArray(app.recipes) ? app.recipes.length : 0} recipes JSON`);
+};
+
+window.uploadRecipesJson = function(e) {
+  const file = e?.target?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const parsed = JSON.parse(String(ev.target.result || "{}"));
+      let incoming = null;
+      if (Array.isArray(parsed)) incoming = parsed;
+      else if (Array.isArray(parsed?.recipes)) incoming = parsed.recipes;
+      else if (Array.isArray(parsed?.state?.recipes)) incoming = parsed.state.recipes;
+      else if (parsed?.recipes && typeof parsed.recipes === "object") incoming = Object.values(parsed.recipes);
+      else if (parsed?.state?.recipes && typeof parsed.state.recipes === "object") incoming = Object.values(parsed.state.recipes);
+
+      if (!incoming) {
+        toast("No recipes array found in JSON", true);
+        return;
+      }
+      app.recipes = incoming.filter(r => r && typeof r === "object").map(hydrateRecipe);
+      persist();
+      renderRecipes();
+      toast(`Imported ${app.recipes.length} recipes`);
+    } catch (err) {
+      toast(`Invalid JSON: ${err?.message || "parse error"}`, true);
+    } finally {
+      if (e?.target) e.target.value = "";
+    }
+  };
+  reader.readAsText(file);
+};
+
 window.clearAllRecipes = function() {
   confirmAction("Clear All Recipes?", "Remove every recipe from your library?", () => {
     app.recipes = [];
@@ -912,71 +967,77 @@ function renderRecipeCategoryPills() {
 }
 
 window.renderRecipes = function() {
-  updateRecipeBadge();
-  renderRecipeCategoryPills();
-  const q = (document.getElementById("r-search")?.value || "").toLowerCase().trim();
-  const cat = recipeCatFilter || "ALL";
-  const list = (Array.isArray(app.recipes) ? app.recipes : [])
-    .filter(r => r && typeof r === "object")
-    .map(hydrateRecipe)
-    .filter(r => {
-      const catOk = cat === "ALL" || r.category === cat;
-      const ingOk = (r.ingredients || []).some(i => (i.name || "").toLowerCase().includes(q));
-      return catOk && (!q || r.name.toLowerCase().includes(q) || ingOk);
-    });
   const wrap = document.getElementById("recipes-list");
-  if (!wrap) return;
-  if (!list.length) {
-    wrap.innerHTML = `
-      <div class="ios-card" style="grid-column:1/-1; text-align:center; padding:32px 20px;">
-        <div style="font-size:15px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">No recipes found</div>
-        <div style="font-size:13px; color:var(--text-muted); margin-bottom:14px;">Try another filter or add a new meal to your library.</div>
-        <button type="button" class="btn btn-sm btn-blue" onclick="openRecipeForm()">+ New Recipe</button>
-      </div>
-    `;
-    return;
-  }
-  wrap.innerHTML = list.map(r => {
-    const s = r.servings > 0 ? r.servings : 1;
-    const uniqueStations = [...new Set((r.stages || []).map(st => st.station))];
-    const stationsHtml = uniqueStations.length ? `
-      <div class="recipe-station-row">
-        ${uniqueStations.map(key => {
-          const meta = PREP_STAGE_MAP[key] || PREP_STAGE_MAP.mix;
-          return `<span class="stage-mini-pill" style="background:${meta.bg}; color:${meta.text};">${meta.icon} ${esc(meta.label)}</span>`;
-        }).join("")}
-      </div>
-    ` : "";
-    const ingPreview = (r.ingredients || []).map(i => i.name).filter(Boolean).slice(0, 5).join(", ");
-    const moreIngCount = Math.max(0, (r.ingredients || []).length - 5);
-    return `
-      <div class="recipe-card" onclick="openRecipeDetail('${esc(r.id)}')">
-        <div>
-          <div class="recipe-card-meta num">
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <span class="cat-pill">${esc(r.category)}</span>
-              <span>${s} srv</span>
-              <span>• ${r.totalCalories} kcal</span>
+  try {
+    updateRecipeBadge();
+    renderRecipeCategoryPills();
+    const q = (document.getElementById("r-search")?.value || "").toLowerCase().trim();
+    const cat = recipeCatFilter || "ALL";
+    const list = (Array.isArray(app.recipes) ? app.recipes : [])
+      .filter(r => r && typeof r === "object")
+      .map(hydrateRecipe)
+      .filter(r => {
+        const catOk = cat === "ALL" || r.category === cat;
+        const ingOk = (r.ingredients || []).some(i => (i.name || "").toLowerCase().includes(q));
+        return catOk && (!q || r.name.toLowerCase().includes(q) || ingOk);
+      });
+    if (!wrap) return;
+    if (!list.length) {
+      wrap.innerHTML = `
+        <div class="ios-card" style="grid-column:1/-1; text-align:center; padding:32px 20px;">
+          <div style="font-size:15px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">No recipes found</div>
+          <div style="font-size:13px; color:var(--text-muted); margin-bottom:14px;">Try another filter or add a new meal to your library.</div>
+          <button type="button" class="btn btn-sm btn-blue" onclick="openRecipeForm()">+ New Recipe</button>
+        </div>
+      `;
+      return;
+    }
+    wrap.innerHTML = list.map(r => {
+      const s = r.servings > 0 ? r.servings : 1;
+      const uniqueStations = [...new Set((r.stages || []).map(st => st.station))];
+      const stationsHtml = uniqueStations.length ? `
+        <div class="recipe-station-row">
+          ${uniqueStations.map(key => {
+            const meta = PREP_STAGE_MAP[key] || PREP_STAGE_MAP.mix;
+            return `<span class="stage-mini-pill" style="background:${meta.bg}; color:${meta.text};">${meta.icon} ${esc(meta.label)}</span>`;
+          }).join("")}
+        </div>
+      ` : "";
+      const ingPreview = (r.ingredients || []).map(i => i.name).filter(Boolean).slice(0, 5).join(", ");
+      const moreIngCount = Math.max(0, (r.ingredients || []).length - 5);
+      return `
+        <div class="recipe-card" onclick="openRecipeDetail('${esc(r.id)}')">
+          <div>
+            <div class="recipe-card-meta num">
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span class="cat-pill">${esc(r.category)}</span>
+                <span>${s} srv</span>
+                <span>• ${r.totalCalories} kcal</span>
+              </div>
+              ${renderPersonDotsBadge(r.eatenBy)}
             </div>
-            ${renderPersonDotsBadge(r.eatenBy)}
+            <h3 class="recipe-card-title">${esc(r.name)}</h3>
+            ${stationsHtml}
           </div>
-          <h3 class="recipe-card-title">${esc(r.name)}</h3>
-          ${stationsHtml}
+          <div class="portion-strip num">
+            <div><div class="val">${Math.round(r.totalCalories / s)}</div><div class="lbl">kcal/srv</div></div>
+            <div><div class="val" style="color:var(--p1-deep);">${Math.round(r.totalProtein / s)}g</div><div class="lbl">Protein</div></div>
+            <div><div class="val">${Math.round(r.totalCarbs / s)}g</div><div class="lbl">Carbs</div></div>
+            <div><div class="val">${Math.round(r.totalFat / s)}g</div><div class="lbl">Fat</div></div>
+          </div>
+          <div class="recipe-card-ings">
+            ${esc(ingPreview || "No ingredients")}${moreIngCount > 0 ? ` +${moreIngCount} more` : ""}
+          </div>
+          <div class="recipe-card-actions" onclick="event.stopPropagation()">
+            <button type="button" class="btn btn-sm" onclick="openRecipeForm('${esc(r.id)}')">Edit</button>
+            <button type="button" class="btn btn-sm btn-danger-tint" onclick="deleteRecipe(event, '${esc(r.id)}')">Delete</button>
+          </div>
         </div>
-        <div class="portion-strip num">
-          <div><div class="val">${Math.round(r.totalCalories / s)}</div><div class="lbl">kcal/srv</div></div>
-          <div><div class="val" style="color:var(--p1-deep);">${Math.round(r.totalProtein / s)}g</div><div class="lbl">Protein</div></div>
-          <div><div class="val">${Math.round(r.totalCarbs / s)}g</div><div class="lbl">Carbs</div></div>
-          <div><div class="val">${Math.round(r.totalFat / s)}g</div><div class="lbl">Fat</div></div>
-        </div>
-        <div class="recipe-card-ings">
-          ${esc(ingPreview || "No ingredients")}${moreIngCount > 0 ? ` +${moreIngCount} more` : ""}
-        </div>
-        <div class="recipe-card-actions" onclick="event.stopPropagation()">
-          <button type="button" class="btn btn-sm" onclick="openRecipeForm('${esc(r.id)}')">Edit</button>
-          <button type="button" class="btn btn-sm btn-danger-tint" onclick="deleteRecipe(event, '${esc(r.id)}')">Delete</button>
-        </div>
-      </div>
-    `;
-  }).join("");
+      `;
+    }).join("");
+  } catch (err) {
+    if (wrap) {
+      wrap.innerHTML = `<div class="ios-card" style="grid-column:1/-1; color:var(--danger); font-size:13px;">Render error: ${esc(err?.message || String(err))}</div>`;
+    }
+  }
 };

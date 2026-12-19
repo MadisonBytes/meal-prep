@@ -198,6 +198,13 @@
           <button type="button" class="btn btn-blue" style="flex:1;" onclick="openRecipeForm()">+ New Recipe</button>
           <button type="button" class="btn btn-tint-indigo" style="flex:1;" onclick="openAgentSheet()">✦ Recipe Agent</button>
         </div>
+        <div class="recipes-json-row">
+          <button type="button" class="btn btn-sm" style="flex:1;" onclick="downloadRecipesJson()">↓ Download JSON</button>
+          <label class="btn btn-sm file-trigger" style="flex:1;">
+            ↑ Upload JSON
+            <input type="file" accept=".json,application/json" onchange="uploadRecipesJson(event)" />
+          </label>
+        </div>
         <div id="r-cat-pills" class="cfa-cat-pills"></div>
       </div>
 
