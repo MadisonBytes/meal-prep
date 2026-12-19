@@ -202,18 +202,67 @@ export function computeStageSchedule(rawStages) {
 /* =====================================================================
    INTERACTIVE GANTT CHART + STEP LIST RENDERER
    ===================================================================== */
-const stageViewModes = new Map();       // idPrefix -> "gantt" | "list"
+const stageViewModes = new Map();        // idPrefix -> "gantt" | "list"
+const stageSyncGroupModes = new Map();   // syncGroup -> "gantt" | "list"
 const selectedGanttStageMap = new Map(); // idPrefix -> stageId
 
+export function formatRecipeIngredientAmount(ing, scale = 1) {
+  const rawQty = Number(ing?.qty) || 0;
+  if (!(rawQty > 0)) return "";
+  const mult = Number(scale) > 0 ? Number(scale) : 1;
+  const qty = Number((rawQty * mult).toFixed(2));
+  const unit = String(ing?.unit || "").trim();
+  return unit ? `${qty} ${unit}` : `${qty}`;
+}
+
+function findScrollContainer(el) {
+  let cur = el?.parentElement;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    const style = window.getComputedStyle(cur);
+    if (/(auto|scroll)/.test(style.overflowY) && cur.scrollHeight > cur.clientHeight) {
+      return cur;
+    }
+    cur = cur.parentElement;
+  }
+  return window;
+}
+
 window.setStageViewMode = function(idPrefix, mode) {
-  stageViewModes.set(idPrefix, mode === "list" ? "list" : "gantt");
-  const root = document.querySelector(`[data-stage-view-id="${CSS.escape(idPrefix)}"]`);
-  if (!root) return;
-  root.querySelectorAll(".gantt-mode-btn").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.mode === (mode === "list" ? "list" : "gantt"));
+  const nextMode = mode === "list" ? "list" : "gantt";
+  stageViewModes.set(idPrefix, nextMode);
+  const clickedRoot = document.querySelector(`[data-stage-view-id="${CSS.escape(idPrefix)}"]`);
+  if (!clickedRoot) return;
+
+  const syncGroup = clickedRoot.dataset.stageSyncGroup || "";
+  let targets = [clickedRoot];
+  if (syncGroup) {
+    stageSyncGroupModes.set(syncGroup, nextMode);
+    targets = Array.from(document.querySelectorAll(`[data-stage-sync-group="${CSS.escape(syncGroup)}"]`));
+  }
+
+  const anchorEl = clickedRoot.querySelector(".stage-view-toolbar") || clickedRoot;
+  const scrollContainer = findScrollContainer(anchorEl);
+  const beforeTop = anchorEl.getBoundingClientRect().top;
+
+  targets.forEach(root => {
+    const rid = root.dataset.stageViewId;
+    if (rid) stageViewModes.set(rid, nextMode);
+    root.querySelectorAll(".gantt-mode-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.mode === nextMode);
+    });
+    root.querySelector(".gantt-pane")?.classList.toggle("hidden", nextMode === "list");
+    root.querySelector(".stage-list-pane")?.classList.toggle("hidden", nextMode !== "list");
   });
-  root.querySelector(".gantt-pane")?.classList.toggle("hidden", mode === "list");
-  root.querySelector(".stage-list-pane")?.classList.toggle("hidden", mode !== "list");
+
+  const afterTop = anchorEl.getBoundingClientRect().top;
+  const deltaY = afterTop - beforeTop;
+  if (Math.abs(deltaY) > 0.5) {
+    if (scrollContainer === window) {
+      window.scrollTo(window.scrollX, Math.max(0, window.scrollY + deltaY));
+    } else {
+      scrollContainer.scrollTop = Math.max(0, scrollContainer.scrollTop + deltaY);
+    }
+  }
 };
 
 window.selectGanttStage = function(idPrefix, stageId) {
@@ -234,7 +283,7 @@ window.selectGanttStage = function(idPrefix, stageId) {
   if (hint) hint.classList.toggle("hidden", Boolean(next));
 };
 
-function renderIngredientChipsHtml(ingredientIds, ingMap, scale) {
+function renderIngredientChipsHtml(ingredientIds, ingMap, scale, recipeUnitsOnly = false) {
   const stageIngs = (Array.isArray(ingredientIds) ? ingredientIds : [])
     .map(id => ingMap.get(id))
     .filter(Boolean);
@@ -242,8 +291,15 @@ function renderIngredientChipsHtml(ingredientIds, ingMap, scale) {
   return `
     <div class="stage-ing-chips">
       ${stageIngs.map(ing => {
-        const norm = toNorm((Number(ing.qty) || 0) * scale, ing.unit);
-        const amt = (Number(ing.qty) > 0) ? readoutFor(norm.family, norm.amount, ing.name) : "";
+        let amt = "";
+        if (Number(ing.qty) > 0) {
+          if (recipeUnitsOnly) {
+            amt = formatRecipeIngredientAmount(ing, scale);
+          } else {
+            const norm = toNorm((Number(ing.qty) || 0) * scale, ing.unit);
+            amt = readoutFor(norm.family, norm.amount, ing.name);
+          }
+        }
         return `<span class="stage-ing-chip"><strong>${esc(ing.name)}</strong>${amt ? ` <span class="num stage-ing-amt">${esc(amt)}</span>` : ""}</span>`;
       }).join("")}
     </div>
@@ -306,7 +362,7 @@ export function renderPortionLabelsHtml(portionLabels, scopeKey = "", recipeId =
   `;
 }
 
-export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], mult = 1, compact = false, scopeKey = "", recipeId = "" }) {
+export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], mult = 1, compact = false, scopeKey = "", recipeId = "", recipeUnitsOnly = false }) {
   const sched = computeStageSchedule(stages);
   if (!sched.items.length) {
     return `<div class="gantt-empty">Add stages above to see your parallel cooking timeline.</div>`;
@@ -441,7 +497,7 @@ export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], m
         </div>
         ${item.instruction ? `<div class="stage-step-text">${esc(item.instruction)}</div>` : ""}
         ${item.portionLabels?.length ? renderPortionLabelsHtml(item.portionLabels, scopeKey, recipeId) : ""}
-        ${renderIngredientChipsHtml(item.ingredientIds, ingMap, scale)}
+        ${renderIngredientChipsHtml(item.ingredientIds, ingMap, scale, recipeUnitsOnly)}
         ${(inputsHtml || outputsHtml || parallelHtml) ? `
           <div class="gantt-rel-grid">
             ${inputsHtml ? `<div class="gantt-rel-row"><span class="gantt-rel-lbl">Needs first:</span><div class="gantt-rel-chips">${inputsHtml}</div></div>` : ""}
@@ -488,11 +544,13 @@ export function renderGanttChartOnlyHtml({ idPrefix, stages, ingredients = [], m
   `;
 }
 
-export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult = 1, defaultView = "gantt", scopeKey = "", recipeId = "" }) {
+export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult = 1, defaultView = "gantt", scopeKey = "", recipeId = "", recipeUnitsOnly = false, syncGroup = "" }) {
   const sched = computeStageSchedule(stages);
   if (!sched.items.length) return "";
 
-  const activeMode = stageViewModes.get(idPrefix) || defaultView;
+  const activeMode = (syncGroup && stageSyncGroupModes.has(syncGroup))
+    ? stageSyncGroupModes.get(syncGroup)
+    : (stageViewModes.get(idPrefix) || defaultView);
   const ingMap = new Map((Array.isArray(ingredients) ? ingredients : []).filter(Boolean).map(i => [i.id, i]));
   const scale = (Number(mult) > 0) ? Number(mult) : 1;
   const itemById = new Map(sched.items.map(it => [it.id, it]));
@@ -526,7 +584,7 @@ export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult 
               </div>
               ${item.instruction ? `<div class="stage-step-text">${esc(item.instruction)}</div>` : ""}
               ${item.portionLabels?.length ? renderPortionLabelsHtml(item.portionLabels, scopeKey, recipeId) : ""}
-              ${renderIngredientChipsHtml(item.ingredientIds, ingMap, scale)}
+              ${renderIngredientChipsHtml(item.ingredientIds, ingMap, scale, recipeUnitsOnly)}
             </div>
           </div>
         `;
@@ -535,15 +593,15 @@ export function renderStagesViewHtml({ idPrefix, stages, ingredients = [], mult 
   `;
 
   return `
-    <div class="stage-view-container" data-stage-view-id="${esc(idPrefix)}">
+    <div class="stage-view-container" data-stage-view-id="${esc(idPrefix)}"${syncGroup ? ` data-stage-sync-group="${esc(syncGroup)}"` : ""}>
       <div class="stage-view-toolbar">
         <div class="ios-segmented stage-view-seg">
-          <button type="button" class="ios-seg-btn gantt-mode-btn ${activeMode === "gantt" ? "active" : ""}" data-mode="gantt" onclick="setStageViewMode('${esc(idPrefix)}', 'gantt')">Gantt Chart</button>
           <button type="button" class="ios-seg-btn gantt-mode-btn ${activeMode === "list" ? "active" : ""}" data-mode="list" onclick="setStageViewMode('${esc(idPrefix)}', 'list')">Step List</button>
+          <button type="button" class="ios-seg-btn gantt-mode-btn ${activeMode === "gantt" ? "active" : ""}" data-mode="gantt" onclick="setStageViewMode('${esc(idPrefix)}', 'gantt')">Gantt Chart</button>
         </div>
       </div>
       <div class="gantt-pane ${activeMode === "gantt" ? "" : "hidden"}">
-        ${renderGanttChartOnlyHtml({ idPrefix, stages, ingredients, mult, compact: false, scopeKey, recipeId })}
+        ${renderGanttChartOnlyHtml({ idPrefix, stages, ingredients, mult, compact: false, scopeKey, recipeId, recipeUnitsOnly })}
       </div>
       <div class="stage-list-pane ${activeMode === "list" ? "" : "hidden"}">
         ${listHtml}

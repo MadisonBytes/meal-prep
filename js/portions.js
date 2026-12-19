@@ -3,12 +3,12 @@ import { esc, toast } from "./utils.js";
 import { app, persist } from "./state.js";
 import { getActiveBatchRange, renderScopeBar } from "./navigation.js";
 import { displayPersonName } from "./calendar.js";
-import { batchDemandForScope, readoutFor, toNorm } from "./grocery.js";
-import { computeStageSchedule, formatDurationMin, getPrepStageMeta, renderPortionLabelsHtml, renderStagesViewHtml, shortStageLabel } from "./stages.js";
+import { batchDemandForScope } from "./grocery.js";
+import { computeStageSchedule, formatDurationMin, formatRecipeIngredientAmount, getPrepStageMeta, renderPortionLabelsHtml, renderStagesViewHtml, shortStageLabel } from "./stages.js";
 
 /* =====================================================================
    PREP DAY & PORTION GUIDE
-   - View 1: Per-Recipe Breakdown (Always expanded: Name, Directions, Steps)
+   - View 1: Per-Recipe Breakdown (Always expanded: Name & Steps)
    - View 2: Master Gantt Chart (All stages across meals, checkable & repositionable)
    ===================================================================== */
 let selectedMasterKey = null;
@@ -77,7 +77,7 @@ window.togglePortionLabelCheck = function(scopeKey, labelKey, recipeId = "") {
 };
 
 export function renderStagesListHtml(stages, ingredients = [], mult = 1, idPrefix = "stages") {
-  return renderStagesViewHtml({ idPrefix, stages, ingredients, mult, defaultView: "gantt" });
+  return renderStagesViewHtml({ idPrefix, stages, ingredients, mult, defaultView: "list", recipeUnitsOnly: true });
 }
 
 /* =====================================================================
@@ -180,16 +180,9 @@ function renderPerRecipeView(batches, scopeKey) {
         </div>
 
         <div class="prep-expanded-details">
-          ${r.steps ? `
-            <div class="prep-sub-block">
-              <div class="prep-sub-title">Directions</div>
-              <div style="font-size:13.5px; white-space:pre-line; line-height:1.5; color:var(--text-primary);">${esc(r.steps)}</div>
-            </div>
-          ` : ""}
-
           <div class="prep-sub-block">
             <div class="prep-sub-title">Steps</div>
-            ${renderStagesViewHtml({ idPrefix: `prep_${r.id}`, stages, ingredients: r.ingredients, mult, defaultView: "gantt", scopeKey, recipeId: r.id })}
+            ${renderStagesViewHtml({ idPrefix: `prep_${r.id}`, stages, ingredients: r.ingredients, mult, defaultView: "list", scopeKey, recipeId: r.id, recipeUnitsOnly: true, syncGroup: "prep_guide" })}
           </div>
         </div>
       </div>
@@ -535,8 +528,7 @@ function renderMasterGanttView(batches, scopeKey) {
     const ingChipsHtml = stageIngs.length ? `
       <div class="stage-ing-chips">
         ${stageIngs.map(ing => {
-          const norm = toNorm((Number(ing.qty) || 0) * selItem.batchMult, ing.unit);
-          const amt = (Number(ing.qty) > 0) ? readoutFor(norm.family, norm.amount, ing.name) : "";
+          const amt = formatRecipeIngredientAmount(ing, selItem.batchMult);
           return `<span class="stage-ing-chip"><strong>${esc(ing.name)}</strong>${amt ? ` <span class="num stage-ing-amt">${esc(amt)}</span>` : ""}</span>`;
         }).join("")}
       </div>
