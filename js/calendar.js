@@ -1,5 +1,5 @@
 import { DAY_NAMES, MEAL_SLOTS, SLOT_CALORIE_WEIGHTS } from "./config.js";
-import { confirmAction, esc, toast } from "./utils.js";
+import { confirmAction, esc, setPersonNameResolver, toast } from "./utils.js";
 import { addDaysIso, currentMondayIso, formatHumanDate, getDowIndex, getMondayIso, getWeekDates, parseIsoDate, todayIso } from "./dates.js";
 import { emptyDayRecord, getPersonSlotList, hydrateRecipe, normalizeWeeklyTemplate, sampleRecipes } from "./models.js";
 import { app, applyPinnedTemplatesForDates, persist } from "./state.js";
@@ -10,6 +10,7 @@ import { app, applyPinnedTemplatesForDates, persist } from "./state.js";
 export function displayPersonName(pk) {
   return String(app.people?.[pk]?.name || "").trim() || (pk === "p1" ? "Person 1" : "Person 2");
 }
+setPersonNameResolver(displayPersonName);
 
 export function macrosForPortions(recipeId, portions) {
   if (!recipeId) return { calories: 0, protein: 0, carbs: 0, fat: 0 };

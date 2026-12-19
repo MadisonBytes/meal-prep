@@ -139,16 +139,18 @@ export function hydrateRecipe(raw) {
   const r = (raw && typeof raw === "object") ? raw : {};
   const servings = (Number(r.servings) > 0) ? Number(r.servings) : 1;
   const eatenBy = ["both", "p1", "p2"].includes(r.eatenBy) ? r.eatenBy : "both";
-  const item = {
-    id: String(r.id || `r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
-    name: String(r.name || "").trim() || "Untitled Meal",
-    category: RECIPE_CATEGORIES.includes(r.category) ? r.category : "Lunch",
-    eatenBy,
-    suggestedSideIds: Array.isArray(r.suggestedSideIds) ? r.suggestedSideIds.map(String) : [],
-    servings,
-    sourceUrl: sanitizeUrl(r.sourceUrl || ""),
-    videoQuery: String(r.videoQuery || r.name || "").trim(),
-    ingredients: Array.isArray(r.ingredients) ? r.ingredients.filter(Boolean).map(i => ({
+
+  const rawIngredients = Array.isArray(r.ingredients)
+    ? r.ingredients
+    : (r.ingredients && typeof r.ingredients === "object" ? Object.values(r.ingredients) : []);
+
+  const usedIngIds = new Set();
+  const ingredients = rawIngredients.filter(Boolean).map((i, idx) => {
+    let ingId = String(i.id || "").trim() || `ing_${idx}`;
+    while (usedIngIds.has(ingId)) ingId = `${ingId}_${idx}`;
+    usedIngIds.add(ingId);
+    return {
+      id: ingId,
       name: String(i.name || "").trim(),
       qty: Math.max(0, Number(i.qty) || 0),
       unit: MEASURE_UNITS.includes(i.unit) ? i.unit : "oz",
@@ -157,22 +159,66 @@ export function hydrateRecipe(raw) {
       protein: Math.max(0, Number(i.protein) || 0),
       carbs: Math.max(0, Number(i.carbs) || 0),
       fat: Math.max(0, Number(i.fat) || 0)
-    })) : [],
+    };
+  });
+
+  const validIngIdSet = new Set(ingredients.map(i => i.id));
+  const rawStages = Array.isArray(r.stages)
+    ? r.stages
+    : (r.stages && typeof r.stages === "object" ? Object.values(r.stages) : []);
+
+  const resolveStageIngredientIds = (st) => {
+    const out = [];
+    const seen = new Set();
+    const pushId = (id) => {
+      if (id && validIngIdSet.has(id) && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    };
+    if (Array.isArray(st.ingredientIds)) {
+      st.ingredientIds.forEach(id => pushId(String(id)));
+    }
+    if (!out.length && Array.isArray(st.ingredients)) {
+      st.ingredients.forEach(nameOrId => {
+        const s = String(nameOrId || "").trim();
+        if (!s) return;
+        if (validIngIdSet.has(s)) { pushId(s); return; }
+        const lower = s.toLowerCase();
+        const match = ingredients.find(i => i.name.toLowerCase() === lower)
+          || ingredients.find(i => i.name.toLowerCase().includes(lower) || lower.includes(i.name.toLowerCase()));
+        if (match) pushId(match.id);
+      });
+    }
+    return out;
+  };
+
+  const stages = rawStages.filter(Boolean).map((st, idx) => {
+    const station = PREP_STAGE_KEYS.includes(st.station) ? st.station : "mix";
+    const instruction = String(st.instruction || "").trim();
+    const ingredientIds = resolveStageIngredientIds(st);
+    return {
+      id: String(st.id || `stg_${idx}`),
+      station,
+      instruction,
+      ingredientIds
+    };
+  }).filter(st => st.instruction || st.ingredientIds.length > 0);
+
+  const item = {
+    id: String(r.id || `r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
+    name: String(r.name || "").trim() || "Untitled Meal",
+    category: RECIPE_CATEGORIES.includes(r.category) ? r.category : "Lunch",
+    eatenBy,
+    suggestedSideIds: Array.isArray(r.suggestedSideIds) ? r.suggestedSideIds.map(String) : [],
+    servings,
+    sourceUrl: sanitizeUrl(r.sourceUrl || ""),
+    ingredients,
     totalCalories: Math.max(0, Number(r.totalCalories) || 0),
     totalProtein: Math.max(0, Number(r.totalProtein) || 0),
     totalCarbs: Math.max(0, Number(r.totalCarbs) || 0),
     totalFat: Math.max(0, Number(r.totalFat) || 0),
-    stages: Array.isArray(r.stages) ? r.stages.filter(Boolean).map((st, idx) => {
-      const station = PREP_STAGE_KEYS.includes(st.station) ? st.station : "mix";
-      const meta = PREP_STAGE_MAP[station];
-      return {
-        id: String(st.id || `stg_${idx}_${Math.random().toString(36).slice(2, 6)}`),
-        station,
-        instruction: String(st.instruction || "").trim(),
-        durationMin: Math.max(0, Math.round(Number(st.durationMin) || 0)),
-        active: st.active !== undefined ? Boolean(st.active) : meta.defaultActive
-      };
-    }).filter(st => st.instruction || st.durationMin > 0) : [],
+    stages,
     steps: String(r.steps || "")
   };
   return { ...item, ...computeRecipeTotals(item) };
@@ -188,15 +234,14 @@ export function sampleRecipes() {
       suggestedSideIds: [],
       servings: 4,
       sourceUrl: "https://www.eatright.org/",
-      videoQuery: "greek yogurt berry oat bowl meal prep",
       ingredients: [
-        { name: "Nonfat Greek Yogurt", qty: 48, unit: "oz", aisle: "Dairy & Eggs", calories: 810, protein: 138, carbs: 54, fat: 0 },
-        { name: "Mixed Berries", qty: 16, unit: "oz", aisle: "Produce", calories: 258, protein: 3, carbs: 65, fat: 1 },
-        { name: "Rolled Oats", qty: 180, unit: "g", aisle: "Pantry & Grains", calories: 680, protein: 24, carbs: 120, fat: 12 }
+        { id: "ing_0", name: "Nonfat Greek Yogurt", qty: 48, unit: "oz", aisle: "Dairy & Eggs", calories: 810, protein: 138, carbs: 54, fat: 0 },
+        { id: "ing_1", name: "Mixed Berries", qty: 16, unit: "oz", aisle: "Produce", calories: 258, protein: 3, carbs: 65, fat: 1 },
+        { id: "ing_2", name: "Rolled Oats", qty: 180, unit: "g", aisle: "Pantry & Grains", calories: 680, protein: 24, carbs: 120, fat: 12 }
       ],
       stages: [
-        { station: "mix", instruction: "Whisk nonfat Greek yogurt with rolled oats and divide into 4 airtight containers.", durationMin: 5, active: true },
-        { station: "mix", instruction: "Top each container with mixed berries and refrigerate up to 4 days.", durationMin: 3, active: true }
+        { station: "mix", instruction: "Whisk yogurt with rolled oats and divide into 4 airtight containers.", ingredientIds: ["ing_0", "ing_2"] },
+        { station: "mix", instruction: "Top each container with mixed berries and refrigerate up to 4 days.", ingredientIds: ["ing_1"] }
       ],
       steps: "1. Whisk nonfat Greek yogurt with rolled oats.\n2. Divide evenly into 4 airtight meal-prep containers.\n3. Top each container with mixed berries and refrigerate up to 4 days."
     }),
@@ -208,18 +253,16 @@ export function sampleRecipes() {
       suggestedSideIds: ["r_roasted_broccoli"],
       servings: 4,
       sourceUrl: "https://www.eatingwell.com/",
-      videoQuery: "chicken black bean burrito bowls meal prep",
       ingredients: [
-        { name: "Chicken Breast", qty: 32, unit: "oz", aisle: "Meat & Poultry", calories: 1040, protein: 192, carbs: 0, fat: 22 },
-        { name: "Jasmine Rice (dry)", qty: 300, unit: "g", aisle: "Pantry & Grains", calories: 1095, protein: 21, carbs: 240, fat: 2 },
-        { name: "Black Beans", qty: 240, unit: "g", aisle: "Pantry & Grains", calories: 218, protein: 14, carbs: 40, fat: 1 }
+        { id: "ing_0", name: "Chicken Breast", qty: 32, unit: "oz", aisle: "Meat & Poultry", calories: 1040, protein: 192, carbs: 0, fat: 22 },
+        { id: "ing_1", name: "Jasmine Rice (dry)", qty: 300, unit: "g", aisle: "Pantry & Grains", calories: 1095, protein: 21, carbs: 240, fat: 2 },
+        { id: "ing_2", name: "Black Beans", qty: 240, unit: "g", aisle: "Pantry & Grains", calories: 218, protein: 14, carbs: 40, fat: 1 }
       ],
       stages: [
-        { station: "stove", instruction: "Rinse jasmine rice and simmer in 2 cups water until tender.", durationMin: 15, active: false },
-        { station: "mix", instruction: "Season chicken breasts evenly on a lined sheet pan.", durationMin: 5, active: true },
-        { station: "oven", instruction: "Bake chicken at 400°F (205°C) until 165°F internal; rest 5 min.", durationMin: 22, active: false },
-        { station: "cut", instruction: "Dice rested chicken breasts into bite-sized cubes.", durationMin: 5, active: true },
-        { station: "mix", instruction: "Rinse black beans and portion rice, chicken, and beans into containers.", durationMin: 5, active: true }
+        { station: "stove", instruction: "Rinse jasmine rice and simmer in 2 cups water until tender.", ingredientIds: ["ing_1"] },
+        { station: "oven", instruction: "Season chicken breasts and bake at 400°F until 165°F internal; rest 5 min.", ingredientIds: ["ing_0"] },
+        { station: "cut", instruction: "Dice rested chicken breasts into bite-sized cubes.", ingredientIds: ["ing_0"] },
+        { station: "mix", instruction: "Rinse black beans and portion rice, chicken, and beans into containers.", ingredientIds: ["ing_0", "ing_1", "ing_2"] }
       ],
       steps: "1. Rinse jasmine rice and simmer in 2 cups water for 15 minutes until tender.\n2. Season chicken breasts and bake at 400°F (205°C) for 20–22 minutes until 165°F internal; rest 5 minutes and dice.\n3. Rinse black beans and weigh cooked rice, chicken, and beans into individual containers."
     }),
@@ -231,16 +274,15 @@ export function sampleRecipes() {
       suggestedSideIds: ["r_roasted_broccoli"],
       servings: 4,
       sourceUrl: "https://www.skinnytaste.com/",
-      videoQuery: "ground turkey marinara pasta skillet",
       ingredients: [
-        { name: "Lean Ground Turkey (93/7)", qty: 32, unit: "oz", aisle: "Meat & Poultry", calories: 1360, protein: 176, carbs: 0, fat: 64 },
-        { name: "Penne Pasta (dry)", qty: 340, unit: "g", aisle: "Pantry & Grains", calories: 1190, protein: 42, carbs: 245, fat: 5 },
-        { name: "Baby Spinach", qty: 4, unit: "oz", aisle: "Produce", calories: 26, protein: 3, carbs: 4, fat: 0 }
+        { id: "ing_0", name: "Lean Ground Turkey (93/7)", qty: 32, unit: "oz", aisle: "Meat & Poultry", calories: 1360, protein: 176, carbs: 0, fat: 64 },
+        { id: "ing_1", name: "Penne Pasta (dry)", qty: 340, unit: "g", aisle: "Pantry & Grains", calories: 1190, protein: 42, carbs: 245, fat: 5 },
+        { id: "ing_2", name: "Baby Spinach", qty: 4, unit: "oz", aisle: "Produce", calories: 26, protein: 3, carbs: 4, fat: 0 }
       ],
       stages: [
-        { station: "stove", instruction: "Boil penne pasta in salted water 1 min shy of package directions; drain.", durationMin: 12, active: false },
-        { station: "stove", instruction: "Brown ground turkey in a large skillet over medium-high heat.", durationMin: 8, active: true },
-        { station: "mix", instruction: "Fold in baby spinach until wilted, toss with pasta, and portion into containers.", durationMin: 5, active: true }
+        { station: "stove", instruction: "Boil penne pasta in salted water 1 min shy of package directions; drain.", ingredientIds: ["ing_1"] },
+        { station: "stove", instruction: "Brown ground turkey in a large skillet over medium-high heat.", ingredientIds: ["ing_0"] },
+        { station: "mix", instruction: "Fold in baby spinach until wilted, toss with pasta, and portion into containers.", ingredientIds: ["ing_0", "ing_1", "ing_2"] }
       ],
       steps: "1. Boil penne pasta in salted water 1 minute shy of package directions; drain.\n2. Brown ground turkey in a large skillet over medium-high heat for 7–8 minutes.\n3. Fold in baby spinach until wilted, toss with pasta, and portion by weight into containers."
     }),
@@ -252,15 +294,14 @@ export function sampleRecipes() {
       suggestedSideIds: [],
       servings: 4,
       sourceUrl: "",
-      videoQuery: "garlic roasted broccoli meal prep",
       ingredients: [
-        { name: "Broccoli Florets", qty: 16, unit: "oz", aisle: "Produce", calories: 154, protein: 13, carbs: 30, fat: 2 },
-        { name: "Olive Oil", qty: 1, unit: "tbsp", aisle: "Sauces & Spices", calories: 120, protein: 0, carbs: 0, fat: 14 }
+        { id: "ing_0", name: "Broccoli Florets", qty: 16, unit: "oz", aisle: "Produce", calories: 154, protein: 13, carbs: 30, fat: 2 },
+        { id: "ing_1", name: "Olive Oil", qty: 1, unit: "tbsp", aisle: "Sauces & Spices", calories: 120, protein: 0, carbs: 0, fat: 14 }
       ],
       stages: [
-        { station: "cut", instruction: "Trim broccoli into even bite-sized florets.", durationMin: 4, active: true },
-        { station: "mix", instruction: "Toss florets with olive oil, salt, and garlic powder on a baking sheet.", durationMin: 2, active: true },
-        { station: "oven", instruction: "Roast at 425°F until crisp-tender.", durationMin: 18, active: false }
+        { station: "cut", instruction: "Trim broccoli into even bite-sized florets.", ingredientIds: ["ing_0"] },
+        { station: "mix", instruction: "Toss florets with olive oil, salt, and garlic powder on a baking sheet.", ingredientIds: ["ing_0", "ing_1"] },
+        { station: "oven", instruction: "Roast at 425°F until crisp-tender.", ingredientIds: ["ing_0", "ing_1"] }
       ],
       steps: "1. Toss broccoli florets with olive oil, salt, and garlic powder.\n2. Roast at 425°F for 16–18 minutes until crisp-tender."
     }),
@@ -272,14 +313,13 @@ export function sampleRecipes() {
       suggestedSideIds: [],
       servings: 2,
       sourceUrl: "https://www.loveandlemons.com/",
-      videoQuery: "cottage cheese and apples snack",
       ingredients: [
-        { name: "Low-Fat Cottage Cheese", qty: 16, unit: "oz", aisle: "Dairy & Eggs", calories: 360, protein: 48, carbs: 16, fat: 8 },
-        { name: "Apples", qty: 2, unit: "pcs", aisle: "Produce", calories: 190, protein: 1, carbs: 50, fat: 1 }
+        { id: "ing_0", name: "Low-Fat Cottage Cheese", qty: 16, unit: "oz", aisle: "Dairy & Eggs", calories: 360, protein: 48, carbs: 16, fat: 8 },
+        { id: "ing_1", name: "Apples", qty: 2, unit: "pcs", aisle: "Produce", calories: 190, protein: 1, carbs: 50, fat: 1 }
       ],
       stages: [
-        { station: "mix", instruction: "Portion cottage cheese into snack cups.", durationMin: 2, active: true },
-        { station: "cut", instruction: "Core and slice apples just before packing.", durationMin: 3, active: true }
+        { station: "mix", instruction: "Portion cottage cheese into snack cups.", ingredientIds: ["ing_0"] },
+        { station: "cut", instruction: "Core and slice apples just before packing.", ingredientIds: ["ing_1"] }
       ],
       steps: "1. Portion cottage cheese into snack cups.\n2. Core and slice apples just before packing."
     })

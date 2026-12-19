@@ -186,23 +186,19 @@
 
     <!-- 4. RECIPES -->
     <section id="sec-recipes" class="stack hidden">
-      <div class="section-toolbar">
-        <div style="display:flex; flex-wrap:wrap; gap:8px; flex:1; min-width:220px;">
-          <input type="text" id="r-search" class="control" style="max-width:260px;" placeholder="Search meals or ingredients…" oninput="renderRecipes()" />
-          <select id="r-filter" class="control" style="max-width:165px;" onchange="renderRecipes()">
-            <option value="ALL">All Categories</option>
-            <option value="Breakfast">Breakfast</option>
-            <option value="Lunch">Lunch</option>
-            <option value="Dinner">Dinner</option>
-            <option value="Snack">Snack</option>
-            <option value="Side">Side</option>
-          </select>
+      <div class="recipes-top-controls">
+        <div class="recipes-search-row">
+          <div class="cfa-search-input-row" style="flex:1; min-width:0;">
+            <svg class="cfa-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="search" id="r-search" class="control cfa-search-input" placeholder="Search recipes or ingredients…" enterkeyhint="search" oninput="renderRecipes()" />
+          </div>
+          <button type="button" class="btn btn-sm btn-danger-tint" onclick="clearAllRecipes()" title="Clear all recipes">Clear</button>
         </div>
-        <div style="display:flex; flex-wrap:wrap; gap:8px;">
-          <button type="button" class="btn btn-tint-indigo" onclick="openAgentSheet()">✦ Recipe Agent</button>
-          <button type="button" class="btn btn-blue" onclick="openRecipeForm()">+ New Recipe</button>
-          <button type="button" class="btn btn-sm btn-danger-tint" onclick="clearAllRecipes()">Clear All</button>
+        <div class="recipes-action-row">
+          <button type="button" class="btn btn-blue" style="flex:1;" onclick="openRecipeForm()">+ New Recipe</button>
+          <button type="button" class="btn btn-tint-indigo" style="flex:1;" onclick="openAgentSheet()">✦ Recipe Agent</button>
         </div>
+        <div id="r-cat-pills" class="cfa-cat-pills"></div>
       </div>
 
       <div class="cols-3" id="recipes-list"></div>
@@ -265,156 +261,158 @@
     </button>
   </nav>
 
-  <!-- Full Recipe Detail Sheet -->
-  <div id="recipe-detail-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'recipe-detail-backdrop')">
-    <div class="sheet">
-      <div class="sheet-header">
-        <div class="sheet-grabber"></div>
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-          <span class="cat-pill" id="detail-cat-pill">Lunch</span>
-          <div style="display:flex; gap:6px;">
-            <button type="button" class="btn btn-sm btn-tint-blue" id="detail-edit-btn">Edit</button>
-            <button type="button" class="btn btn-sm" onclick="closeSheet('recipe-detail-backdrop')">✕</button>
-          </div>
+  <!-- Full-Screen Recipe Detail Page -->
+  <div id="recipe-detail-backdrop" class="page-overlay hidden no-print">
+    <div class="subpage">
+      <header class="subpage-header">
+        <div class="subpage-header-inner">
+          <button type="button" class="subpage-back-btn" onclick="closeSheet('recipe-detail-backdrop')">
+            <span aria-hidden="true">‹</span><span>Back</span>
+          </button>
+          <span class="cat-pill" id="detail-cat-pill">Recipe</span>
+          <button type="button" class="btn btn-sm btn-tint-blue" id="detail-edit-btn">Edit</button>
         </div>
-      </div>
-      <div id="recipe-detail-body" class="sheet-body stack"></div>
+      </header>
+      <div id="recipe-detail-body" class="subpage-body stack"></div>
     </div>
   </div>
 
-  <!-- Conversational Recipe Agent Sheet -->
-  <div id="agent-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'agent-backdrop')">
-    <div class="sheet" style="max-width:660px;">
-      <div class="sheet-header">
-        <div class="sheet-grabber"></div>
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-          <div>
-            <h3 style="margin:0; font-size:17px; font-weight:700;">✦ Recipe Agent</h3>
-            <div style="font-size:12px; color:var(--text-muted);">Ask for ideas, paste a recipe URL/text, or attach a food photo.</div>
-          </div>
-          <div style="display:flex; gap:6px;">
-            <button type="button" class="btn btn-sm" onclick="resetAgentChat()">New Chat</button>
-            <button type="button" class="btn btn-sm" onclick="closeSheet('agent-backdrop')">✕</button>
-          </div>
+  <!-- Full-Screen Conversational Recipe Agent Page -->
+  <div id="agent-backdrop" class="page-overlay hidden no-print">
+    <div class="subpage">
+      <header class="subpage-header">
+        <div class="subpage-header-inner">
+          <button type="button" class="subpage-back-btn" onclick="closeSheet('agent-backdrop')">
+            <span aria-hidden="true">‹</span><span>Back</span>
+          </button>
+          <h3 class="subpage-title">✦ Recipe Agent</h3>
+          <button type="button" class="btn btn-sm" onclick="resetAgentChat()">New Chat</button>
         </div>
-      </div>
+      </header>
 
-      <div class="sheet-body" style="display:flex; flex-direction:column; gap:12px;">
+      <div class="subpage-body agent-subpage-body">
         <div id="agent-chat-feed" class="chat-feed"></div>
         <div id="agent-draft-slot"></div>
       </div>
 
-      <div class="sheet-footer" style="flex-direction:column; align-items:stretch; gap:8px;">
-        <div id="agent-image-preview" class="hidden" style="display:flex; align-items:center; justify-content:space-between; background:var(--bg-grouped); padding:6px 10px; border-radius:10px; font-size:12px;">
-          <span id="agent-image-name">Photo attached</span>
-          <button type="button" class="btn btn-sm btn-danger-tint" style="min-height:26px; padding:0 8px;" onclick="clearAgentImage()">Remove</button>
-        </div>
-        <div style="display:flex; gap:6px; align-items:center;">
-          <label class="btn btn-sm file-trigger" title="Attach recipe or food image" style="flex-shrink:0;">
-            📷
-            <input type="file" id="agent-image-input" accept="image/*" onchange="handleAgentImageSelect(event)" />
-          </label>
-          <input type="text" id="agent-input" class="control" style="flex:1;" placeholder="Ask for a recipe, paste URL, or request tweaks…" onkeydown="if(event.key==='Enter'){event.preventDefault();sendAgentMessage();}" />
-          <button type="button" id="agent-send-btn" class="btn btn-sm btn-blue" onclick="sendAgentMessage()">Send</button>
+      <div class="subpage-footer" style="flex-direction:column; align-items:stretch; gap:8px;">
+        <div class="subpage-footer-inner" style="flex-direction:column; align-items:stretch; gap:8px;">
+          <div id="agent-image-preview" class="hidden" style="display:flex; align-items:center; justify-content:space-between; background:var(--bg-grouped); padding:6px 10px; border-radius:10px; font-size:12px;">
+            <span id="agent-image-name">Photo attached</span>
+            <button type="button" class="btn btn-sm btn-danger-tint" style="min-height:26px; padding:0 8px;" onclick="clearAgentImage()">Remove</button>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <label class="btn btn-sm file-trigger" title="Attach recipe or food image" style="flex-shrink:0;">
+              📷
+              <input type="file" id="agent-image-input" accept="image/*" onchange="handleAgentImageSelect(event)" />
+            </label>
+            <input type="text" id="agent-input" class="control" style="flex:1;" placeholder="Ask for a recipe, paste URL, or tweak…" onkeydown="if(event.key==='Enter'){event.preventDefault();sendAgentMessage();}" />
+            <button type="button" id="agent-send-btn" class="btn btn-sm btn-blue" onclick="sendAgentMessage()">Send</button>
+          </div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Manual Recipe Editor Sheet -->
-  <div id="recipe-modal-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'recipe-modal-backdrop')">
-    <div class="sheet">
-      <div class="sheet-header">
-        <div class="sheet-grabber"></div>
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-          <h3 id="recipe-form-title" style="margin:0; font-size:18px; font-weight:700;">New Recipe</h3>
-          <div style="display:flex; gap:6px;">
-            <button type="button" id="smart-autofill-btn" class="btn btn-sm btn-tint-indigo" onclick="runSmartRecipeAutofill()">✦ Smart Autofill</button>
-            <button type="button" id="undo-autofill-btn" class="btn btn-sm hidden" onclick="undoSmartAutofill()">↶ Undo</button>
-            <button type="button" class="btn btn-sm" onclick="closeRecipeForm()">✕</button>
-          </div>
+  <!-- Full-Screen Recipe Editor Page -->
+  <div id="recipe-modal-backdrop" class="page-overlay hidden no-print">
+    <div class="subpage">
+      <header class="subpage-header">
+        <div class="subpage-header-inner">
+          <button type="button" class="subpage-back-btn" onclick="closeRecipeForm()">
+            <span aria-hidden="true">‹</span><span>Cancel</span>
+          </button>
+          <h3 id="recipe-form-title" class="subpage-title">New Recipe</h3>
+          <button type="button" class="btn btn-sm btn-blue" onclick="saveRecipeForm()">Save</button>
         </div>
-      </div>
+      </header>
 
-      <div class="sheet-body">
-        <div class="live-calorie-banner num" style="margin-bottom:12px;">
-          <span>Total: <strong id="f-total-cal-top">0 kcal</strong> (<span id="f-macro-totals-top">0g P • 0g C • 0g F</span>)</span>
-          <span id="f-per-serving-top">1 srv = 0 kcal</span>
-        </div>
-
+      <div class="subpage-body stack">
         <input type="hidden" id="form-recipe-id" />
 
-        <div class="cols-4" style="margin-bottom:10px;">
-          <div class="field" style="grid-column: span 2;">
+        <!-- Live Macro Summary & Smart Autofill Bar -->
+        <div class="editor-top-strip">
+          <div class="live-calorie-banner num">
+            <div>
+              <strong id="f-total-cal-top">0 kcal</strong>
+              <span class="live-macro-sub" id="f-macro-totals-top">0g P • 0g C • 0g F</span>
+            </div>
+            <span class="live-srv-badge" id="f-per-serving-top">1 srv = 0 kcal</span>
+          </div>
+          <div class="editor-autofill-row">
+            <button type="button" id="smart-autofill-btn" class="btn btn-sm btn-tint-indigo" style="flex:1;" onclick="runSmartRecipeAutofill()">✦ Smart Autofill</button>
+            <button type="button" id="undo-autofill-btn" class="btn btn-sm hidden" onclick="undoSmartAutofill()">↶ Undo</button>
+          </div>
+        </div>
+
+        <!-- Basics Card -->
+        <div class="ios-card editor-card stack" style="gap:12px;">
+          <div class="field">
             <label for="f-name">Recipe Name</label>
             <input type="text" id="f-name" class="control" placeholder="e.g., Garlic Chicken & Rice" />
           </div>
-          <div class="field">
-            <label for="f-cat">Category</label>
-            <select id="f-cat" class="control blank-select" onchange="this.classList.toggle('blank-select', !this.value)">
-              <option value="" disabled selected>Category…</option>
-              <option value="Breakfast">Breakfast</option>
-              <option value="Lunch">Lunch</option>
-              <option value="Dinner">Dinner</option>
-              <option value="Snack">Snack</option>
-              <option value="Side">Side</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="f-servings">Batch Servings</label>
-            <input type="number" id="f-servings" class="control num" min="0.25" step="0.25" placeholder="e.g., 4" oninput="recalcFormMacros()" />
-          </div>
-        </div>
 
-        <!-- Eaten By Toggle (Named in Editor) -->
-        <div class="field" style="margin-bottom:10px;">
-          <label>Eaten By</label>
-          <div class="ios-segmented" id="f-eaten-by-seg">
-            <button type="button" class="ios-seg-btn active" data-val="both" onclick="setFormEatenBy('both')">Both</button>
-            <button type="button" class="ios-seg-btn" data-val="p1" id="f-eb-p1" onclick="setFormEatenBy('p1')">Person 1</button>
-            <button type="button" class="ios-seg-btn" data-val="p2" id="f-eb-p2" onclick="setFormEatenBy('p2')">Person 2</button>
+          <div class="editor-two-col">
+            <div class="field">
+              <label for="f-cat">Category</label>
+              <select id="f-cat" class="control blank-select" onchange="this.classList.toggle('blank-select', !this.value)">
+                <option value="" disabled selected>Category…</option>
+                <option value="Breakfast">Breakfast</option>
+                <option value="Lunch">Lunch</option>
+                <option value="Dinner">Dinner</option>
+                <option value="Snack">Snack</option>
+                <option value="Side">Side</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="f-servings">Batch Servings</label>
+              <input type="number" id="f-servings" class="control num" min="0.25" step="0.25" placeholder="e.g., 4" oninput="recalcFormMacros()" />
+            </div>
           </div>
-        </div>
 
-        <!-- Suggested Sides Linked to This Recipe -->
-        <div class="field" style="margin-bottom:12px;">
-          <label>Suggested Sides (Shown as quick-add chips on the calendar)</label>
-          <div id="f-suggested-sides-wrap" style="display:flex; flex-wrap:wrap; gap:6px; background:var(--bg-grouped); padding:10px; border-radius:var(--r-md);"></div>
-        </div>
-
-        <div class="cols-2" style="margin-bottom:12px;">
           <div class="field">
-            <label for="f-source-url">Recipe Link (Optional URL)</label>
+            <label>Eaten By</label>
+            <div class="ios-segmented" id="f-eaten-by-seg">
+              <button type="button" class="ios-seg-btn active" data-val="both" onclick="setFormEatenBy('both')">Both</button>
+              <button type="button" class="ios-seg-btn" data-val="p1" id="f-eb-p1" onclick="setFormEatenBy('p1')">Person 1</button>
+              <button type="button" class="ios-seg-btn" data-val="p2" id="f-eb-p2" onclick="setFormEatenBy('p2')">Person 2</button>
+            </div>
+          </div>
+
+          <!-- Compact Suggested Sides -->
+          <div class="field">
+            <label>Suggested Sides</label>
+            <div id="f-suggested-sides-wrap" class="compact-sides-wrap"></div>
+          </div>
+
+          <div class="field">
+            <label for="f-source-url">Recipe Link (Optional)</label>
             <input type="url" id="f-source-url" class="control" placeholder="https://…" />
           </div>
-          <div class="field">
-            <label for="f-video-query">How-To Video Search</label>
-            <input type="text" id="f-video-query" class="control" placeholder="e.g., garlic chicken rice meal prep" />
-          </div>
         </div>
 
-        <div style="margin-bottom:14px;">
-          <label style="display:block; font-size:12px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">
-            Ingredients &amp; Macros (Whole Batch)
-          </label>
+        <!-- Ingredients Card -->
+        <div class="ios-card editor-card stack" style="gap:10px;">
+          <div class="editor-section-head">
+            <label>Ingredients &amp; Macros (Whole Batch)</label>
+          </div>
           <datalist id="existing-ingredients-datalist"></datalist>
-          <div id="f-ingredients" class="stack" style="gap:8px;"></div>
-          <button type="button" class="btn btn-sm btn-tint-blue" style="width:100%; margin-top:8px;" onclick="addIngredientField()">
+          <div id="f-ingredients" class="stack" style="gap:10px;"></div>
+          <button type="button" class="btn btn-tint-blue" style="width:100%;" onclick="addIngredientField()">
             + Add Ingredient
           </button>
         </div>
 
-        <div style="margin-bottom:14px;">
-          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px;">
-            <label style="font-size:12px; font-weight:700; color:var(--text-secondary);">
-              Prep Stages (Stations for Prep Day)
-            </label>
-            <div style="display:flex; align-items:center; gap:6px;">
-              <span id="f-stages-summary" class="num" style="font-size:11.5px; font-weight:700; color:var(--text-muted);">0 min total</span>
-              <button type="button" class="btn btn-xs" onclick="autoSplitStagesFromSteps()" title="Convert directions text below into prep stages">Split from Notes</button>
+        <!-- Prep Stages Card -->
+        <div class="ios-card editor-card stack" style="gap:10px;">
+          <div class="editor-section-head">
+            <div>
+              <label>Prep Stages</label>
+              <div id="f-stages-summary" class="editor-section-sub num">No stages yet</div>
             </div>
+            <button type="button" class="btn btn-xs" onclick="autoSplitStagesFromSteps()" title="Convert directions text below into prep stages">Split from Notes</button>
           </div>
-          <div id="f-stages" class="stack" style="gap:8px;"></div>
+          <div id="f-stages" class="stack" style="gap:10px;"></div>
           <div class="stage-quick-add-row">
             <button type="button" class="btn btn-xs stage-quick-btn" onclick="addStageField({ station: 'cut' })">+ 🔪 Cut</button>
             <button type="button" class="btn btn-xs stage-quick-btn" onclick="addStageField({ station: 'mix' })">+ 🥣 Mix</button>
@@ -424,20 +422,25 @@
           </div>
         </div>
 
-        <div class="field">
-          <label for="f-steps">Directions &amp; Prep Notes (Optional)</label>
-          <textarea id="f-steps" class="control directions-box" placeholder="Additional cooking notes, container packing tips, or full directions text…"></textarea>
+        <!-- Notes Card -->
+        <div class="ios-card editor-card stack" style="gap:8px;">
+          <div class="field">
+            <label for="f-steps">Directions &amp; Prep Notes (Optional)</label>
+            <textarea id="f-steps" class="control directions-box" placeholder="Additional cooking notes, container packing tips, or full directions text…"></textarea>
+          </div>
         </div>
       </div>
 
-      <div class="sheet-footer">
-        <button type="button" class="btn btn-sm" onclick="closeRecipeForm()">Cancel</button>
-        <button type="button" class="btn btn-sm btn-blue" onclick="saveRecipeForm()">Save Recipe</button>
+      <div class="subpage-footer">
+        <div class="subpage-footer-inner">
+          <button type="button" class="btn" style="flex:1;" onclick="closeRecipeForm()">Cancel</button>
+          <button type="button" class="btn btn-blue" style="flex:2;" onclick="saveRecipeForm()">Save Recipe</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Grocery Group Editor Sheet -->
+  <!-- Grocery Group Editor Dialog -->
   <div id="grocery-group-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'grocery-group-backdrop')">
     <div class="sheet" style="max-width:480px;">
       <div class="sheet-header">
@@ -454,38 +457,43 @@
     </div>
   </div>
 
-  <!-- Simple 3-Tab Copy Sheet (Day / Week / Month — From -> To) -->
-  <div id="copy-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'copy-backdrop')">
-    <div class="sheet" style="max-width:560px;">
-      <div class="sheet-header">
-        <div class="sheet-grabber"></div>
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px;">
-          <h3 style="margin:0; font-size:18px; font-weight:700;">Copy Meals</h3>
-          <button type="button" class="btn btn-sm" onclick="closeCopyDialog()">✕</button>
+  <!-- Full-Screen Copy Meals Page (Day / Week / Month) -->
+  <div id="copy-backdrop" class="page-overlay hidden no-print">
+    <div class="subpage">
+      <header class="subpage-header">
+        <div class="subpage-header-inner">
+          <button type="button" class="subpage-back-btn" onclick="closeCopyDialog()">
+            <span aria-hidden="true">‹</span><span>Back</span>
+          </button>
+          <h3 class="subpage-title">Copy Meals</h3>
+          <button type="button" class="btn btn-sm btn-blue" onclick="executeCopyDialog()">Copy</button>
         </div>
-        <div class="ios-segmented">
-          <button type="button" class="ios-seg-btn active" id="copy-mode-day" onclick="setCopyMode('day')">Day</button>
-          <button type="button" class="ios-seg-btn" id="copy-mode-week" onclick="setCopyMode('week')">Week</button>
-          <button type="button" class="ios-seg-btn" id="copy-mode-month" onclick="setCopyMode('month')">Month</button>
+        <div class="subpage-header-extra">
+          <div class="ios-segmented">
+            <button type="button" class="ios-seg-btn active" id="copy-mode-day" onclick="setCopyMode('day')">Day</button>
+            <button type="button" class="ios-seg-btn" id="copy-mode-week" onclick="setCopyMode('week')">Week</button>
+            <button type="button" class="ios-seg-btn" id="copy-mode-month" onclick="setCopyMode('month')">Month</button>
+          </div>
         </div>
-      </div>
+      </header>
 
-      <div id="copy-dialog-body" class="sheet-body stack" style="gap:12px;"></div>
+      <div id="copy-dialog-body" class="subpage-body stack" style="gap:12px;"></div>
 
-      <div class="sheet-footer">
-        <button type="button" class="btn btn-sm" onclick="closeCopyDialog()">Cancel</button>
-        <button type="button" class="btn btn-sm btn-blue" onclick="executeCopyDialog()">Copy Now</button>
+      <div class="subpage-footer">
+        <div class="subpage-footer-inner">
+          <button type="button" class="btn" style="flex:1;" onclick="closeCopyDialog()">Cancel</button>
+          <button type="button" class="btn btn-blue" style="flex:2;" onclick="executeCopyDialog()">Copy Now</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Chick-fil-A Style Meal Builder Sheet -->
-  <div id="picker-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'picker-backdrop')">
-    <div class="sheet cfa-sheet" style="max-width:560px;">
-      <div class="sheet-header cfa-sheet-header">
-        <div class="sheet-grabber"></div>
-        <div class="cfa-top-row">
-          <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+  <!-- Full-Screen Chick-fil-A Style Meal Builder Page -->
+  <div id="picker-backdrop" class="page-overlay hidden no-print">
+    <div class="subpage cfa-sheet">
+      <header class="subpage-header cfa-sheet-header">
+        <div class="subpage-header-inner">
+          <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
             <button type="button" id="picker-back-btn" class="cfa-back-btn hidden" onclick="pickerGoBack()" aria-label="Back">‹</button>
             <div style="min-width:0;">
               <h3 id="picker-title" style="margin:0; font-size:17px; font-weight:800; letter-spacing:-0.015em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Build Your Meal</h3>
@@ -494,26 +502,28 @@
           </div>
           <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
             <button type="button" id="picker-clear-btn" class="btn btn-xs btn-danger-tint hidden" onclick="clearPickerSlot()">Clear</button>
-            <button type="button" class="btn btn-xs" onclick="closeMealPicker()" aria-label="Close">✕</button>
+            <button type="button" class="btn btn-sm" onclick="closeMealPicker()" aria-label="Close">Done</button>
           </div>
         </div>
 
-        <!-- 3-Step Progress Indicator -->
-        <div id="picker-stepper-bar" class="cfa-steps"></div>
+        <div class="subpage-header-extra">
+          <!-- 3-Step Progress Indicator -->
+          <div id="picker-stepper-bar" class="cfa-steps"></div>
 
-        <!-- Search & Category Filters (Step 1 / Side Picker) -->
-        <div id="picker-search-wrap" class="cfa-search-wrap">
-          <div class="cfa-search-input-row">
-            <svg class="cfa-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-            <input type="search" id="picker-search" class="control cfa-search-input" placeholder="Search meals or ingredients…" enterkeyhint="search" oninput="renderMealPickerList()" onkeydown="if(event.key==='Enter'){this.blur();}" />
+          <!-- Search & Category Filters (Step 1 / Side Picker) -->
+          <div id="picker-search-wrap" class="cfa-search-wrap">
+            <div class="cfa-search-input-row">
+              <svg class="cfa-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="search" id="picker-search" class="control cfa-search-input" placeholder="Search meals or ingredients…" enterkeyhint="search" oninput="renderMealPickerList()" onkeydown="if(event.key==='Enter'){this.blur();}" />
+            </div>
+            <div class="cfa-cat-pills" id="picker-cat-pills"></div>
           </div>
-          <div class="cfa-cat-pills" id="picker-cat-pills"></div>
         </div>
-      </div>
+      </header>
 
-      <div class="sheet-body cfa-sheet-body" id="picker-step-content"></div>
+      <div class="subpage-body cfa-sheet-body" id="picker-step-content"></div>
 
-      <div id="picker-footer" class="sheet-footer cfa-sheet-footer hidden"></div>
+      <div id="picker-footer" class="subpage-footer cfa-sheet-footer hidden"></div>
     </div>
   </div>
 

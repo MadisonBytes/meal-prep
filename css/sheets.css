@@ -1,5 +1,159 @@
 /* =====================================================================
-   iOS BOTTOM SHEETS & PROPER SCROLL LOCKING
+   FULL-SCREEN MOBILE SUB-PAGES (NATIVE APP NAVIGATION FEEL)
+   ===================================================================== */
+@keyframes subpageSlideIn {
+  from {
+    opacity: 0.4;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-overlay {
+  position: fixed;
+  top: var(--vv-offset-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--vv-height, 100dvh);
+  z-index: 65;
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior: contain;
+  animation: subpageSlideIn 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.subpage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+  overflow: hidden;
+}
+
+.subpage-header {
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 0.5px solid var(--separator);
+  padding-top: env(safe-area-inset-top, 0px);
+  flex-shrink: 0;
+}
+
+.subpage-header-inner {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 52px;
+}
+
+.subpage-header-extra {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 14px 10px;
+}
+
+.subpage-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.subpage-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: none;
+  background: transparent;
+  color: var(--accent-blue);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 6px 6px 6px 2px;
+  margin-left: -4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.subpage-back-btn span[aria-hidden="true"] {
+  font-size: 24px;
+  line-height: 0.9;
+  font-weight: 500;
+}
+
+.subpage-back-btn:active {
+  opacity: 0.55;
+}
+
+.subpage-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+.subpage-body > * {
+  max-width: 732px;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.agent-subpage-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.agent-subpage-body .chat-feed {
+  max-height: none;
+  flex: 1;
+}
+
+.subpage-footer {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-top: 0.5px solid var(--separator);
+  padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  flex-shrink: 0;
+}
+
+.subpage-footer-inner {
+  max-width: 732px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.cfa-sheet-footer > .cfa-cta-btn {
+  max-width: 732px;
+  margin: 0 auto;
+}
+
+html.keyboard-open .subpage-footer {
+  padding-bottom: 10px;
+}
+
+/* =====================================================================
+   iOS BOTTOM SHEETS (SMALL DIALOGS ONLY) & PROPER SCROLL LOCKING
    ===================================================================== */
 .backdrop {
   position: fixed;
@@ -733,13 +887,11 @@ input, select, textarea {
 }
 
 @media (max-width: 640px) {
-  .slot-people-grid, .ing-bottom-grid { grid-template-columns: 1fr; }
-  .ing-top-grid { grid-template-columns: 1fr 1fr; }
-  .ing-top-grid .full { grid-column: 1 / -1; }
+  .slot-people-grid { grid-template-columns: 1fr; }
   .tpl-pin-row { grid-template-columns: 1fr 1fr; }
 }
 
 @media print {
-  .no-print, .ios-navbar, .ios-tabbar, .toasts, .backdrop, .pantry-pill, .scope-bar { display: none !important; }
+  .no-print, .ios-navbar, .ios-tabbar, .toasts, .backdrop, .page-overlay, .pantry-pill, .scope-bar { display: none !important; }
   .page { padding: 0 !important; max-width: 100% !important; }
 }

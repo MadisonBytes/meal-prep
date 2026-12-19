@@ -95,7 +95,6 @@ function renderAgentSheet() {
   const r = hydrateRecipe(agentDraftRecipe);
   const s = r.servings > 0 ? r.servings : 1;
   const uniqueStations = [...new Set((r.stages || []).map(st => st.station))];
-  const totalStageMin = (r.stages || []).reduce((acc, st) => acc + (Number(st.durationMin) || 0), 0);
   slot.innerHTML = `
     <div class="agent-draft-card">
       <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
@@ -112,7 +111,6 @@ function renderAgentSheet() {
             const m = PREP_STAGE_MAP[k] || PREP_STAGE_MAP.mix;
             return `<span class="stage-mini-pill" style="background:${m.bg}; color:${m.text};">${m.icon} ${esc(m.label)}</span>`;
           }).join("")}
-          ${totalStageMin > 0 ? `<span class="stage-mini-time num">⏱ ${totalStageMin}m</span>` : ""}
         </div>
       ` : ""}
       <div style="font-size:12.5px; color:var(--text-secondary);">
@@ -176,9 +174,9 @@ window.sendAgentMessage = async function() {
         "- Use ONLY these categories: Breakfast, Lunch, Dinner, Snack, Side.\n" +
         "- Use ONLY these units: g, kg, oz, lb, fl oz, ml, l, tsp, tbsp, cup, pint, quart, gal, pcs, servings.\n" +
         "- Use ONLY these aisles: Produce, Dairy & Eggs, Pantry & Grains, Sauces & Spices, Meat & Poultry, Frozen.\n" +
-        "- Break the recipe cooking workflow into ordered `stages` using ONLY these stations: cut, mix, blend, stove, oven. Each stage has `station`, `instruction`, `durationMin` (integer minutes), and `active` (boolean: true for hands-on, false for hands-off/passive).\n" +
+        "- Break the recipe cooking workflow into ordered `stages` using ONLY these stations: cut, mix, blend, stove, oven. Each stage has `station`, `instruction`, and `ingredients` (an array of exact ingredient names from the recipe's ingredients list that are used in that stage, e.g. sauce ingredients for a mix stage).\n" +
         "- Never invent URLs. Only populate `sourceUrl` if the user provided that exact URL; otherwise set `sourceUrl` to \"\".\n" +
-        "- Return ONLY valid JSON with shape: { \"reply\": string, \"recipe\": null | { \"name\": string, \"category\": string, \"servings\": number, \"sourceUrl\": string, \"videoQuery\": string, \"steps\": string, \"stages\": [{ \"station\": string, \"instruction\": string, \"durationMin\": number, \"active\": boolean }], \"ingredients\": [{ \"name\": string, \"qty\": number, \"unit\": string, \"aisle\": string, \"calories\": number, \"protein\": number, \"carbs\": number, \"fat\": number }] } }.";
+        "- Return ONLY valid JSON with shape: { \"reply\": string, \"recipe\": null | { \"name\": string, \"category\": string, \"servings\": number, \"sourceUrl\": string, \"steps\": string, \"stages\": [{ \"station\": string, \"instruction\": string, \"ingredients\": [string] }], \"ingredients\": [{ \"name\": string, \"qty\": number, \"unit\": string, \"aisle\": string, \"calories\": number, \"protein\": number, \"carbs\": number, \"fat\": number }] } }.";
 
       const contextLines = [
         `Person 1 target: ${app.people.p1.calories} kcal, ${app.people.p1.protein}g protein.`,

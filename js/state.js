@@ -54,6 +54,13 @@ export function normalizeState(cand) {
   p1Raw.template = normalizeWeeklyTemplate(d.people?.p1?.template);
   p2Raw.template = normalizeWeeklyTemplate(d.people?.p2?.template);
 
+  const rawRecipes = Array.isArray(d.recipes)
+    ? d.recipes
+    : (d.recipes && typeof d.recipes === "object" ? Object.values(d.recipes) : null);
+  const recipes = (rawRecipes && rawRecipes.length)
+    ? rawRecipes.filter(r => r && typeof r === "object").map(hydrateRecipe)
+    : sampleRecipes();
+
   return {
     tab: validTab,
     activeWeekStart: getMondayIso(d.activeWeekStart || currentMondayIso),
@@ -61,7 +68,7 @@ export function normalizeState(cand) {
     batchScope: (d.batchScope && typeof d.batchScope === "object") ? d.batchScope : { mode: "1w", customStart: currentMondayIso, customEnd: addDaysIso(currentMondayIso, 13) },
     autoFit: Boolean(d.autoFit),
     people: { p1: p1Raw, p2: p2Raw },
-    recipes: Array.isArray(d.recipes) && d.recipes.length ? d.recipes.map(hydrateRecipe) : sampleRecipes(),
+    recipes,
     days: rawDays,
     onHandByScope: (d.onHandByScope && typeof d.onHandByScope === "object") ? d.onHandByScope : {},
     checkedByScope: (d.checkedByScope && typeof d.checkedByScope === "object") ? d.checkedByScope : {},

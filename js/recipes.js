@@ -1,5 +1,5 @@
 import { AISLES, APPROX_GRAMS_PER_UNIT, MEASURE_UNITS, PREP_STAGES, PREP_STAGE_KEYS, PREP_STAGE_MAP, RECIPE_CATEGORIES } from "./config.js";
-import { confirmAction, esc, openSheet, renderPersonDotsBadge, sanitizeUrl, toast, ytSearchUrl } from "./utils.js";
+import { confirmAction, esc, openSheet, renderPersonDotsBadge, sanitizeUrl, toast } from "./utils.js";
 import { hydrateRecipe } from "./models.js";
 import { app, getGeminiKey, persist } from "./state.js";
 import { updateRecipeBadge } from "./navigation.js";
@@ -9,6 +9,8 @@ import { readoutFor, toNorm } from "./grocery.js";
 import { renderStagesListHtml } from "./portions.js";
 
 let preAutofillSnapshot = null;
+let recipeCatFilter = "ALL";
+let ingRowSeq = 0;
 
 /* =====================================================================
    FULL RECIPE DETAIL VIEW + MANUAL RECIPE EDITOR & SMART AUTOFILL
@@ -23,10 +25,18 @@ window.setFormEatenBy = function(val) {
   });
 };
 
-window.toggleFormSuggestedSide = function(sideId) {
-  const idx = formSuggestedSides.indexOf(sideId);
-  if (idx >= 0) formSuggestedSides.splice(idx, 1);
-  else formSuggestedSides.push(sideId);
+window.addFormSuggestedSideFromSelect = function(sel) {
+  const sideId = sel?.value || "";
+  if (!sideId) return;
+  if (!formSuggestedSides.includes(sideId)) {
+    formSuggestedSides.push(sideId);
+  }
+  sel.value = "";
+  renderFormSuggestedSides(document.getElementById("form-recipe-id")?.value || "");
+};
+
+window.removeFormSuggestedSide = function(sideId) {
+  formSuggestedSides = formSuggestedSides.filter(id => id !== sideId);
   renderFormSuggestedSides(document.getElementById("form-recipe-id")?.value || "");
 };
 
@@ -34,21 +44,33 @@ function renderFormSuggestedSides(currentRecipeId) {
   const wrap = document.getElementById("f-suggested-sides-wrap");
   if (!wrap) return;
   const candidates = app.recipes.map(hydrateRecipe).filter(r => r.id !== currentRecipeId);
-  // Put Side-category recipes first, followed by other recipes
-  const sorted = [
-    ...candidates.filter(r => r.category === "Side"),
-    ...candidates.filter(r => r.category !== "Side")
-  ];
-  if (!sorted.length) {
-    wrap.innerHTML = `<span style="font-size:12px; color:var(--text-muted);">Add more recipes (like Side dishes) to link suggestions here.</span>`;
-    return;
-  }
-  wrap.innerHTML = sorted.map(r => {
-    const active = formSuggestedSides.includes(r.id);
-    return `<button type="button" class="choice-chip ${active ? "active" : ""}" style="min-height:30px; font-size:12px;" onclick="toggleFormSuggestedSide('${r.id}')">
-      ${active ? "✓ " : "+ "}${esc(r.name)} (${esc(r.category)})
-    </button>`;
-  }).join("");
+  const selected = formSuggestedSides
+    .map(sid => candidates.find(r => r.id === sid))
+    .filter(Boolean);
+  const available = candidates.filter(r => !formSuggestedSides.includes(r.id));
+  const availSides = available.filter(r => r.category === "Side");
+  const availOthers = available.filter(r => r.category !== "Side");
+
+  const chipsHtml = selected.length ? `
+    <div class="compact-sides-chips">
+      ${selected.map(r => `
+        <span class="selected-side-chip">
+          <span>${esc(r.name)}</span>
+          <button type="button" class="side-chip-x" onclick="removeFormSuggestedSide('${esc(r.id)}')" aria-label="Remove ${esc(r.name)}">✕</button>
+        </span>
+      `).join("")}
+    </div>
+  ` : "";
+
+  const selectHtml = available.length ? `
+    <select class="control compact-side-select blank-select" onchange="addFormSuggestedSideFromSelect(this)" aria-label="Add suggested side">
+      <option value="" selected>+ Link a side dish…</option>
+      ${availSides.length ? `<optgroup label="Sides">${availSides.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("")}</optgroup>` : ""}
+      ${availOthers.length ? `<optgroup label="Other Recipes">${availOthers.map(r => `<option value="${esc(r.id)}">${esc(r.name)} (${esc(r.category)})</option>`).join("")}</optgroup>` : ""}
+    </select>
+  ` : (!selected.length ? `<span class="compact-sides-empty">Add more recipes (like Side dishes) to link them here.</span>` : "");
+
+  wrap.innerHTML = `${chipsHtml}${selectHtml}`;
 }
 
 function refreshExistingIngredientsDatalist() {
@@ -69,13 +91,16 @@ window.openRecipeDetail = function(id) {
   if (!raw) return;
   const r = hydrateRecipe(raw);
   const s = r.servings > 0 ? r.servings : 1;
-  const yt = ytSearchUrl(r.videoQuery || `how to make ${r.name}`);
 
-  document.getElementById("detail-cat-pill").innerHTML = `${esc(r.category)} • ${s} Batch Servings ${renderPersonDotsBadge(r.eatenBy)}`;
-  document.getElementById("detail-edit-btn").onclick = () => {
-    closeSheet("recipe-detail-backdrop");
-    openRecipeForm(r.id);
-  };
+  const pillEl = document.getElementById("detail-cat-pill");
+  if (pillEl) pillEl.innerHTML = `${esc(r.category)} • ${s} srv ${renderPersonDotsBadge(r.eatenBy)}`;
+  const editBtn = document.getElementById("detail-edit-btn");
+  if (editBtn) {
+    editBtn.onclick = () => {
+      closeSheet("recipe-detail-backdrop");
+      openRecipeForm(r.id);
+    };
+  }
 
   const linkedSides = (r.suggestedSideIds || [])
     .map(sid => app.recipes.find(x => x && x.id === sid))
@@ -85,70 +110,66 @@ window.openRecipeDetail = function(id) {
   const ingHtml = (r.ingredients || []).map(i => {
     const norm = toNorm(i.qty, i.unit);
     return `
-      <div style="display:flex; justify-content:space-between; align-items:baseline; gap:10px; padding:6px 0; border-bottom:0.5px solid var(--separator);">
-        <div>
+      <div class="detail-ing-row">
+        <div class="detail-ing-left">
           <strong>${esc(i.name)}</strong>
-          <span style="font-size:11.5px; color:var(--text-muted); margin-left:4px;">(${esc(i.aisle)})</span>
+          <span class="detail-ing-aisle">${esc(i.aisle)}</span>
         </div>
-        <div class="num" style="font-size:13px; font-weight:700; text-align:right;">
-          ${esc(readoutFor(norm.family, norm.amount, i.name))}
-          <div style="font-size:11px; font-weight:500; color:var(--text-muted);">${Math.round(i.calories)} kcal • ${Math.round(i.protein)}g P</div>
+        <div class="detail-ing-right num">
+          <div class="detail-ing-qty">${esc(readoutFor(norm.family, norm.amount, i.name))}</div>
+          <div class="detail-ing-cal">${Math.round(i.calories)} kcal • ${Math.round(i.protein)}g P</div>
         </div>
       </div>
     `;
   }).join("");
 
   document.getElementById("recipe-detail-body").innerHTML = `
-    <div>
-      <h2 style="margin:0; font-size:22px; font-weight:800; letter-spacing:-0.02em;">${esc(r.name)}</h2>
-      <div class="link-pills">
-        ${r.sourceUrl ? `<a class="ext-link" href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Original Recipe ↗</a>` : ""}
-        ${yt ? `<a class="ext-link" href="${esc(yt)}" target="_blank" rel="noopener noreferrer">Video Guide ↗</a>` : ""}
+    <div class="detail-hero-card">
+      <div class="detail-hero-top">
+        <span class="cat-pill">${esc(r.category)}</span>
+        <span class="cat-pill num">${s} batch srv</span>
+        ${renderPersonDotsBadge(r.eatenBy)}
+      </div>
+      <h2 class="detail-title">${esc(r.name)}</h2>
+      ${r.sourceUrl ? `<div class="link-pills"><a class="ext-link" href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Original Recipe ↗</a></div>` : ""}
+
+      <div class="portion-strip num" style="margin-top:12px;">
+        <div><div class="val">${Math.round(r.totalCalories / s)}</div><div class="lbl">kcal / srv</div></div>
+        <div><div class="val" style="color:var(--p1-deep);">${Math.round(r.totalProtein / s)}g</div><div class="lbl">Protein</div></div>
+        <div><div class="val">${Math.round(r.totalCarbs / s)}g</div><div class="lbl">Carbs</div></div>
+        <div><div class="val">${Math.round(r.totalFat / s)}g</div><div class="lbl">Fat</div></div>
+      </div>
+
+      <div class="detail-batch-line num">
+        Whole batch: ${r.totalCalories.toLocaleString()} kcal • ${r.totalProtein}g P • ${r.totalCarbs}g C • ${r.totalFat}g F
       </div>
     </div>
 
-    <div class="portion-strip num">
-      <div><div class="val">${Math.round(r.totalCalories / s)}</div><div class="lbl">kcal / srv</div></div>
-      <div><div class="val" style="color:var(--p1-deep);">${Math.round(r.totalProtein / s)}g</div><div class="lbl">Protein / srv</div></div>
-      <div><div class="val">${Math.round(r.totalCarbs / s)}g</div><div class="lbl">Carbs / srv</div></div>
-      <div><div class="val">${Math.round(r.totalFat / s)}g</div><div class="lbl">Fat / srv</div></div>
-    </div>
-
     ${linkedSides.length ? `
-      <div class="prep-sub-block">
+      <div class="ios-card detail-section">
         <div class="prep-sub-title">Suggested Sides</div>
         <div style="display:flex; flex-wrap:wrap; gap:6px;">
-          ${linkedSides.map(ls => `<span class="cat-pill">${esc(ls.name)} (${Math.round(ls.totalCalories / (ls.servings || 1))} kcal/srv)</span>`).join("")}
+          ${linkedSides.map(ls => `<button type="button" class="side-link-pill" onclick="openRecipeDetail('${esc(ls.id)}')">${esc(ls.name)} <span class="num">(${Math.round(ls.totalCalories / (ls.servings || 1))} kcal)</span></button>`).join("")}
         </div>
       </div>
     ` : ""}
 
-    <div class="prep-sub-block">
-      <div class="prep-sub-title">Batch Totals (${s} Servings)</div>
-      <div class="num" style="font-size:13.5px; font-weight:700;">
-        ${r.totalCalories.toLocaleString()} kcal • ${r.totalProtein}g Protein • ${r.totalCarbs}g Carbs • ${r.totalFat}g Fat
-      </div>
-    </div>
-
-    <div class="prep-sub-block">
-      <div class="prep-sub-title">Ingredients</div>
+    <div class="ios-card detail-section">
+      <div class="prep-sub-title">Ingredients (${(r.ingredients || []).length})</div>
       ${ingHtml || `<div style="font-size:13px; color:var(--text-muted);">No ingredients listed.</div>`}
     </div>
 
     ${r.stages?.length ? `
-      <div class="prep-sub-block">
-        <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin-bottom:8px;">
-          <div class="prep-sub-title" style="margin-bottom:0;">Prep Stages (Stations)</div>
-          <span class="cat-pill num">⏱ ${r.stages.reduce((acc, st) => acc + (Number(st.durationMin) || 0), 0)} min total</span>
-        </div>
-        ${renderStagesListHtml(r.stages)}
+      <div class="ios-card detail-section">
+        <div class="prep-sub-title">Prep Stages (${r.stages.length})</div>
+        ${renderStagesListHtml(r.stages, r.ingredients, 1)}
       </div>
     ` : ""}
 
     ${(r.steps || !r.stages?.length) ? `
-      <div class="prep-sub-block">
+      <div class="ios-card detail-section">
         <div class="prep-sub-title">${r.stages?.length ? "Additional Notes" : "Directions"}</div>
-        <div style="font-size:14px; color:var(--text-primary); white-space:pre-line; line-height:1.5;">${esc(r.steps || "No directions added yet.")}</div>
+        <div style="font-size:14.5px; color:var(--text-primary); white-space:pre-line; line-height:1.55;">${esc(r.steps || "No directions added yet.")}</div>
       </div>
     ` : ""}
   `;
@@ -156,10 +177,64 @@ window.openRecipeDetail = function(id) {
   openSheet("recipe-detail-backdrop");
 };
 
+function getFormIngredientsList() {
+  const list = [];
+  document.querySelectorAll("#f-ingredients .ing-macro-card").forEach(c => {
+    const id = c.dataset.ingId || "";
+    const name = (c.querySelector(".i-name")?.value || "").trim();
+    const qty = c.querySelector(".i-qty")?.value ?? "";
+    const unit = c.querySelector(".i-unit")?.value || "";
+    if (id && name) {
+      list.push({ id, name, qty, unit });
+    }
+  });
+  return list;
+}
+
+function renderStageIngredientPicker(card) {
+  const wrap = card?.querySelector(".stage-ing-picker");
+  if (!wrap) return;
+  const ings = getFormIngredientsList();
+  const selected = card._ingredientIds instanceof Set ? card._ingredientIds : new Set();
+  const validIds = new Set(ings.map(i => i.id));
+  for (const id of Array.from(selected)) {
+    if (!validIds.has(id)) selected.delete(id);
+  }
+  card._ingredientIds = selected;
+
+  if (!ings.length) {
+    wrap.innerHTML = `<span class="stage-ing-empty">Add ingredients above to select them for this stage.</span>`;
+    return;
+  }
+
+  wrap.innerHTML = ings.map(ing => {
+    const isOn = selected.has(ing.id);
+    const amtText = (Number(ing.qty) > 0 && ing.unit) ? ` (${ing.qty} ${ing.unit})` : "";
+    return `<button type="button" class="stage-ing-toggle ${isOn ? "active" : ""}" data-ing-id="${esc(ing.id)}" onclick="toggleStageIngredient(this)">${isOn ? "✓ " : ""}${esc(ing.name)}<span class="num">${esc(amtText)}</span></button>`;
+  }).join("");
+}
+
+window.refreshAllStageIngredientPickers = function() {
+  document.querySelectorAll("#f-stages .stage-editor-card").forEach(card => {
+    renderStageIngredientPicker(card);
+  });
+};
+
+window.toggleStageIngredient = function(btn) {
+  const card = btn?.closest?.(".stage-editor-card");
+  const ingId = btn?.dataset?.ingId;
+  if (!card || !ingId) return;
+  if (!(card._ingredientIds instanceof Set)) card._ingredientIds = new Set();
+  if (card._ingredientIds.has(ingId)) card._ingredientIds.delete(ingId);
+  else card._ingredientIds.add(ingId);
+  renderStageIngredientPicker(card);
+};
+
 function readFormSnapshot() {
   const ingredients = [];
   document.querySelectorAll("#f-ingredients .ing-macro-card").forEach(c => {
     ingredients.push({
+      id: c.dataset.ingId || "",
       name: c.querySelector(".i-name")?.value || "",
       qty: c.querySelector(".i-qty")?.value ?? "",
       unit: c.querySelector(".i-unit")?.value || "",
@@ -174,9 +249,8 @@ function readFormSnapshot() {
   document.querySelectorAll("#f-stages .stage-editor-card").forEach(c => {
     const station = c.querySelector(".s-station")?.value || "mix";
     const instruction = c.querySelector(".s-instruction")?.value || "";
-    const durationMin = Math.max(0, Math.round(Number(c.querySelector(".s-duration")?.value) || 0));
-    const active = c.querySelector(".s-active")?.value !== "passive";
-    stages.push({ station, instruction, durationMin, active });
+    const ingredientIds = c._ingredientIds instanceof Set ? Array.from(c._ingredientIds) : [];
+    stages.push({ station, instruction, ingredientIds });
   });
   return {
     name: document.getElementById("f-name")?.value || "",
@@ -185,7 +259,6 @@ function readFormSnapshot() {
     suggestedSideIds: [...formSuggestedSides],
     servings: document.getElementById("f-servings")?.value || "",
     sourceUrl: document.getElementById("f-source-url")?.value || "",
-    videoQuery: document.getElementById("f-video-query")?.value || "",
     stages,
     steps: document.getElementById("f-steps")?.value || "",
     ingredients
@@ -204,18 +277,34 @@ export function applyFormSnapshot(snap) {
 
   document.getElementById("f-servings").value = snap.servings || "";
   document.getElementById("f-source-url").value = sanitizeUrl(snap.sourceUrl || "");
-  document.getElementById("f-video-query").value = snap.videoQuery || (snap.name ? `how to make ${snap.name}` : "");
   document.getElementById("f-steps").value = snap.steps || "";
+
   const wrap = document.getElementById("f-ingredients");
   wrap.innerHTML = "";
-  (snap.ingredients?.length ? snap.ingredients : [{}]).forEach(i => addIngredientField(i));
+  const hydratedSnap = hydrateRecipe({
+    ...snap,
+    servings: Number(snap.servings) || 1
+  });
+  const ingsToRender = (snap.ingredients?.length ? snap.ingredients : [{}]).map((rawIng, idx) => ({
+    ...rawIng,
+    id: rawIng.id || hydratedSnap.ingredients[idx]?.id || `ing_${Date.now()}_${++ingRowSeq}`
+  }));
+  ingsToRender.forEach(i => addIngredientField(i, false));
 
   const stagesWrap = document.getElementById("f-stages");
   if (stagesWrap) {
     stagesWrap.innerHTML = "";
-    (Array.isArray(snap.stages) ? snap.stages : []).forEach(st => addStageField(st));
+    const hydratedStages = (Array.isArray(snap.stages) ? snap.stages : []).map((st, idx) => {
+      if (Array.isArray(st.ingredientIds) && st.ingredientIds.length) return st;
+      if (hydratedSnap.stages[idx]?.ingredientIds?.length) {
+        return { ...st, ingredientIds: hydratedSnap.stages[idx].ingredientIds };
+      }
+      return st;
+    });
+    hydratedStages.forEach(st => addStageField(st));
     updateFormStagesSummary();
   }
+  refreshAllStageIngredientPickers();
   recalcFormMacros();
 }
 
@@ -230,7 +319,7 @@ window.openRecipeForm = function(id = null) {
   const found = id ? app.recipes.find(x => x && x.id === id) : null;
   if (found) {
     const h = hydrateRecipe(found);
-    document.getElementById("recipe-form-title").textContent = `Edit: ${h.name}`;
+    document.getElementById("recipe-form-title").textContent = "Edit Recipe";
     document.getElementById("form-recipe-id").value = h.id;
     applyFormSnapshot(h);
     return;
@@ -247,12 +336,11 @@ window.openRecipeForm = function(id = null) {
   renderFormSuggestedSides("");
   document.getElementById("f-servings").value = "";
   document.getElementById("f-source-url").value = "";
-  document.getElementById("f-video-query").value = "";
   document.getElementById("f-steps").value = "";
 
   const wrap = document.getElementById("f-ingredients");
   wrap.innerHTML = "";
-  addIngredientField({ name: "", qty: "", unit: "", aisle: "", calories: "", protein: "", carbs: "", fat: "" });
+  addIngredientField({ name: "", qty: "", unit: "", aisle: "", calories: "", protein: "", carbs: "", fat: "" }, false);
   const stagesWrap = document.getElementById("f-stages");
   if (stagesWrap) stagesWrap.innerHTML = "";
   updateFormStagesSummary();
@@ -365,6 +453,7 @@ window.onIngredientPortionChange = function(el) {
   }
 
   recalcFormMacros();
+  refreshAllStageIngredientPickers();
 };
 
 window.onIngredientNameChange = function(el) {
@@ -398,41 +487,51 @@ window.onIngredientNameChange = function(el) {
     }
   }
   recalcFormMacros();
+  refreshAllStageIngredientPickers();
 };
 
-window.addIngredientField = function(ing = {}) {
+window.removeIngredientField = function(btn) {
+  btn?.closest?.(".ing-macro-card")?.remove();
+  recalcFormMacros();
+  refreshAllStageIngredientPickers();
+};
+
+window.addIngredientField = function(ing = {}, refreshStages = true) {
   const wrap = document.getElementById("f-ingredients");
   const row = document.createElement("div");
+  const ingId = String(ing.id || "").trim() || `ing_${Date.now()}_${++ingRowSeq}`;
   const unitVal = MEASURE_UNITS.includes(ing.unit) ? ing.unit : "";
   const aisleVal = AISLES.includes(ing.aisle) ? ing.aisle : "";
   row.className = "ing-macro-card";
+  row.dataset.ingId = ingId;
   row.innerHTML = `
     <div class="ing-top-grid">
-      <div class="full"><input type="text" list="existing-ingredients-datalist" class="control i-name" placeholder="Ingredient name" value="${esc(ing.name || "")}" oninput="onIngredientNameChange(this)" /></div>
-      <div><input type="number" class="control i-qty num" step="any" min="0" placeholder="Qty" value="${ing.qty ?? ""}" oninput="onIngredientPortionChange(this)" /></div>
-      <div>
+      <div class="ing-name-row">
+        <input type="text" list="existing-ingredients-datalist" class="control i-name" placeholder="Ingredient name" value="${esc(ing.name || "")}" oninput="onIngredientNameChange(this)" />
+        <button type="button" class="btn btn-sm btn-danger-tint ing-del-btn" onclick="removeIngredientField(this)" aria-label="Remove ingredient">✕</button>
+      </div>
+      <div class="ing-measure-row">
+        <input type="number" class="control i-qty num" step="any" min="0" placeholder="Qty" value="${ing.qty ?? ""}" oninput="onIngredientPortionChange(this)" />
         <select class="control i-unit ${unitVal ? "" : "blank-select"}" onchange="this.classList.toggle('blank-select', !this.value); onIngredientPortionChange(this);">
           <option value="" disabled ${unitVal ? "" : "selected"}>Unit…</option>
           ${MEASURE_UNITS.map(u => `<option value="${u}" ${unitVal === u ? "selected" : ""}>${u}</option>`).join("")}
         </select>
-      </div>
-      <div>
         <select class="control i-aisle ${aisleVal ? "" : "blank-select"}" onchange="this.classList.toggle('blank-select', !this.value);">
           <option value="" disabled ${aisleVal ? "" : "selected"}>Aisle…</option>
           ${AISLES.map(a => `<option value="${a}" ${aisleVal === a ? "selected" : ""}>${a}</option>`).join("")}
         </select>
       </div>
-      <div><button type="button" class="btn btn-sm btn-danger-tint" onclick="this.closest('.ing-macro-card').remove(); recalcFormMacros();">✕</button></div>
     </div>
     <div class="ing-bottom-grid num">
-      <div class="mini-field"><span>Est. kcal</span><input type="number" class="control i-cal num" style="min-height:36px;" min="0" step="1" value="${ing.calories ?? ""}" placeholder="0" oninput="onIngredientMacroInput(this)" /></div>
-      <div class="mini-field"><span>Protein (g)</span><input type="number" class="control i-pro num" style="min-height:36px;" min="0" step="any" value="${ing.protein ?? ""}" placeholder="0" oninput="onIngredientMacroInput(this)" /></div>
-      <div class="mini-field"><span>Carbs (g)</span><input type="number" class="control i-carb num" style="min-height:36px;" min="0" step="any" value="${ing.carbs ?? ""}" placeholder="0" oninput="onIngredientMacroInput(this)" /></div>
-      <div class="mini-field"><span>Fat (g)</span><input type="number" class="control i-fat num" style="min-height:36px;" min="0" step="any" value="${ing.fat ?? ""}" placeholder="0" oninput="onIngredientMacroInput(this)" /></div>
+      <div class="mini-field"><span>kcal</span><input type="number" class="control i-cal num" min="0" step="1" value="${ing.calories ?? ""}" placeholder="0" oninput="onIngredientMacroInput(this)" /></div>
+      <div class="mini-field"><span>Protein</span><input type="number" class="control i-pro num" min="0" step="any" value="${ing.protein ?? ""}" placeholder="0" oninput="onIngredientMacroInput(this)" /></div>
+      <div class="mini-field"><span>Carbs</span><input type="number" class="control i-carb num" min="0" step="any" value="${ing.carbs ?? ""}" placeholder="0" oninput="onIngredientMacroInput(this)" /></div>
+      <div class="mini-field"><span>Fat</span><input type="number" class="control i-fat num" min="0" step="any" value="${ing.fat ?? ""}" placeholder="0" oninput="onIngredientMacroInput(this)" /></div>
     </div>
   `;
   captureIngredientBaseline(row);
   wrap.appendChild(row);
+  if (refreshStages) refreshAllStageIngredientPickers();
 };
 
 function inferStationFromText(line) {
@@ -444,27 +543,29 @@ function inferStationFromText(line) {
   return "mix";
 }
 
-function inferMinutesFromText(line) {
-  const s = String(line || "").toLowerCase();
-  const rangeMatch = s.match(/(\d+)\s*(?:-|–|to)\s*(\d+)\s*(?:min|minute)/);
-  if (rangeMatch) return Math.round((Number(rangeMatch[1]) + Number(rangeMatch[2])) / 2);
-  const singleMatch = s.match(/(\d+)\s*(?:min|minute)/);
-  if (singleMatch) return Number(singleMatch[1]);
-  const hrMatch = s.match(/(\d+(?:\.\d+)?)\s*(?:hr|hour)/);
-  if (hrMatch) return Math.round(Number(hrMatch[1]) * 60);
-  return 5;
+function matchIngredientsInLine(line, ings) {
+  const lower = String(line || "").toLowerCase();
+  const matched = [];
+  ings.forEach(ing => {
+    const clean = ing.name.toLowerCase().replace(/\([^)]*\)/g, "").trim();
+    if (!clean) return;
+    if (lower.includes(clean)) {
+      matched.push(ing.id);
+      return;
+    }
+    const words = clean.split(/\s+/).filter(w => w.length >= 4);
+    if (words.some(w => lower.includes(w))) {
+      matched.push(ing.id);
+    }
+  });
+  return matched;
 }
 
 window.updateFormStagesSummary = function() {
   const el = document.getElementById("f-stages-summary");
   if (!el) return;
-  let totalMin = 0;
-  let count = 0;
-  document.querySelectorAll("#f-stages .stage-editor-card").forEach(c => {
-    count++;
-    totalMin += Math.max(0, Math.round(Number(c.querySelector(".s-duration")?.value) || 0));
-  });
-  el.textContent = count ? `${count} stage${count === 1 ? "" : "s"} • ${totalMin} min` : "No stages yet";
+  const count = document.querySelectorAll("#f-stages .stage-editor-card").length;
+  el.textContent = count ? `${count} stage${count === 1 ? "" : "s"}` : "No stages yet";
 };
 
 window.onStageStationChange = function(sel) {
@@ -472,10 +573,6 @@ window.onStageStationChange = function(sel) {
   const meta = PREP_STAGE_MAP[sel?.value] || PREP_STAGE_MAP.mix;
   if (card) {
     card.style.borderLeftColor = meta.color;
-    const activeSel = card.querySelector(".s-active");
-    if (activeSel && !activeSel.dataset.userTouched) {
-      activeSel.value = meta.defaultActive ? "active" : "passive";
-    }
   }
 };
 
@@ -495,34 +592,31 @@ window.addStageField = function(st = {}) {
   if (!wrap) return;
   const station = PREP_STAGE_KEYS.includes(st.station) ? st.station : "cut";
   const meta = PREP_STAGE_MAP[station];
-  const isActive = st.active !== undefined ? Boolean(st.active) : meta.defaultActive;
-  const dur = st.durationMin !== undefined && st.durationMin !== "" ? st.durationMin : "";
 
   const card = document.createElement("div");
   card.className = "stage-editor-card";
   card.style.borderLeftColor = meta.color;
+  card._ingredientIds = new Set(Array.isArray(st.ingredientIds) ? st.ingredientIds.map(String) : []);
+
   card.innerHTML = `
     <div class="stage-editor-top">
-      <select class="control s-station" style="min-height:36px; font-size:13.5px;" onchange="onStageStationChange(this)">
+      <select class="control s-station" onchange="onStageStationChange(this)">
         ${PREP_STAGES.map(ps => `<option value="${ps.key}" ${ps.key === station ? "selected" : ""}>${ps.icon} ${ps.label}</option>`).join("")}
       </select>
-      <div class="stage-min-input-wrap">
-        <input type="number" class="control s-duration num" style="min-height:36px; font-size:14px;" min="0" step="1" placeholder="Min" value="${dur}" oninput="updateFormStagesSummary()" />
-        <span>min</span>
-      </div>
-      <select class="control s-active" style="min-height:36px; font-size:13px;" onchange="this.dataset.userTouched='1'">
-        <option value="active" ${isActive ? "selected" : ""}>Active</option>
-        <option value="passive" ${!isActive ? "selected" : ""}>Passive</option>
-      </select>
-      <div style="display:flex; gap:4px;">
+      <div class="stage-order-actions">
         <button type="button" class="btn btn-xs" onclick="moveStageField(this, -1)" title="Move up" aria-label="Move stage up">↑</button>
         <button type="button" class="btn btn-xs" onclick="moveStageField(this, 1)" title="Move down" aria-label="Move stage down">↓</button>
         <button type="button" class="btn btn-xs btn-danger-tint" onclick="this.closest('.stage-editor-card').remove(); updateFormStagesSummary();" aria-label="Remove stage">✕</button>
       </div>
     </div>
-    <input type="text" class="control s-instruction" style="min-height:36px; font-size:14px;" placeholder="What happens at this station? (e.g., Dice chicken into 1-inch cubes)" value="${esc(st.instruction || "")}" />
+    <input type="text" class="control s-instruction" placeholder="What happens at this station? (e.g., Whisk sauce ingredients together)" value="${esc(st.instruction || "")}" />
+    <div class="stage-ing-section">
+      <span class="stage-ing-label">Ingredients used in this stage</span>
+      <div class="stage-ing-picker"></div>
+    </div>
   `;
   wrap.appendChild(card);
+  renderStageIngredientPicker(card);
   updateFormStagesSummary();
 };
 
@@ -535,17 +629,16 @@ window.autoSplitStagesFromSteps = function() {
     .filter(Boolean);
   if (!lines.length) return toast("No steps found to split", true);
 
+  const ings = getFormIngredientsList();
   const wrap = document.getElementById("f-stages");
   wrap.innerHTML = "";
   lines.forEach(line => {
     const station = inferStationFromText(line);
-    const meta = PREP_STAGE_MAP[station];
-    const durationMin = inferMinutesFromText(line);
+    const ingredientIds = matchIngredientsInLine(line, ings);
     addStageField({
       station,
       instruction: line,
-      durationMin,
-      active: meta.defaultActive
+      ingredientIds
     });
   });
   updateFormStagesSummary();
@@ -582,12 +675,43 @@ export function localEstimate(draft) {
 
   const existing = (draft.ingredients || []).filter(i => (i.name || "").trim() || Number(i.qty) > 0);
   const starter = existing.length ? existing : [
-    { name: "Boneless Skinless Chicken Breast", qty: servings * 5, unit: "oz", aisle: "Meat & Poultry", calories: servings * 165, protein: servings * 31, carbs: 0, fat: servings * 3.5 },
-    { name: "Jasmine Rice (uncooked)", qty: servings * 65, unit: "g", aisle: "Pantry & Grains", calories: servings * 235, protein: servings * 4.5, carbs: servings * 52, fat: servings * 0.5 },
-    { name: "Broccoli Florets", qty: servings * 85, unit: "g", aisle: "Produce", calories: servings * 30, protein: servings * 2.5, carbs: servings * 6, fat: servings * 0.3 },
-    { name: "Olive Oil", qty: Math.max(1, Math.round(servings * 0.5)), unit: "tbsp", aisle: "Sauces & Spices", calories: Math.max(1, Math.round(servings * 0.5)) * 120, protein: 0, carbs: 0, fat: Math.max(1, Math.round(servings * 0.5)) * 14 }
+    { id: "ing_0", name: "Boneless Skinless Chicken Breast", qty: servings * 5, unit: "oz", aisle: "Meat & Poultry", calories: servings * 165, protein: servings * 31, carbs: 0, fat: servings * 3.5 },
+    { id: "ing_1", name: "Jasmine Rice (uncooked)", qty: servings * 65, unit: "g", aisle: "Pantry & Grains", calories: servings * 235, protein: servings * 4.5, carbs: servings * 52, fat: servings * 0.5 },
+    { id: "ing_2", name: "Broccoli Florets", qty: servings * 85, unit: "g", aisle: "Produce", calories: servings * 30, protein: servings * 2.5, carbs: servings * 6, fat: servings * 0.3 },
+    { id: "ing_3", name: "Olive Oil", qty: Math.max(1, Math.round(servings * 0.5)), unit: "tbsp", aisle: "Sauces & Spices", calories: Math.max(1, Math.round(servings * 0.5)) * 120, protein: 0, carbs: 0, fat: Math.max(1, Math.round(servings * 0.5)) * 14 }
   ];
 
+  const mappedIngredients = starter.map((ing, idx) => {
+    const unit = MEASURE_UNITS.includes(ing.unit) ? ing.unit : (ing.name && /rice|oats|pasta|quinoa|broccoli|spinach|flour/i.test(ing.name) ? "g" : "oz");
+    const defaultQty =
+      unit === "kg" ? Number((servings * 0.15).toFixed(2)) :
+      unit === "lb" ? Number((servings * 0.35).toFixed(2)) :
+      unit === "g" ? servings * 80 :
+      unit === "ml" ? servings * 60 :
+      unit === "l" ? Number((servings * 0.1).toFixed(2)) :
+      unit === "cup" ? Math.max(0.5, Number((servings * 0.5).toFixed(2))) :
+      unit === "tbsp" ? Math.max(1, servings) :
+      unit === "tsp" ? Math.max(1, servings * 2) :
+      unit === "pcs" ? servings :
+      unit === "servings" ? servings :
+      servings * 5;
+
+    const qty = Number(ing.qty) > 0 ? Number(ing.qty) : defaultQty;
+    const estCal = Number(ing.calories) > 0 ? Number(ing.calories) : Math.round(qty * (unit === "g" || unit === "ml" ? 1.5 : unit === "oz" ? 32 : 90));
+    return {
+      id: ing.id || `ing_${idx}`,
+      name: (ing.name || "Ingredient").trim(),
+      qty,
+      unit,
+      aisle: AISLES.includes(ing.aisle) ? ing.aisle : "Pantry & Grains",
+      calories: estCal,
+      protein: Number(ing.protein) > 0 ? Number(ing.protein) : Math.round((estCal * 0.3) / 4),
+      carbs: Number(ing.carbs) > 0 ? Number(ing.carbs) : Math.round((estCal * 0.45) / 4),
+      fat: Number(ing.fat) > 0 ? Number(ing.fat) : Math.round((estCal * 0.25) / 9)
+    };
+  });
+
+  const allIds = mappedIngredients.map(i => i.id);
   return {
     name: title,
     category: inferredCategory,
@@ -595,42 +719,14 @@ export function localEstimate(draft) {
     suggestedSideIds: draft.suggestedSideIds || [],
     servings,
     sourceUrl: sanitizeUrl(draft.sourceUrl || ""),
-    videoQuery: (draft.videoQuery || `${title} meal prep recipe`).trim(),
     stages: (Array.isArray(draft.stages) && draft.stages.length) ? draft.stages : [
-      { station: "cut", instruction: `Trim and chop ingredients for ${title}.`, durationMin: 10, active: true },
-      { station: "mix", instruction: "Season components evenly before cooking.", durationMin: 5, active: true },
-      { station: "stove", instruction: `Cook ${title} thoroughly for ${servings} batch servings.`, durationMin: 18, active: true },
-      { station: "mix", instruction: "Weigh cooked components and divide evenly into meal-prep containers.", durationMin: 5, active: true }
+      { station: "cut", instruction: `Trim and chop ingredients for ${title}.`, ingredientIds: allIds.slice(0, 2) },
+      { station: "mix", instruction: "Season components evenly before cooking.", ingredientIds: allIds },
+      { station: "stove", instruction: `Cook ${title} thoroughly for ${servings} batch servings.`, ingredientIds: allIds },
+      { station: "mix", instruction: "Weigh cooked components and divide evenly into meal-prep containers.", ingredientIds: allIds }
     ],
     steps: (draft.steps || "").trim() || `1. Prep ingredients and season evenly.\n2. Cook ${title} thoroughly for ${servings} batch servings.\n3. Weigh cooked components and divide evenly into individual meal-prep containers.`,
-    ingredients: starter.map(ing => {
-      const unit = MEASURE_UNITS.includes(ing.unit) ? ing.unit : (ing.name && /rice|oats|pasta|quinoa|broccoli|spinach|flour/i.test(ing.name) ? "g" : "oz");
-      const defaultQty =
-        unit === "kg" ? Number((servings * 0.15).toFixed(2)) :
-        unit === "lb" ? Number((servings * 0.35).toFixed(2)) :
-        unit === "g" ? servings * 80 :
-        unit === "ml" ? servings * 60 :
-        unit === "l" ? Number((servings * 0.1).toFixed(2)) :
-        unit === "cup" ? Math.max(0.5, Number((servings * 0.5).toFixed(2))) :
-        unit === "tbsp" ? Math.max(1, servings) :
-        unit === "tsp" ? Math.max(1, servings * 2) :
-        unit === "pcs" ? servings :
-        unit === "servings" ? servings :
-        servings * 5;
-
-      const qty = Number(ing.qty) > 0 ? Number(ing.qty) : defaultQty;
-      const estCal = Number(ing.calories) > 0 ? Number(ing.calories) : Math.round(qty * (unit === "g" || unit === "ml" ? 1.5 : unit === "oz" ? 32 : 90));
-      return {
-        name: (ing.name || "Ingredient").trim(),
-        qty,
-        unit,
-        aisle: AISLES.includes(ing.aisle) ? ing.aisle : "Pantry & Grains",
-        calories: estCal,
-        protein: Number(ing.protein) > 0 ? Number(ing.protein) : Math.round((estCal * 0.3) / 4),
-        carbs: Number(ing.carbs) > 0 ? Number(ing.carbs) : Math.round((estCal * 0.45) / 4),
-        fat: Number(ing.fat) > 0 ? Number(ing.fat) : Math.round((estCal * 0.25) / 9)
-      };
-    })
+    ingredients: mappedIngredients
   };
 }
 
@@ -656,10 +752,10 @@ window.runSmartRecipeAutofill = async function() {
         "3. Include all needed ingredients with realistic units (g, kg, oz, lb, fl oz, ml, l, tsp, tbsp, cup, pint, quart, gal, pcs, servings) and quantities.\n" +
         "4. Set aisle to one of: Produce, Dairy & Eggs, Pantry & Grains, Sauces & Spices, Meat & Poultry, Frozen.\n" +
         "5. Provide realistic total calories, protein, carbs, and fat (in grams) for each ingredient's batch quantity.\n" +
-        "6. Break the cooking workflow into ordered prep stages in 'stages', where each stage has: station (one of: cut, mix, blend, stove, oven), instruction (concise action), durationMin (integer minutes), and active (boolean: true for hands-on work, false for hands-off baking/boiling/simmering).\n" +
+        "6. Break the cooking workflow into ordered prep stages in 'stages', where each stage has: station (one of: cut, mix, blend, stove, oven), instruction (concise action), and ingredients (array of exact ingredient names from this recipe used in that stage, e.g. sauce ingredients for a mix stage).\n" +
         "7. Also write concise summary directions in 'steps'.\n" +
-        "8. Set videoQuery to a clean YouTube search query, and set sourceUrl to \"\" unless the user already supplied a URL.\n" +
-        "9. Return ONLY valid JSON matching: { name, category, servings, sourceUrl, videoQuery, steps, stages: [{ station, instruction, durationMin, active }], ingredients: [{ name, qty, unit, aisle, calories, protein, carbs, fat }] }.\n\n" +
+        "8. Set sourceUrl to \"\" unless the user already supplied a URL.\n" +
+        "9. Return ONLY valid JSON matching: { name, category, servings, sourceUrl, steps, stages: [{ station, instruction, ingredients: [string] }], ingredients: [{ name, qty, unit, aisle, calories, protein, carbs, fat }] }.\n\n" +
         JSON.stringify(snap);
 
       const res = await fetch(
@@ -690,7 +786,6 @@ window.runSmartRecipeAutofill = async function() {
       suggestedSideIds: snap.suggestedSideIds,
       servings: Number(snap.servings) > 0 ? Number(snap.servings) : (Number(sourceObj.servings) > 0 ? Number(sourceObj.servings) : fallback.servings),
       sourceUrl: sanitizeUrl(snap.sourceUrl) || sanitizeUrl(sourceObj.sourceUrl || ""),
-      videoQuery: snap.videoQuery.trim() || sourceObj.videoQuery || `${snap.name.trim() || sourceObj.name || fallback.name} meal prep`,
       stages: (Array.isArray(snap.stages) && snap.stages.some(s => s.instruction.trim())) ? snap.stages : ((Array.isArray(sourceObj.stages) && sourceObj.stages.length) ? sourceObj.stages : fallback.stages),
       steps: snap.steps.trim() || sourceObj.steps || fallback.steps,
       ingredients: (Array.isArray(sourceObj.ingredients) && sourceObj.ingredients.length) ? sourceObj.ingredients : fallback.ingredients
@@ -720,10 +815,9 @@ window.saveRecipeForm = function() {
   const name = document.getElementById("f-name").value.trim() || "Untitled Meal";
   const servings = Math.max(0.25, Number(document.getElementById("f-servings").value) || 1);
   const sourceUrl = sanitizeUrl(document.getElementById("f-source-url").value);
-  const videoQuery = document.getElementById("f-video-query").value.trim() || `how to make ${name}`;
   const steps = document.getElementById("f-steps").value.trim();
   const ingredients = [];
-  document.querySelectorAll("#f-ingredients .ing-macro-card").forEach(c => {
+  document.querySelectorAll("#f-ingredients .ing-macro-card").forEach((c, idx) => {
     const iName = c.querySelector(".i-name").value.trim();
     const iQty = Number(c.querySelector(".i-qty").value) || 0;
     const iCal = Number(c.querySelector(".i-cal").value) || 0;
@@ -732,6 +826,7 @@ window.saveRecipeForm = function() {
     const iFat = Number(c.querySelector(".i-fat").value) || 0;
     if (iName || iQty > 0 || iCal > 0) {
       ingredients.push({
+        id: c.dataset.ingId || `ing_${idx}`,
         name: iName || "Ingredient",
         qty: iQty,
         unit: c.querySelector(".i-unit").value || "oz",
@@ -745,10 +840,9 @@ window.saveRecipeForm = function() {
   document.querySelectorAll("#f-stages .stage-editor-card").forEach(c => {
     const station = c.querySelector(".s-station")?.value || "mix";
     const instruction = (c.querySelector(".s-instruction")?.value || "").trim();
-    const durationMin = Math.max(0, Math.round(Number(c.querySelector(".s-duration")?.value) || 0));
-    const active = c.querySelector(".s-active")?.value !== "passive";
-    if (instruction || durationMin > 0) {
-      stages.push({ station, instruction, durationMin, active });
+    const ingredientIds = c._ingredientIds instanceof Set ? Array.from(c._ingredientIds) : [];
+    if (instruction || ingredientIds.length > 0) {
+      stages.push({ station, instruction, ingredientIds });
     }
   });
 
@@ -761,7 +855,6 @@ window.saveRecipeForm = function() {
     suggestedSideIds: [...formSuggestedSides],
     servings,
     sourceUrl,
-    videoQuery,
     ingredients,
     stages,
     steps
@@ -800,45 +893,74 @@ window.clearAllRecipes = function() {
   });
 };
 
+window.setRecipeCatFilter = function(cat) {
+  recipeCatFilter = cat || "ALL";
+  const sel = document.getElementById("r-filter");
+  if (sel) sel.value = recipeCatFilter;
+  renderRecipes();
+};
+
+function renderRecipeCategoryPills() {
+  const wrap = document.getElementById("r-cat-pills");
+  if (!wrap) return;
+  const cats = ["ALL", ...RECIPE_CATEGORIES];
+  wrap.innerHTML = cats.map(c => {
+    const label = c === "ALL" ? "All" : c;
+    const active = recipeCatFilter === c;
+    return `<button type="button" class="choice-chip ${active ? "active" : ""}" onclick="setRecipeCatFilter('${c}')">${label}</button>`;
+  }).join("");
+}
+
 window.renderRecipes = function() {
   updateRecipeBadge();
+  renderRecipeCategoryPills();
   const q = (document.getElementById("r-search")?.value || "").toLowerCase().trim();
-  const cat = document.getElementById("r-filter")?.value || "ALL";
-  const list = app.recipes.map(hydrateRecipe).filter(r => {
-    const catOk = cat === "ALL" || r.category === cat;
-    const ingOk = (r.ingredients || []).some(i => (i.name || "").toLowerCase().includes(q));
-    return catOk && (!q || r.name.toLowerCase().includes(q) || ingOk);
-  });
+  const cat = recipeCatFilter || "ALL";
+  const list = (Array.isArray(app.recipes) ? app.recipes : [])
+    .filter(r => r && typeof r === "object")
+    .map(hydrateRecipe)
+    .filter(r => {
+      const catOk = cat === "ALL" || r.category === cat;
+      const ingOk = (r.ingredients || []).some(i => (i.name || "").toLowerCase().includes(q));
+      return catOk && (!q || r.name.toLowerCase().includes(q) || ingOk);
+    });
   const wrap = document.getElementById("recipes-list");
+  if (!wrap) return;
   if (!list.length) {
-    wrap.innerHTML = `<div class="ios-card" style="grid-column:1/-1; text-align:center; padding:28px;">No recipes found.</div>`;
+    wrap.innerHTML = `
+      <div class="ios-card" style="grid-column:1/-1; text-align:center; padding:32px 20px;">
+        <div style="font-size:15px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">No recipes found</div>
+        <div style="font-size:13px; color:var(--text-muted); margin-bottom:14px;">Try another filter or add a new meal to your library.</div>
+        <button type="button" class="btn btn-sm btn-blue" onclick="openRecipeForm()">+ New Recipe</button>
+      </div>
+    `;
     return;
   }
   wrap.innerHTML = list.map(r => {
     const s = r.servings > 0 ? r.servings : 1;
     const uniqueStations = [...new Set((r.stages || []).map(st => st.station))];
-    const totalStageMin = (r.stages || []).reduce((acc, st) => acc + (Number(st.durationMin) || 0), 0);
     const stationsHtml = uniqueStations.length ? `
       <div class="recipe-station-row">
         ${uniqueStations.map(key => {
           const meta = PREP_STAGE_MAP[key] || PREP_STAGE_MAP.mix;
           return `<span class="stage-mini-pill" style="background:${meta.bg}; color:${meta.text};">${meta.icon} ${esc(meta.label)}</span>`;
         }).join("")}
-        ${totalStageMin > 0 ? `<span class="stage-mini-time num">⏱ ${totalStageMin}m</span>` : ""}
       </div>
     ` : "";
+    const ingPreview = (r.ingredients || []).map(i => i.name).filter(Boolean).slice(0, 5).join(", ");
+    const moreIngCount = Math.max(0, (r.ingredients || []).length - 5);
     return `
-      <div class="recipe-card" onclick="openRecipeDetail('${r.id}')">
+      <div class="recipe-card" onclick="openRecipeDetail('${esc(r.id)}')">
         <div>
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:12px; color:var(--text-muted); font-weight:600;" class="num">
-            <div style="display:flex; align-items:center; gap:6px;">
+          <div class="recipe-card-meta num">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               <span class="cat-pill">${esc(r.category)}</span>
-              <span>${s} srv batch</span>
+              <span>${s} srv</span>
               <span>• ${r.totalCalories} kcal</span>
             </div>
             ${renderPersonDotsBadge(r.eatenBy)}
           </div>
-          <h3 style="margin:6px 0 4px; font-size:17px; font-weight:700;">${esc(r.name)}</h3>
+          <h3 class="recipe-card-title">${esc(r.name)}</h3>
           ${stationsHtml}
         </div>
         <div class="portion-strip num">
@@ -847,12 +969,12 @@ window.renderRecipes = function() {
           <div><div class="val">${Math.round(r.totalCarbs / s)}g</div><div class="lbl">Carbs</div></div>
           <div><div class="val">${Math.round(r.totalFat / s)}g</div><div class="lbl">Fat</div></div>
         </div>
-        <div style="font-size:12.5px; color:var(--text-secondary);">
-          ${esc((r.ingredients || []).map(i => `${i.name} (${i.qty} ${i.unit})`).join(", ") || "No ingredients")}
+        <div class="recipe-card-ings">
+          ${esc(ingPreview || "No ingredients")}${moreIngCount > 0 ? ` +${moreIngCount} more` : ""}
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-top:8px; border-top:0.5px solid var(--separator);" onclick="event.stopPropagation()">
-          <button type="button" class="btn btn-sm" onclick="openRecipeForm('${r.id}')">Edit</button>
-          <button type="button" class="btn btn-sm btn-danger-tint" onclick="deleteRecipe(event, '${r.id}')">Delete</button>
+        <div class="recipe-card-actions" onclick="event.stopPropagation()">
+          <button type="button" class="btn btn-sm" onclick="openRecipeForm('${esc(r.id)}')">Edit</button>
+          <button type="button" class="btn btn-sm btn-danger-tint" onclick="deleteRecipe(event, '${esc(r.id)}')">Delete</button>
         </div>
       </div>
     `;

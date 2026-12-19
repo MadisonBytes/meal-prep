@@ -28,7 +28,7 @@ if (typeof window !== "undefined") {
   }
   window.addEventListener("resize", syncVisualViewport);
   window.addEventListener("focusin", (e) => {
-    if (e.target && e.target.closest && e.target.closest(".sheet")) {
+    if (e.target && e.target.closest && e.target.closest(".sheet, .subpage")) {
       syncVisualViewport();
       setTimeout(syncVisualViewport, 120);
       setTimeout(syncVisualViewport, 320);
@@ -56,6 +56,8 @@ export function openSheet(id) {
     document.body.classList.add("sheet-open");
   }
   el.classList.remove("hidden");
+  const body = el.querySelector(".subpage-body, .sheet-body");
+  if (body && id !== "agent-backdrop") body.scrollTop = 0;
   syncVisualViewport();
 }
 
@@ -90,15 +92,16 @@ export function sanitizeUrl(u) {
   } catch (_) { return ""; }
 }
 
-export function ytSearchUrl(q) {
-  const clean = String(q || "").trim();
-  return clean ? `https://www.youtube.com/results?search_query=${encodeURIComponent(clean)}` : "";
+let personNameResolver = (pk) => (pk === "p1" ? "Person 1" : "Person 2");
+
+export function setPersonNameResolver(fn) {
+  if (typeof fn === "function") personNameResolver = fn;
 }
 
 export function renderPersonDotsBadge(eatenBy) {
   const eb = ["both", "p1", "p2"].includes(eatenBy) ? eatenBy : "both";
-  if (eb === "p1") return `<span class="person-dots-badge" title="${esc(displayPersonName("p1"))}"><span class="p-dot p1"></span></span>`;
-  if (eb === "p2") return `<span class="person-dots-badge" title="${esc(displayPersonName("p2"))}"><span class="p-dot p2"></span></span>`;
+  if (eb === "p1") return `<span class="person-dots-badge" title="${esc(personNameResolver("p1"))}"><span class="p-dot p1"></span></span>`;
+  if (eb === "p2") return `<span class="person-dots-badge" title="${esc(personNameResolver("p2"))}"><span class="p-dot p2"></span></span>`;
   return `<span class="person-dots-badge" title="Both"><span class="p-dot p1"></span><span class="p-dot p2"></span></span>`;
 }
 

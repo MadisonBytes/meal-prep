@@ -25,23 +25,38 @@ window.toggleAllPrepCards = function() {
   renderPortions();
 };
 
-export function renderStagesListHtml(stages) {
+export function renderStagesListHtml(stages, ingredients = [], mult = 1) {
   if (!Array.isArray(stages) || !stages.length) return "";
+  const ingMap = new Map((Array.isArray(ingredients) ? ingredients : []).filter(Boolean).map(i => [i.id, i]));
+  const scale = (Number(mult) > 0) ? Number(mult) : 1;
+
   return `
     <div class="stage-timeline-list">
       ${stages.map((st, idx) => {
         const meta = PREP_STAGE_MAP[st.station] || PREP_STAGE_MAP.mix;
-        const dur = st.durationMin > 0 ? `<span class="stage-meta-pill num">${st.durationMin} min</span>` : "";
-        const mode = `<span class="stage-meta-pill ${st.active ? "active-work" : "passive-work"}">${st.active ? "Active" : "Passive"}</span>`;
+        const stageIngs = (Array.isArray(st.ingredientIds) ? st.ingredientIds : [])
+          .map(id => ingMap.get(id))
+          .filter(Boolean);
+        const ingChipsHtml = stageIngs.length ? `
+          <div class="stage-ing-chips">
+            ${stageIngs.map(ing => {
+              const norm = toNorm((Number(ing.qty) || 0) * scale, ing.unit);
+              const amt = (Number(ing.qty) > 0) ? readoutFor(norm.family, norm.amount, ing.name) : "";
+              return `<span class="stage-ing-chip"><strong>${esc(ing.name)}</strong>${amt ? ` <span class="num stage-ing-amt">${esc(amt)}</span>` : ""}</span>`;
+            }).join("")}
+          </div>
+        ` : "";
         return `
           <div class="stage-timeline-row">
             <span class="stage-step-num num">${idx + 1}</span>
-            <span class="stage-station-badge" style="background:${meta.bg}; color:${meta.text}; border-color:${meta.color}33;">
-              <span>${meta.icon}</span><span>${esc(meta.label)}</span>
-            </span>
             <div class="stage-step-body">
-              <div class="stage-step-text">${esc(st.instruction || "—")}</div>
-              <div class="stage-step-meta">${dur}${mode}</div>
+              <div class="stage-step-head">
+                <span class="stage-station-badge" style="background:${meta.bg}; color:${meta.text}; border-color:${meta.color}33;">
+                  <span>${meta.icon}</span><span>${esc(meta.label)}</span>
+                </span>
+              </div>
+              ${st.instruction ? `<div class="stage-step-text">${esc(st.instruction)}</div>` : ""}
+              ${ingChipsHtml}
             </div>
           </div>
         `;
@@ -109,7 +124,6 @@ export function renderPortions() {
     };
 
     const hasStages = Array.isArray(r.stages) && r.stages.length > 0;
-    const totalStageMin = hasStages ? r.stages.reduce((acc, st) => acc + (Number(st.durationMin) || 0), 0) : 0;
 
     return `
       <div class="prep-guide-card ${isExpanded ? "is-expanded" : "is-collapsed"}">
@@ -118,7 +132,6 @@ export function renderPortions() {
             <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:4px;">
               <span class="cat-pill">${esc(r.category)}</span>
               <span class="cat-pill num">${mult}× recipe batch (${Number(batchTotalSrv.toFixed(2))} batch srv${Math.abs(batchTotalSrv - b.totalSrv) > 0.02 ? ` • ${Number(b.totalSrv.toFixed(2))} scheduled` : ""})</span>
-              ${totalStageMin > 0 ? `<span class="cat-pill num">⏱ ${totalStageMin} min</span>` : ""}
             </div>
             <h3 style="margin:0; font-size:19px; font-weight:800;">${esc(r.name)}</h3>
           </div>
@@ -142,7 +155,7 @@ export function renderPortions() {
 
             <div class="prep-sub-block">
               <div class="prep-sub-title">${hasStages ? "Prep Stages & Cooking Directions" : "Cooking Directions"}</div>
-              ${hasStages ? renderStagesListHtml(r.stages) : ""}
+              ${hasStages ? renderStagesListHtml(r.stages, r.ingredients, mult) : ""}
               ${r.steps ? `<div style="font-size:13.5px; white-space:pre-line; line-height:1.5; ${hasStages ? "margin-top:10px; padding-top:10px; border-top:0.5px solid var(--separator); color:var(--text-secondary);" : ""}">${esc(r.steps)}</div>` : (!hasStages ? `<div style="font-size:13.5px; color:var(--text-muted);">Cook batch according to recipe and divide into containers.</div>` : "")}
             </div>
           </div>
