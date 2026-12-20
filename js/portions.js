@@ -1,14 +1,16 @@
-import { MEAL_SLOTS } from "./config.js";
+import { GROCERY_FILLER_WORDS, MEAL_SLOTS } from "./config.js";
 import { esc, toast } from "./utils.js";
 import { app, persist } from "./state.js";
 import { getActiveBatchRange, renderScopeBar } from "./navigation.js";
 import { displayPersonName } from "./calendar.js";
 import { batchDemandForScope } from "./grocery.js";
-import { computeStageSchedule, formatDurationMin, renderStageStickyNotesHtml, renderStagesViewHtml } from "./stages.js";
+import { computeStageSchedule, formatDurationMin, formatRecipeIngredientAmount, getPrepStageMeta, renderSingleStickyNoteHtml, renderStageStickyNotesHtml, renderStagesViewHtml } from "./stages.js";
 import { refreshOpenRecipeDetail } from "./recipes.js";
 
 /* =====================================================================
-   PREP DAY & PORTION GUIDE (PER-RECIPE STICKY NOTES BREAKDOWN)
+   PREP DAY & PORTION GUIDE
+   - View 1: Per Recipe (Sticky notes per recipe)
+   - View 2: Batched (Groups sticky notes that can be batched together)
    ===================================================================== */
 
 function formatShortSlashDate(iso) {
@@ -20,9 +22,13 @@ function formatShortSlashDate(iso) {
 function ensurePrepPrefs() {
   if (!app.prepPrefs || typeof app.prepPrefs !== "object") {
     app.prepPrefs = {
+      viewMode: "per_recipe",
       checkedByScope: {},
       checkedLabelsByScope: {}
     };
+  }
+  if (!["per_recipe", "batched"].includes(app.prepPrefs.viewMode)) {
+    app.prepPrefs.viewMode = "per_recipe";
   }
   if (!app.prepPrefs.checkedByScope) app.prepPrefs.checkedByScope = {};
   if (!app.prepPrefs.checkedLabelsByScope) app.prepPrefs.checkedLabelsByScope = {};
@@ -33,6 +39,17 @@ function getScopeMap(rootObj, scopeKey) {
   if (!rootObj[scopeKey] || typeof rootObj[scopeKey] !== "object") rootObj[scopeKey] = {};
   return rootObj[scopeKey];
 }
+
+function getPrepViewMode() {
+  return ensurePrepPrefs().viewMode === "batched" ? "batched" : "per_recipe";
+}
+
+window.setPrepViewMode = function(mode) {
+  const prefs = ensurePrepPrefs();
+  prefs.viewMode = mode === "batched" ? "batched" : "per_recipe";
+  persist(false);
+  renderPortions();
+};
 
 export function renderStagesListHtml(stages, ingredients = [], mult = 1) {
   return renderStagesViewHtml({ stages, ingredients, mult });
@@ -153,6 +170,22 @@ window.toggleMasterStageCheck = function(e, masterKey) {
   refreshOpenRecipeDetail();
 };
 
+window.toggleBatchGroupCheck = function(keysCsv) {
+  const keys = String(keysCsv || "").split("||").filter(Boolean);
+  if (!keys.length) return;
+  const scopeKey = getActiveBatchRange().key;
+  const prefs = ensurePrepPrefs();
+  const map = getScopeMap(prefs.checkedByScope, scopeKey);
+  const allDone = keys.every(k => Boolean(map[k]));
+  keys.forEach(k => {
+    if (allDone) delete map[k];
+    else map[k] = true;
+  });
+  persist();
+  renderPortions();
+  refreshOpenRecipeDetail();
+};
+
 window.togglePortionLabelCheck = function(scopeKey, labelKey, recipeId = "") {
   const prefs = ensurePrepPrefs();
   const map = getScopeMap(prefs.checkedLabelsByScope, scopeKey);
@@ -192,7 +225,109 @@ window.uncheckAllMasterStages = function() {
 };
 
 /* =====================================================================
-   PER-RECIPE STICKY NOTES RENDERER
+   SMART CROSS-RECIPE STICKY NOTE BATCHING
+   ===================================================================== */
+const BATCH_MODIFIER_WORDS = new Set([
+  ...GROCERY_FILLER_WORDS,
+  "jasmine", "basmati", "arborio", "long", "short", "medium", "grain", "instant", "quick", "minute",
+  "breast", "thigh", "tenderloin", "drumstick", "wing", "fillet", "filet", "steak", "loin", "chop",
+  "floret", "crown", "stalk", "rib", "clove", "head", "bunch", "wedge", "cube", "strip", "chunk",
+  "penne", "rotini", "spaghetti", "fusilli", "rigatoni", "macaroni", "elbow", "farfalle", "linguine",
+  "fettuccine", "orzo", "noodle", "rolled", "steel", "cut", "old", "fashioned",
+  "russet", "yukon", "gold", "roma", "cherry", "grape", "english", "persian", "italian", "mexican"
+]);
+
+const SEASONING_RE = /\b(water|salt|pepper|olive oil|avocado oil|oil|butter|ghee|garlic powder|onion powder|paprika|cumin|oregano|thyme|basil|parsley|cilantro|chili powder|cayenne|cinnamon|soy sauce|tamari|vinegar|lemon juice|lime juice|honey|maple|sugar|seasoning|spice|broth|stock)\b/i;
+const ASSEMBLY_RE = /\b(combine|assemble|portion|divide|pack|plate|serve|top each|fold in|toss with|layer)\b/i;
+
+function singularizeWord(w) {
+  if (w.endsWith("ies") && w.length > 4) return w.slice(0, -3) + "y";
+  if (w.endsWith("oes") && w.length > 4) return w.slice(0, -2);
+  if (w.endsWith("es") && w.length > 4 && !w.endsWith("cheese") && !w.endsWith("rice")) return w.slice(0, -2);
+  if (w.endsWith("s") && w.length > 3 && !w.endsWith("ss") && !w.endsWith("ous")) return w.slice(0, -1);
+  return w;
+}
+
+function canonicalFoodKey(rawName) {
+  let s = String(rawName || "").toLowerCase().trim();
+  s = s.replace(/\([^)]*\)/g, " ");
+  s = s.replace(/[^a-z0-9\s-]/g, " ").replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  const tokens = s.split(/\s+/).map(singularizeWord).filter(Boolean);
+  const core = tokens.filter(t => t.length > 1 && !BATCH_MODIFIER_WORDS.has(t));
+  if (core.length) return core[core.length - 1];
+  const fallback = tokens.filter(t => t.length > 1 && !GROCERY_FILLER_WORDS.has(t));
+  return fallback.length ? fallback[fallback.length - 1] : tokens[tokens.length - 1] || "";
+}
+
+function isSeasoningIngredient(ing) {
+  if (!ing) return true;
+  if (ing.aisle === "Sauces & Spices") return true;
+  return SEASONING_RE.test(String(ing.name || ""));
+}
+
+function titleCase(s) {
+  return String(s || "").replace(/\b\w/g, c => c.toUpperCase());
+}
+
+function extractStageBatchSignature(item, ingredients) {
+  if (!item || item.station === "portion_label") return null;
+  if (item.station === "mix" && ASSEMBLY_RE.test(String(item.instruction || ""))) return null;
+
+  const ingMap = new Map((ingredients || []).filter(Boolean).map(i => [i.id, i]));
+  const linked = (item.ingredientIds || []).map(id => ingMap.get(id)).filter(Boolean);
+  const primaries = linked.filter(ing => !isSeasoningIngredient(ing));
+
+  let foodKey = "";
+  if (primaries.length > 0) {
+    const keys = [...new Set(primaries.map(i => canonicalFoodKey(i.name)).filter(Boolean))];
+    if (keys.length === 1) {
+      foodKey = keys[0];
+    } else {
+      return null;
+    }
+  } else if (linked.length === 0) {
+    const instr = String(item.instruction || "").toLowerCase();
+    if (ASSEMBLY_RE.test(instr)) return null;
+    const staples = ["rice", "quinoa", "pasta", "oat", "broccoli", "potato", "chicken", "turkey", "beef", "salmon", "egg", "bean", "lentil", "onion", "carrot", "pepper"];
+    const found = staples.filter(st => new RegExp(`\\b${st}s?\\b`, "i").test(instr));
+    if (found.length === 1) foodKey = found[0];
+  }
+
+  if (!foodKey) return null;
+  return {
+    batchKey: `${item.station}::${foodKey}`,
+    station: item.station,
+    foodKey,
+    foodLabel: titleCase(foodKey)
+  };
+}
+
+function summarizeBatchQuantities(entries) {
+  const byUnit = new Map();
+  entries.forEach(entry => {
+    const linked = (entry.item.ingredientIds || [])
+      .map(id => entry.ingMap.get(id))
+      .filter(ing => ing && !isSeasoningIngredient(ing));
+    linked.forEach(ing => {
+      const scaledQty = (Number(ing.qty) || 0) * (Number(entry.mult) || 1);
+      if (!(scaledQty > 0)) return;
+      const unit = String(ing.unit || "").trim();
+      byUnit.set(unit, (byUnit.get(unit) || 0) + scaledQty);
+    });
+  });
+
+  if (!byUnit.size) return "";
+  return Array.from(byUnit.entries())
+    .map(([unit, sum]) => {
+      const rounded = Number(sum.toFixed(2));
+      return unit ? `${rounded} ${unit}` : `${rounded}`;
+    })
+    .join(" + ");
+}
+
+/* =====================================================================
+   VIEW 1: PER-RECIPE STICKY NOTES
    ===================================================================== */
 function renderPerRecipeView(batches, scopeKey) {
   const checkedStages = ensurePrepPrefs().checkedByScope[scopeKey] || {};
@@ -225,11 +360,187 @@ function renderPerRecipeView(batches, scopeKey) {
         </div>
 
         <div class="prep-sticky-section">
-          ${renderStageStickyNotesHtml({ stages, ingredients: r.ingredients, scopeKey, recipeId: r.id })}
+          ${renderStageStickyNotesHtml({ stages, ingredients: r.ingredients, scopeKey, recipeId: r.id, recipeName: r.name, showRecipeName: false })}
         </div>
       </div>
     `;
   }).join("");
+}
+
+/* =====================================================================
+   VIEW 2: SMART BATCHED STICKY NOTES
+   ===================================================================== */
+function renderBatchedView(batches, scopeKey) {
+  const checkedStages = ensurePrepPrefs().checkedByScope[scopeKey] || {};
+  const checkedLabels = ensurePrepPrefs().checkedLabelsByScope[scopeKey] || {};
+
+  const allEntries = [];
+  const batchInfoByRecipeId = new Map();
+
+  batches.forEach(b => {
+    const r = b.recipe;
+    const srv = r.servings > 0 ? r.servings : 1;
+    const mult = b.batchMult || Math.max(1, Math.ceil((b.totalSrv / srv) - 1e-6));
+    const batchTotalSrv = mult * srv;
+    const { stages } = buildBatchStagesWithPortionLabel(b);
+    const sched = computeStageSchedule(stages);
+    const ingMap = new Map((r.ingredients || []).filter(Boolean).map(i => [i.id, i]));
+
+    batchInfoByRecipeId.set(r.id, { batch: b, recipe: r, mult, batchTotalSrv, totalMin: sched.totalMin });
+
+    sched.items.forEach(item => {
+      const sig = extractStageBatchSignature(item, r.ingredients);
+      allEntries.push({
+        masterKey: `${r.id}::${item.id}`,
+        recipeId: r.id,
+        recipeName: r.name,
+        mult,
+        item,
+        ingMap,
+        sig
+      });
+    });
+  });
+
+  // Group entries by (station, foodKey) across >= 2 distinct recipes
+  const bySig = new Map();
+  allEntries.forEach(entry => {
+    if (!entry.sig) return;
+    const k = entry.sig.batchKey;
+    if (!bySig.has(k)) bySig.set(k, []);
+    bySig.get(k).push(entry);
+  });
+
+  const batchGroups = [];
+  const batchedMasterKeys = new Set();
+
+  bySig.forEach((entries, batchKey) => {
+    const distinctRecipes = new Set(entries.map(e => e.recipeId));
+    if (distinctRecipes.size < 2) return;
+    entries.forEach(e => batchedMasterKeys.add(e.masterKey));
+    const meta = getPrepStageMeta(entries[0].sig.station);
+    batchGroups.push({
+      batchKey,
+      foodLabel: entries[0].sig.foodLabel,
+      meta,
+      recipeCount: distinctRecipes.size,
+      totalQtyText: summarizeBatchQuantities(entries),
+      entries
+    });
+  });
+
+  // Remaining unbatched notes grouped by recipe
+  const remainingByRecipe = [];
+  batches.forEach(b => {
+    const rEntries = allEntries.filter(e => e.recipeId === b.recipe.id && !batchedMasterKeys.has(e.masterKey));
+    if (rEntries.length) {
+      remainingByRecipe.push({
+        info: batchInfoByRecipeId.get(b.recipe.id),
+        entries: rEntries
+      });
+    }
+  });
+
+  const batchGroupsHtml = batchGroups.length
+    ? `
+      <div class="prep-batch-section">
+        <div class="prep-batch-section-title">⚡ Batch Together (${batchGroups.length})</div>
+        <div class="stack" style="gap:12px;">
+          ${batchGroups.map(grp => {
+            const keys = grp.entries.map(e => e.masterKey);
+            const doneCount = keys.filter(k => Boolean(checkedStages[k])).length;
+            const allDone = doneCount === keys.length;
+            return `
+              <div class="prep-guide-card prep-batch-group ${allDone ? "is-all-done" : ""}" style="border-left: 4px solid ${grp.meta.color};">
+                <div class="prep-batch-group-head">
+                  <div style="min-width:0; flex:1;">
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:3px;">
+                      <span class="stage-station-badge" style="background:${grp.meta.bg}; color:${grp.meta.text}; border-color:${grp.meta.color}33;">
+                        <span>${grp.meta.icon}</span><span>${esc(grp.meta.label)}</span>
+                      </span>
+                      <span class="cat-pill num">${grp.recipeCount} recipes</span>
+                      ${grp.totalQtyText ? `<span class="cat-pill num prep-batch-qty-pill">Total: ${esc(grp.totalQtyText)}</span>` : ""}
+                      <span class="cat-pill num ${allDone ? "prep-done-pill" : ""}">${doneCount}/${keys.length} done</span>
+                    </div>
+                    <h3 style="margin:0; font-size:17px; font-weight:800;">Batch ${esc(grp.foodLabel)}</h3>
+                  </div>
+                  <button type="button" class="btn btn-xs ${allDone ? "btn-tint-green" : "btn-tint-blue"} no-print" onclick="toggleBatchGroupCheck('${esc(keys.join("||"))}')">
+                    ${allDone ? "✓ All Done" : "Check All"}
+                  </button>
+                </div>
+
+                <div class="sticky-notes-grid">
+                  ${grp.entries.map(entry => renderSingleStickyNoteHtml({
+                    item: entry.item,
+                    ingMap: entry.ingMap,
+                    scopeKey,
+                    recipeId: entry.recipeId,
+                    recipeName: entry.recipeName,
+                    showRecipeName: true,
+                    checkedStages,
+                    checkedLabels
+                  })).join("")}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    `
+    : `
+      <div class="ios-card prep-batch-empty no-print">
+        No shared ingredients/actions to batch across recipes in this session yet — showing individual sticky notes below.
+      </div>
+    `;
+
+  const remainingHtml = remainingByRecipe.length
+    ? `
+      <div class="prep-batch-section">
+        ${batchGroups.length ? `<div class="prep-batch-section-title">Individual Steps</div>` : ""}
+        <div class="stack" style="gap:12px;">
+          ${remainingByRecipe.map(({ info, entries }) => {
+            const r = info.recipe;
+            const doneCount = entries.filter(e => Boolean(checkedStages[e.masterKey])).length;
+            const allDone = doneCount === entries.length;
+            return `
+              <div class="prep-guide-card ${allDone ? "is-all-done" : ""}">
+                <div class="prep-card-header">
+                  <div style="min-width:0; flex:1;">
+                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:4px;">
+                      <span class="cat-pill">${esc(r.category)}</span>
+                      <span class="cat-pill num">${info.mult}× batch</span>
+                      <span class="cat-pill num ${allDone ? "prep-done-pill" : ""}">${doneCount}/${entries.length} done</span>
+                    </div>
+                    <h3 style="margin:0; font-size:18px; font-weight:800;">${esc(r.name)}</h3>
+                  </div>
+                  <div class="prep-card-header-actions no-print">
+                    <button type="button" class="btn btn-sm btn-tint-blue" onclick="openRecipeDetail('${esc(r.id)}', { fromPrepGuide: true })">Full Details</button>
+                  </div>
+                </div>
+
+                <div class="prep-sticky-section">
+                  <div class="sticky-notes-grid">
+                    ${entries.map(entry => renderSingleStickyNoteHtml({
+                      item: entry.item,
+                      ingMap: entry.ingMap,
+                      scopeKey,
+                      recipeId: entry.recipeId,
+                      recipeName: entry.recipeName,
+                      showRecipeName: false,
+                      checkedStages,
+                      checkedLabels
+                    })).join("")}
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    `
+    : "";
+
+  return `${batchGroupsHtml}${remainingHtml}`;
 }
 
 /* =====================================================================
@@ -238,8 +549,13 @@ function renderPerRecipeView(batches, scopeKey) {
 export function renderPortions() {
   renderScopeBar("portions-scope-bar");
   const batches = batchDemandForScope();
+  const mode = getPrepViewMode();
   const scopeKey = getActiveBatchRange().key;
   const uncheckAllBtn = document.getElementById("portions-uncheck-all-btn");
+
+  document.querySelectorAll("#portions-view-seg .ios-seg-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.mode === mode);
+  });
 
   if (!batches.length) {
     document.getElementById("portions-empty").classList.remove("hidden");
@@ -252,5 +568,10 @@ export function renderPortions() {
   const contentEl = document.getElementById("portions-content");
   contentEl.classList.remove("hidden");
   uncheckAllBtn?.classList.remove("hidden");
-  contentEl.innerHTML = renderPerRecipeView(batches, scopeKey);
+
+  if (mode === "batched") {
+    contentEl.innerHTML = renderBatchedView(batches, scopeKey);
+  } else {
+    contentEl.innerHTML = renderPerRecipeView(batches, scopeKey);
+  }
 }

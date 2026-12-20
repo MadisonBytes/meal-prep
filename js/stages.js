@@ -291,7 +291,40 @@ function stickyNoteNotation(item, ingMap, checkedLabelsMap) {
   return item.meta.label;
 }
 
-export function renderStageStickyNotesHtml({ stages, ingredients = [], scopeKey = "", recipeId = "" }) {
+export function renderSingleStickyNoteHtml({ item, ingMap, scopeKey = "", recipeId = "", recipeName = "", showRecipeName = false, checkedStages = {}, checkedLabels = {} }) {
+  const checkable = Boolean(scopeKey && recipeId);
+  const masterKey = checkable ? `${recipeId}::${item.id}` : "";
+  const isDone = checkable && Boolean(checkedStages[masterKey]);
+  const noteText = stickyNoteNotation(item, ingMap || new Map(), checkedLabels);
+  const meta = item.meta || getPrepStageMeta(item.station);
+
+  return `
+    <button
+      type="button"
+      class="sticky-note ${isDone ? "is-done" : ""}"
+      style="--sn-bg:${meta.bg}; --sn-color:${meta.color}; --sn-text:${meta.text};"
+      ${checkable ? `onclick="toggleMasterStageCheck(event, '${esc(masterKey)}')"` : ""}
+      aria-pressed="${isDone ? "true" : "false"}"
+      title="${esc(item.instruction || meta.label)}"
+    >
+      <div class="sticky-note-top">
+        <span class="sticky-note-action">
+          <span class="sticky-note-num num">${item.stepNum}</span>
+          <span>${meta.icon}</span>
+          <span class="sticky-note-label">${esc(meta.label)}</span>
+        </span>
+        ${checkable ? `<span class="sticky-note-check ${isDone ? "checked" : ""}" aria-hidden="true">${isDone ? "✓" : ""}</span>` : ""}
+      </div>
+      <div class="sticky-note-body">${esc(noteText)}</div>
+      <div class="sticky-note-foot">
+        ${recipeName ? `<span class="sticky-note-recipe ${showRecipeName ? "" : "print-only"}">${esc(recipeName)}</span>` : `<span></span>`}
+        <span class="sticky-note-dur num">${formatDurationMin(item.durationMin)}</span>
+      </div>
+    </button>
+  `;
+}
+
+export function renderStageStickyNotesHtml({ stages, ingredients = [], scopeKey = "", recipeId = "", recipeName = "", showRecipeName = false }) {
   const sched = computeStageSchedule(stages);
   if (!sched.items.length) return "";
 
@@ -302,34 +335,16 @@ export function renderStageStickyNotesHtml({ stages, ingredients = [], scopeKey 
 
   return `
     <div class="sticky-notes-grid">
-      ${sched.items.map(item => {
-        const masterKey = checkable ? `${recipeId}::${item.id}` : "";
-        const isDone = checkable && Boolean(checkedStages[masterKey]);
-        const noteText = stickyNoteNotation(item, ingMap, checkedLabels);
-        return `
-          <button
-            type="button"
-            class="sticky-note ${isDone ? "is-done" : ""}"
-            style="--sn-bg:${item.meta.bg}; --sn-color:${item.meta.color}; --sn-text:${item.meta.text};"
-            ${checkable ? `onclick="toggleMasterStageCheck(event, '${esc(masterKey)}')"` : ""}
-            aria-pressed="${isDone ? "true" : "false"}"
-            title="${esc(item.instruction || item.meta.label)}"
-          >
-            <div class="sticky-note-top">
-              <span class="sticky-note-action">
-                <span class="sticky-note-num num">${item.stepNum}</span>
-                <span>${item.meta.icon}</span>
-                <span class="sticky-note-label">${esc(item.meta.label)}</span>
-              </span>
-              ${checkable ? `<span class="sticky-note-check ${isDone ? "checked" : ""}" aria-hidden="true">${isDone ? "✓" : ""}</span>` : ""}
-            </div>
-            <div class="sticky-note-body">${esc(noteText)}</div>
-            <div class="sticky-note-foot num">
-              <span>${formatDurationMin(item.durationMin)}</span>
-            </div>
-          </button>
-        `;
-      }).join("")}
+      ${sched.items.map(item => renderSingleStickyNoteHtml({
+        item,
+        ingMap,
+        scopeKey,
+        recipeId,
+        recipeName,
+        showRecipeName,
+        checkedStages,
+        checkedLabels
+      })).join("")}
     </div>
   `;
 }

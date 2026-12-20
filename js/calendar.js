@@ -90,19 +90,17 @@ function renderSessionBar() {
   const session = getActiveSession();
   const rangeLabel = formatSessionRange(session.startDate, session.endDate, true);
   const durBadge = formatSessionDurationBadge(session.startDate, session.endDate);
-  const sessionCount = (app.sessions || []).length;
 
   wrap.innerHTML = `
     <div class="session-card-bar">
-      <div class="session-card-head">
-        <span class="scope-session-eyebrow">Meal Prep Session${sessionCount > 1 ? ` (${sessionCount})` : ""}</span>
-        <span class="session-selector-sub num">${esc(rangeLabel)}</span>
-      </div>
       <div class="session-card-controls">
         <button type="button" class="session-selector-btn" onclick="openSessionManager()" aria-label="Switch or manage meal prep sessions">
-          <div class="session-selector-top">
-            <span class="session-selector-name">${esc(session.name)}</span>
-            <span class="session-weeks-badge num">${durBadge}</span>
+          <div class="session-selector-main">
+            <div class="session-selector-top">
+              <span class="session-selector-name">${esc(session.name)}</span>
+              <span class="session-weeks-badge num">${durBadge}</span>
+            </div>
+            <span class="session-selector-sub num">${esc(rangeLabel)}</span>
           </div>
           <span class="session-selector-chevron" aria-hidden="true">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
@@ -111,7 +109,7 @@ function renderSessionBar() {
 
         <div class="session-bar-actions">
           <button type="button" class="btn btn-sm btn-tint-indigo" onclick="balanceWeekPortions()">Balance</button>
-          <button type="button" class="btn btn-sm btn-tint-blue" onclick="openNewSessionModal()">+ New Session</button>
+          <button type="button" class="btn btn-sm btn-tint-blue" onclick="openNewSessionModal()">+ New</button>
         </div>
       </div>
     </div>
@@ -135,11 +133,11 @@ function renderCalorieSummary() {
   });
 
   const totalDays = dates.length;
-  const subText = `${Math.max(sessSum.p1.plannedDays, sessSum.p2.plannedDays)} / ${totalDays} days planned`;
+  const subText = `${Math.max(sessSum.p1.plannedDays, sessSum.p2.plannedDays)}/${totalDays} days planned`;
 
   wrap.innerHTML = `
     <div class="cal-summary-head">
-      <span class="cal-summary-title">Daily Avg • Calorie Summary</span>
+      <span class="cal-summary-title">Daily Average</span>
       <span class="cal-summary-sub num">${esc(subText)}</span>
     </div>
     <div class="cal-summary-grid">
@@ -155,13 +153,13 @@ function renderCalorieSummary() {
         return `
           <div class="cal-person-box ${pk}">
             <div class="cal-person-top">
-              <span class="cal-person-name">${esc(displayPersonName(pk))}</span>
-              <span class="cal-person-val">${avgCal.toLocaleString()}<span class="cal-person-goal">${goal ? `/${goal.toLocaleString()}` : ""}</span></span>
+              <span class="cal-person-name"><span class="p-dot ${pk}"></span>${esc(displayPersonName(pk))}</span>
+              <span class="cal-person-val">${avgCal.toLocaleString()}<span class="cal-person-goal">${goal ? ` / ${goal.toLocaleString()}` : ""}</span></span>
             </div>
             <div class="meter"><div class="meter-fill" style="width:${pct}%; background:${barColor};"></div></div>
             <div class="cal-person-foot">
-              <span>${sessSum[pk].plannedDays}d planned</span>
-              <span>${avgPro}g P</span>
+              <span>${avgPro}g protein</span>
+              <span>${sessSum[pk].plannedDays}d</span>
             </div>
           </div>
         `;
@@ -274,10 +272,12 @@ function renderSessionListView() {
               ${isToday ? `<span class="session-today-tag">Today</span>` : ""}
             </div>
             <div class="session-day-head-right">
-              <div class="day-cal-pills num">
-                <span class="day-cal-pill ${p1Cal ? "p1" : "empty"}"><span class="p-dot p1"></span>${p1Cal.toLocaleString()}</span>
-                <span class="day-cal-pill ${p2Cal ? "p2" : "empty"}"><span class="p-dot p2"></span>${p2Cal.toLocaleString()}</span>
-              </div>
+              ${(p1Cal || p2Cal) ? `
+                <div class="day-cal-pills num">
+                  ${p1Cal ? `<span class="day-cal-pill p1"><span class="p-dot p1"></span>${p1Cal.toLocaleString()}</span>` : ""}
+                  ${p2Cal ? `<span class="day-cal-pill p2"><span class="p-dot p2"></span>${p2Cal.toLocaleString()}</span>` : ""}
+                </div>
+              ` : ""}
               <button type="button" class="day-quick-add-btn" onclick="openQuickAddMeal('${iso}')" aria-label="Add meal for ${formatHumanDate(iso)}">+</button>
             </div>
           </div>
@@ -299,7 +299,7 @@ function renderSessionListView() {
                       ${row.tags.map(t => `
                         <span class="meal-person-tag ${t.pk}">
                           <span class="p-dot ${t.pk}"></span>
-                          <span>${formatPortionShort(t.portions)} srv · ${t.cal}</span>
+                          <span>${formatPortionShort(t.portions)} srv</span>
                         </span>
                       `).join("")}
                     </div>

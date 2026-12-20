@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Meal Prep" />
-  <meta name="theme-color" content="#f2f2f7" />
+  <meta name="theme-color" content="#f4f6f9" />
   <title>Calendar — Meal Prep</title>
   <link id="dynamic-favicon" rel="icon" type="image/svg+xml" href="" />
   <link id="dynamic-apple-icon" rel="apple-touch-icon" href="" />
@@ -67,7 +67,7 @@
           <span class="sync-dot"></span>
           <span id="sync-status-label">Local</span>
         </button>
-        <button type="button" class="btn btn-sm btn-primary" onclick="triggerPrint()">Print</button>
+        <button type="button" class="btn btn-sm btn-primary desktop-only-btn" onclick="triggerPrint()">Print</button>
       </div>
     </div>
   </header>
@@ -111,18 +111,20 @@
         </div>
 
         <div id="grocery-content" class="ios-card">
-          <div class="kpi-3-grid num">
-            <div class="kpi-tile">
-              <div class="lbl">Scheduled Meals</div>
-              <div class="val" id="kpi-meals">0</div>
+          <div class="kpi-strip num">
+            <div class="kpi-strip-item">
+              <span class="val" id="kpi-meals">0</span>
+              <span class="lbl">Meals</span>
             </div>
-            <div class="kpi-tile">
-              <div class="lbl">Grocery Items</div>
-              <div class="val" id="kpi-items">0</div>
+            <span class="kpi-divider" aria-hidden="true"></span>
+            <div class="kpi-strip-item">
+              <span class="val" id="kpi-items">0</span>
+              <span class="lbl">Items</span>
             </div>
-            <div class="kpi-tile">
-              <div class="lbl">To Buy / Covered</div>
-              <div class="val" id="kpi-buy">0 / 0</div>
+            <span class="kpi-divider" aria-hidden="true"></span>
+            <div class="kpi-strip-item">
+              <span class="val" id="kpi-buy">0 / 0</span>
+              <span class="lbl">Buy / Have</span>
             </div>
           </div>
           <div class="stack" id="grocery-aisles"></div>
@@ -134,11 +136,17 @@
     <section id="sec-portions" class="hidden">
       <div class="prep-container">
         <div class="section-toolbar no-print">
-          <div id="portions-scope-bar" class="scope-bar" style="flex:1; min-width:0;"></div>
+          <div class="ios-segmented prep-view-toggle" id="portions-view-seg" role="tablist" aria-label="Prep guide view">
+            <button type="button" class="ios-seg-btn active" data-mode="per_recipe" onclick="setPrepViewMode('per_recipe')">Per Recipe</button>
+            <button type="button" class="ios-seg-btn" data-mode="batched" onclick="setPrepViewMode('batched')">Batched</button>
+          </div>
           <div id="portions-toolbar-actions" style="display:flex; flex-wrap:wrap; gap:6px; flex-shrink:0;">
             <button type="button" class="btn btn-sm hidden" id="portions-uncheck-all-btn" onclick="uncheckAllMasterStages()">Uncheck All</button>
           </div>
         </div>
+
+        <!-- Session Selector -->
+        <div id="portions-scope-bar" class="scope-bar no-print"></div>
 
         <div id="portions-empty" class="ios-card hidden" style="text-align:center; padding:36px;">
           <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled in this meal prep session.</p>
@@ -218,7 +226,7 @@
     </button>
     <button type="button" class="tab-btn" id="nav-recipes" onclick="goTab('recipes')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-      <span class="tab-label-row">Recipes <span class="tab-pill-count num" id="nav-recipe-count">0</span></span>
+      <span>Recipes</span>
     </button>
     <button type="button" class="tab-btn" id="nav-profile" onclick="goTab('profile')">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.8-4 5-6 8-6s6.2 2 8 6"/></svg>
@@ -402,34 +410,35 @@
     </div>
   </div>
 
-  <!-- Custom Stage Creator / Manager Sheet -->
-  <div id="custom-stage-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'custom-stage-backdrop')">
-    <div class="sheet" style="max-width:480px;">
-      <div class="sheet-header">
-        <div class="sheet-grabber"></div>
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-          <h3 id="cs-modal-title" style="margin:0; font-size:17px; font-weight:700;">Custom Prep Stages</h3>
-          <button type="button" class="btn btn-sm" onclick="closeSheet('custom-stage-backdrop')">Done</button>
+  <!-- Full-Screen Custom Stage Creator / Manager Page -->
+  <div id="custom-stage-backdrop" class="page-overlay page-overlay-nested hidden no-print">
+    <div class="subpage">
+      <header class="subpage-header">
+        <div class="subpage-header-inner">
+          <button type="button" class="subpage-back-btn" onclick="closeSheet('custom-stage-backdrop')">
+            <span aria-hidden="true">‹</span><span>Back</span>
+          </button>
+          <h3 id="cs-modal-title" class="subpage-title">Custom Prep Stages</h3>
+          <button type="button" class="btn btn-sm btn-blue" onclick="closeSheet('custom-stage-backdrop')">Done</button>
         </div>
-      </div>
-      <div id="cs-modal-body" class="sheet-body stack" style="gap:14px;"></div>
+      </header>
+      <div id="cs-modal-body" class="subpage-body stack" style="gap:14px;"></div>
     </div>
   </div>
 
-  <!-- Grocery Group Editor Dialog -->
-  <div id="grocery-group-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'grocery-group-backdrop')">
-    <div class="sheet" style="max-width:480px;">
-      <div class="sheet-header">
-        <div class="sheet-grabber"></div>
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-          <h3 id="gg-modal-title" style="margin:0; font-size:17px; font-weight:700;">Organize Grocery Group</h3>
-          <button type="button" class="btn btn-sm" onclick="closeSheet('grocery-group-backdrop')">✕</button>
+  <!-- Full-Screen Grocery Group Editor Page -->
+  <div id="grocery-group-backdrop" class="page-overlay hidden no-print">
+    <div class="subpage">
+      <header class="subpage-header">
+        <div class="subpage-header-inner">
+          <button type="button" class="subpage-back-btn" onclick="closeSheet('grocery-group-backdrop')">
+            <span aria-hidden="true">‹</span><span>Back</span>
+          </button>
+          <h3 id="gg-modal-title" class="subpage-title">Organize Grocery Group</h3>
+          <button type="button" class="btn btn-sm btn-blue" onclick="closeSheet('grocery-group-backdrop')">Done</button>
         </div>
-      </div>
-      <div id="gg-modal-body" class="sheet-body stack"></div>
-      <div class="sheet-footer">
-        <button type="button" class="btn btn-sm btn-blue" onclick="closeSheet('grocery-group-backdrop')">Done</button>
-      </div>
+      </header>
+      <div id="gg-modal-body" class="subpage-body stack"></div>
     </div>
   </div>
 
@@ -503,50 +512,51 @@
     </div>
   </div>
 
-  <!-- Meal Prep Sessions Manager Sheet -->
-  <div id="session-manager-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'session-manager-backdrop')">
-    <div class="sheet" style="max-width:520px;">
-      <div class="sheet-header">
-        <div class="sheet-grabber"></div>
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-          <h3 id="session-sheet-title" style="margin:0; font-size:17px; font-weight:700;">Meal Prep Sessions</h3>
-          <button type="button" class="btn btn-sm" onclick="closeSheet('session-manager-backdrop')">Close</button>
+  <!-- Full-Screen Meal Prep Sessions Manager Page -->
+  <div id="session-manager-backdrop" class="page-overlay hidden no-print">
+    <div class="subpage">
+      <header class="subpage-header">
+        <div class="subpage-header-inner">
+          <button type="button" class="subpage-back-btn" onclick="closeSheet('session-manager-backdrop')">
+            <span aria-hidden="true">‹</span><span>Back</span>
+          </button>
+          <h3 id="session-sheet-title" class="subpage-title">Meal Prep Sessions</h3>
+          <span style="width:52px;" aria-hidden="true"></span>
         </div>
-      </div>
-      <div id="session-manager-body" class="sheet-body stack"></div>
+      </header>
+      <div id="session-manager-body" class="subpage-body stack"></div>
     </div>
   </div>
 
-  <!-- Meal Serving & Sides Quick Editor Sheet -->
-  <div id="meal-edit-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'meal-edit-backdrop')">
-    <div class="sheet" style="max-width:480px;">
-      <div class="sheet-header">
-        <div class="sheet-grabber"></div>
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-          <div style="min-width:0;">
-            <h3 id="meal-edit-title" style="margin:0; font-size:17px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Edit Meal</h3>
-            <div id="meal-edit-sub" class="num" style="font-size:12px; color:var(--text-muted);"></div>
+  <!-- Full-Screen Meal Serving & Sides Editor Page -->
+  <div id="meal-edit-backdrop" class="page-overlay hidden no-print">
+    <div class="subpage">
+      <header class="subpage-header">
+        <div class="subpage-header-inner">
+          <button type="button" class="subpage-back-btn" onclick="closeSheet('meal-edit-backdrop')">
+            <span aria-hidden="true">‹</span><span>Back</span>
+          </button>
+          <div style="min-width:0; text-align:center; flex:1;">
+            <h3 id="meal-edit-title" class="subpage-title">Edit Meal</h3>
+            <div id="meal-edit-sub" class="num" style="font-size:12px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
           </div>
           <button type="button" class="btn btn-sm btn-blue" onclick="closeSheet('meal-edit-backdrop')">Done</button>
         </div>
-      </div>
-      <div id="meal-edit-body" class="sheet-body stack"></div>
+      </header>
+      <div id="meal-edit-body" class="subpage-body stack"></div>
     </div>
   </div>
 
-  <!-- Confirm Sheet -->
-  <div id="confirm-backdrop" class="backdrop hidden no-print" onclick="handleBackdropClick(event, 'confirm-backdrop')">
-    <div class="sheet" style="max-width:420px;">
-      <div class="sheet-header">
-        <div class="sheet-grabber"></div>
-        <h3 id="conf-title" style="margin:0; font-size:17px; font-weight:700;">Confirm</h3>
+  <!-- Centered Confirm Dialog -->
+  <div id="confirm-backdrop" class="modal-backdrop hidden no-print" onclick="handleBackdropClick(event, 'confirm-backdrop')">
+    <div class="modal-dialog" role="alertdialog" aria-modal="true" aria-labelledby="conf-title">
+      <div class="modal-dialog-body">
+        <h3 id="conf-title">Confirm</h3>
+        <p id="conf-body"></p>
       </div>
-      <div class="sheet-body">
-        <p id="conf-body" style="margin:0; font-size:14px; color:var(--text-secondary);"></p>
-      </div>
-      <div class="sheet-footer">
-        <button type="button" class="btn btn-sm" id="conf-cancel">Cancel</button>
-        <button type="button" class="btn btn-sm btn-primary" id="conf-ok">Confirm</button>
+      <div class="modal-dialog-actions">
+        <button type="button" class="btn" id="conf-cancel" style="flex:1;">Cancel</button>
+        <button type="button" class="btn btn-primary" id="conf-ok" style="flex:1;">Confirm</button>
       </div>
     </div>
   </div>

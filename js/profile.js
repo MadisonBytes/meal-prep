@@ -20,7 +20,7 @@ export function renderProfiles() {
     return `
       <div class="person-card ${k}">
         <div class="field">
-          <label>Name</label>
+          <label style="display:inline-flex; align-items:center; gap:6px;"><span class="p-dot ${k}"></span>Name</label>
           <input type="text" class="control" style="font-weight:700;" value="${esc(p.name)}" onchange="setPersonField('${k}','name',this.value)" />
         </div>
 
@@ -31,40 +31,42 @@ export function renderProfiles() {
           <div class="macro-cell"><label>Fat (g)</label><input type="number" min="0" step="1" value="${fat}" onchange="setPersonField('${k}','fat',Math.max(0,Number(this.value)||0))" /></div>
         </div>
 
-        <!-- Quick Target Estimator -->
-        <div class="prep-sub-block stack" style="gap:10px;">
-          <div style="font-size:12px; font-weight:700; color:var(--text-secondary);">Quick Target Estimator</div>
-          <div class="cols-4">
-            <div class="field"><label>Sex</label>
-              <select class="control" onchange="setPersonField('${k}','sex',this.value)">
-                <option value="female" ${p.sex === "female" ? "selected" : ""}>Female</option>
-                <option value="male" ${p.sex === "male" ? "selected" : ""}>Male</option>
-              </select></div>
-            <div class="field"><label>Age</label><input type="number" class="control num" value="${esc(p.age ?? 30)}" onchange="setPersonField('${k}','age',Number(this.value))" /></div>
-            <div class="field"><label>Weight (lb)</label><input type="number" class="control num" value="${esc(p.weightLbs ?? 150)}" onchange="setPersonField('${k}','weightLbs',Number(this.value))" /></div>
-            <div class="field"><label>Height (ft/in)</label>
-              <div style="display:flex; gap:4px;">
-                <input type="number" class="control num" style="padding:0 6px;" value="${esc(p.heightFt ?? 5)}" onchange="setPersonField('${k}','heightFt',Number(this.value))" />
-                <input type="number" class="control num" style="padding:0 6px;" value="${esc(p.heightIn ?? 6)}" onchange="setPersonField('${k}','heightIn',Number(this.value))" />
-              </div></div>
+        <!-- Collapsible Quick Target Estimator -->
+        <details class="estimator-details">
+          <summary class="estimator-summary">Quick Target Estimator</summary>
+          <div class="estimator-body stack" style="gap:10px;">
+            <div class="cols-4">
+              <div class="field"><label>Sex</label>
+                <select class="control" onchange="setPersonField('${k}','sex',this.value)">
+                  <option value="female" ${p.sex === "female" ? "selected" : ""}>Female</option>
+                  <option value="male" ${p.sex === "male" ? "selected" : ""}>Male</option>
+                </select></div>
+              <div class="field"><label>Age</label><input type="number" class="control num" value="${esc(p.age ?? 30)}" onchange="setPersonField('${k}','age',Number(this.value))" /></div>
+              <div class="field"><label>Weight (lb)</label><input type="number" class="control num" value="${esc(p.weightLbs ?? 150)}" onchange="setPersonField('${k}','weightLbs',Number(this.value))" /></div>
+              <div class="field"><label>Height (ft/in)</label>
+                <div style="display:flex; gap:4px;">
+                  <input type="number" class="control num" style="padding:0 6px;" value="${esc(p.heightFt ?? 5)}" onchange="setPersonField('${k}','heightFt',Number(this.value))" />
+                  <input type="number" class="control num" style="padding:0 6px;" value="${esc(p.heightIn ?? 6)}" onchange="setPersonField('${k}','heightIn',Number(this.value))" />
+                </div></div>
+            </div>
+            <div class="cols-2">
+              <div class="field"><label>Activity</label>
+                <select class="control" onchange="setPersonField('${k}','activity',Number(this.value))">
+                  <option value="1.2" ${p.activity === 1.2 ? "selected" : ""}>Sedentary (1.2×)</option>
+                  <option value="1.375" ${p.activity === 1.375 ? "selected" : ""}>Light (1.375×)</option>
+                  <option value="1.55" ${p.activity === 1.55 ? "selected" : ""}>Moderate (1.55×)</option>
+                  <option value="1.725" ${p.activity === 1.725 ? "selected" : ""}>Active (1.725×)</option>
+                </select></div>
+              <div class="field"><label>Goal</label>
+                <select class="control" onchange="setPersonField('${k}','goal',this.value)">
+                  <option value="lose" ${p.goal === "lose" ? "selected" : ""}>Cut (-450)</option>
+                  <option value="maintain" ${p.goal === "maintain" ? "selected" : ""}>Maintain</option>
+                  <option value="gain" ${p.goal === "gain" ? "selected" : ""}>Gain (+300)</option>
+                </select></div>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" onclick="calcPersonMacros('${k}')">Apply Estimated Targets</button>
           </div>
-          <div class="cols-2">
-            <div class="field"><label>Activity</label>
-              <select class="control" onchange="setPersonField('${k}','activity',Number(this.value))">
-                <option value="1.2" ${p.activity === 1.2 ? "selected" : ""}>Sedentary (1.2×)</option>
-                <option value="1.375" ${p.activity === 1.375 ? "selected" : ""}>Light (1.375×)</option>
-                <option value="1.55" ${p.activity === 1.55 ? "selected" : ""}>Moderate (1.55×)</option>
-                <option value="1.725" ${p.activity === 1.725 ? "selected" : ""}>Active (1.725×)</option>
-              </select></div>
-            <div class="field"><label>Goal</label>
-              <select class="control" onchange="setPersonField('${k}','goal',this.value)">
-                <option value="lose" ${p.goal === "lose" ? "selected" : ""}>Cut (-450)</option>
-                <option value="maintain" ${p.goal === "maintain" ? "selected" : ""}>Maintain</option>
-                <option value="gain" ${p.goal === "gain" ? "selected" : ""}>Gain (+300)</option>
-              </select></div>
-          </div>
-          <button type="button" class="btn btn-sm btn-primary" onclick="calcPersonMacros('${k}')">Apply Estimated Targets</button>
-        </div>
+        </details>
       </div>
     `;
   }).join("");

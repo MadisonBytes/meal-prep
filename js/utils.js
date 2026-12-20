@@ -44,6 +44,7 @@ if (typeof window !== "undefined") {
    ===================================================================== */
 const ALL_SHEET_IDS = [
   "confirm-backdrop",
+  "custom-stage-backdrop",
   "meal-edit-backdrop",
   "session-manager-backdrop",
   "picker-backdrop",

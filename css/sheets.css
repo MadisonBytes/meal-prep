@@ -26,6 +26,10 @@
   animation: subpageSlideIn 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+.page-overlay-nested {
+  z-index: 70;
+}
+
 .subpage {
   width: 100%;
   height: 100%;
@@ -153,7 +157,64 @@ html.keyboard-open .subpage-footer {
 }
 
 /* =====================================================================
-   iOS BOTTOM SHEETS (SMALL DIALOGS ONLY) & PROPER SCROLL LOCKING
+   CENTERED CONFIRM MODAL (ABOVE ALL SUBPAGES)
+   ===================================================================== */
+.modal-backdrop {
+  position: fixed;
+  top: var(--vv-offset-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--vv-height, 100dvh);
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  overscroll-behavior: contain;
+}
+
+.modal-dialog {
+  width: 100%;
+  max-width: 360px;
+  background: var(--bg-surface);
+  border-radius: 20px;
+  box-shadow: var(--shadow-float);
+  border: 1px solid var(--separator);
+  overflow: hidden;
+  animation: subpageSlideIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.modal-dialog-body {
+  padding: 20px 20px 14px;
+  text-align: center;
+}
+
+.modal-dialog-body h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.modal-dialog-body p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.modal-dialog-actions {
+  display: flex;
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+
+/* =====================================================================
+   iOS BOTTOM SHEETS (LEGACY FALLBACK) & PROPER SCROLL LOCKING
    ===================================================================== */
 .backdrop {
   position: fixed;
@@ -266,9 +327,9 @@ html.keyboard-open .sheet-footer {
    ===================================================================== */
 .cfa-sheet {
   --cfa-accent: var(--accent-blue);
-  --cfa-accent-dark: #0062cc;
-  --cfa-accent-soft: rgba(0, 122, 255, 0.09);
-  --cfa-accent-border: rgba(0, 122, 255, 0.30);
+  --cfa-accent-dark: #1d4ed8;
+  --cfa-accent-soft: var(--accent-blue-soft);
+  --cfa-accent-border: rgba(37, 99, 235, 0.28);
 }
 
 .cfa-sheet-header {
@@ -975,6 +1036,6 @@ input, select, textarea {
 }
 
 @media print {
-  .no-print, .ios-navbar, .ios-tabbar, .toasts, .backdrop, .page-overlay, .pantry-pill, .scope-bar { display: none !important; }
+  .no-print, .ios-navbar, .ios-tabbar, .toasts, .backdrop, .modal-backdrop, .page-overlay, .pantry-pill, .scope-bar { display: none !important; }
   .page { padding: 0 !important; max-width: 100% !important; }
 }

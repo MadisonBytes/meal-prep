@@ -1,19 +1,20 @@
 :root {
-  --bg-canvas: #f2f2f7;
+  --bg-canvas: #f4f6f9;
   --bg-surface: #ffffff;
-  --bg-grouped: #f9f9fb;
-  --bg-fill: rgba(118, 118, 128, 0.12);
-  --bg-fill-secondary: rgba(118, 118, 128, 0.08);
+  --bg-grouped: #f8fafc;
+  --bg-fill: rgba(15, 23, 42, 0.07);
+  --bg-fill-secondary: rgba(15, 23, 42, 0.045);
 
-  --text-primary: #1c1c1e;
-  --text-secondary: #3a3a3c;
-  --text-muted: #8e8e93;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
 
-  --separator: rgba(60, 60, 67, 0.12);
-  --separator-strong: rgba(60, 60, 67, 0.22);
+  --separator: rgba(15, 23, 42, 0.08);
+  --separator-strong: rgba(15, 23, 42, 0.14);
 
-  --accent: #1c1c1e;
-  --accent-blue: #007aff;
+  --accent: #0f172a;
+  --accent-blue: #2563eb;
+  --accent-blue-soft: rgba(37, 99, 235, 0.10);
 
   /* Person 1: Emerald */
   --p1: #10b981;
@@ -29,18 +30,18 @@
   --p2-border: #c7d2fe;
   --p2-text: #3730a3;
 
-  --danger: #ff3b30;
-  --danger-soft: #fff1f0;
+  --danger: #ef4444;
+  --danger-soft: #fef2f2;
 
   --r-sm: 10px;
   --r-md: 14px;
-  --r-lg: 20px;
+  --r-lg: 18px;
   --r-full: 9999px;
 
   --tabbar-h: 64px;
-  --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.035), 0 0 1px rgba(0, 0, 0, 0.08);
-  --shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.16);
-  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.14);
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+  --shadow-sheet: 0 -8px 32px rgba(15, 23, 42, 0.14);
+  --shadow-float: 0 14px 36px rgba(15, 23, 42, 0.16);
 }
 
 *, *::before, *::after {
@@ -110,10 +111,10 @@ body.sheet-open {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: rgba(242, 242, 247, 0.84);
+  background: rgba(244, 246, 249, 0.86);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 0.5px solid var(--separator);
+  border-bottom: 1px solid var(--separator);
   padding-top: env(safe-area-inset-top, 0px);
 }
 
@@ -125,6 +126,16 @@ body.sheet-open {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.desktop-only-btn {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .desktop-only-btn {
+    display: inline-flex;
+  }
 }
 
 .brand-lockup {
@@ -257,7 +268,7 @@ body.sheet-open {
 }
 
 .btn-tint-blue {
-  background: rgba(0, 122, 255, 0.11);
+  background: var(--accent-blue-soft);
   border-color: transparent;
   color: var(--accent-blue);
 }

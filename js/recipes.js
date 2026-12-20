@@ -1422,16 +1422,15 @@ window.renderRecipes = function() {
           ${sched?.totalMin ? `<span class="stage-mini-pill num" style="background:var(--bg-fill); color:var(--text-secondary);">⏱ ${formatDurationMin(sched.totalMin)}</span>` : ""}
         </div>
       ` : "";
-      const ingPreview = (r.ingredients || []).map(i => i.name).filter(Boolean).slice(0, 5).join(", ");
-      const moreIngCount = Math.max(0, (r.ingredients || []).length - 5);
+      const ingPreview = (r.ingredients || []).map(i => i.name).filter(Boolean).slice(0, 4).join(", ");
+      const moreIngCount = Math.max(0, (r.ingredients || []).length - 4);
       return `
         <div class="recipe-card" onclick="openRecipeDetail('${esc(r.id)}')">
           <div>
             <div class="recipe-card-meta num">
               <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 <span class="cat-pill">${esc(r.category)}</span>
-                <span>${s} srv</span>
-                <span>• ${r.totalCalories} kcal</span>
+                <span>${s} srv batch</span>
               </div>
               ${renderPersonDotsBadge(r.eatenBy)}
             </div>
@@ -1439,7 +1438,7 @@ window.renderRecipes = function() {
             ${stationsHtml}
           </div>
           <div class="portion-strip num">
-            <div><div class="val">${Math.round(r.totalCalories / s)}</div><div class="lbl">kcal/srv</div></div>
+            <div><div class="val">${Math.round(r.totalCalories / s)}</div><div class="lbl">kcal</div></div>
             <div><div class="val" style="color:var(--p1-deep);">${Math.round(r.totalProtein / s)}g</div><div class="lbl">Protein</div></div>
             <div><div class="val">${Math.round(r.totalCarbs / s)}g</div><div class="lbl">Carbs</div></div>
             <div><div class="val">${Math.round(r.totalFat / s)}g</div><div class="lbl">Fat</div></div>
