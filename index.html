@@ -134,18 +134,11 @@
     <section id="sec-portions" class="hidden">
       <div class="prep-container">
         <div class="section-toolbar no-print">
-          <div class="ios-segmented prep-view-toggle" id="portions-view-seg" role="tablist" aria-label="Prep guide view">
-            <button type="button" class="ios-seg-btn active" data-mode="per_recipe" onclick="setPrepViewMode('per_recipe')">Per Recipe</button>
-            <button type="button" class="ios-seg-btn" data-mode="master_gantt" onclick="setPrepViewMode('master_gantt')">Master Gantt</button>
-          </div>
-          <div id="portions-toolbar-actions" style="display:flex; flex-wrap:wrap; gap:6px;">
+          <div id="portions-scope-bar" class="scope-bar" style="flex:1; min-width:0;"></div>
+          <div id="portions-toolbar-actions" style="display:flex; flex-wrap:wrap; gap:6px; flex-shrink:0;">
             <button type="button" class="btn btn-sm hidden" id="portions-uncheck-all-btn" onclick="uncheckAllMasterStages()">Uncheck All</button>
-            <button type="button" class="btn btn-sm hidden" id="portions-reset-pos-btn" onclick="resetMasterStagePositions()">Reset Positions</button>
           </div>
         </div>
-
-        <!-- Session Selector -->
-        <div id="portions-scope-bar" class="scope-bar no-print"></div>
 
         <div id="portions-empty" class="ios-card hidden" style="text-align:center; padding:36px;">
           <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled in this meal prep session.</p>
@@ -241,7 +234,7 @@
           <button type="button" class="subpage-back-btn" onclick="closeSheet('recipe-detail-backdrop')">
             <span aria-hidden="true">‹</span><span>Back</span>
           </button>
-          <span class="cat-pill" id="detail-cat-pill">Recipe</span>
+          <h3 class="subpage-title" id="detail-header-title">Recipe</h3>
           <button type="button" class="btn btn-sm btn-tint-blue" id="detail-edit-btn">Edit</button>
         </div>
       </header>
@@ -379,7 +372,7 @@
         <div class="ios-card editor-card stack" style="gap:10px;">
           <div class="editor-section-head">
             <div>
-              <label>Prep Stages &amp; Timeline</label>
+              <label>Prep Stages</label>
               <div id="f-stages-summary" class="editor-section-sub num">No stages yet</div>
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -387,7 +380,6 @@
               <button type="button" class="btn btn-xs" onclick="autoSplitStagesFromSteps()" title="Convert directions text below into prep stages">Split from Notes</button>
             </div>
           </div>
-          <div id="f-stages-gantt-preview" class="hidden"></div>
           <div id="f-stages" class="stack" style="gap:10px;"></div>
           <div id="f-stage-quick-add" class="stage-quick-add-row"></div>
         </div>

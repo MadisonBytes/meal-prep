@@ -5,13 +5,14 @@ import { app, getGeminiKey, persist } from "./state.js";
 import { updateRecipeBadge } from "./navigation.js";
 import { displayPersonName } from "./calendar.js";
 import { extractJsonPayload } from "./agent.js";
-import { readoutFor, toNorm } from "./grocery.js";
-import { computeStageSchedule, formatDurationMin, getAllPrepStages, getCustomStages, getPrepStageMeta, renderGanttChartOnlyHtml, renderStagesViewHtml, shortStageLabel, wouldCreateCycle } from "./stages.js";
+import { computeStageSchedule, formatDurationMin, formatRecipeIngredientAmount, getAllPrepStages, getCustomStages, getPrepStageMeta, renderStagesViewHtml, shortStageLabel, wouldCreateCycle } from "./stages.js";
+import { getPrepContextForRecipe } from "./portions.js";
 
 let preAutofillSnapshot = null;
 let recipeCatFilter = "ALL";
 let ingRowSeq = 0;
 let stageRowSeq = 0;
+let activeDetailState = null;
 
 /* =====================================================================
    FULL RECIPE DETAIL VIEW + MANUAL RECIPE EDITOR & SMART AUTOFILL
@@ -87,14 +88,21 @@ function refreshExistingIngredientsDatalist() {
   dl.innerHTML = Array.from(names).sort((a, b) => a.localeCompare(b)).map(n => `<option value="${esc(n)}"></option>`).join("");
 }
 
-window.openRecipeDetail = function(id) {
+function renderRecipeDetailContent(id, opts = {}) {
   const raw = app.recipes.find(x => x && x.id === id);
-  if (!raw) return;
+  if (!raw) return false;
   const r = hydrateRecipe(raw);
   const s = r.servings > 0 ? r.servings : 1;
+  const fromPrepGuide = Boolean(opts?.fromPrepGuide);
+  const prepCtx = fromPrepGuide ? getPrepContextForRecipe(r.id) : null;
+  const mult = prepCtx ? prepCtx.mult : 1;
+  const stagesToRender = prepCtx ? prepCtx.stages : (r.stages || []);
+  const scopeKey = prepCtx ? prepCtx.scopeKey : "";
+  const recipeIdForCheck = prepCtx ? r.id : "";
 
-  const pillEl = document.getElementById("detail-cat-pill");
-  if (pillEl) pillEl.innerHTML = `${esc(r.category)} • ${s} srv ${renderPersonDotsBadge(r.eatenBy)}`;
+  const headerTitleEl = document.getElementById("detail-header-title");
+  if (headerTitleEl) headerTitleEl.textContent = r.name;
+
   const editBtn = document.getElementById("detail-edit-btn");
   if (editBtn) {
     editBtn.onclick = () => {
@@ -109,7 +117,7 @@ window.openRecipeDetail = function(id) {
     .map(hydrateRecipe);
 
   const ingHtml = (r.ingredients || []).map(i => {
-    const norm = toNorm(i.qty, i.unit);
+    const amt = formatRecipeIngredientAmount(i, mult);
     return `
       <div class="detail-ing-row">
         <div class="detail-ing-left">
@@ -117,22 +125,50 @@ window.openRecipeDetail = function(id) {
           <span class="detail-ing-aisle">${esc(i.aisle)}</span>
         </div>
         <div class="detail-ing-right num">
-          <div class="detail-ing-qty">${esc(readoutFor(norm.family, norm.amount, i.name))}</div>
-          <div class="detail-ing-cal">${Math.round(i.calories)} kcal • ${Math.round(i.protein)}g P</div>
+          <div class="detail-ing-qty">${esc(amt)}</div>
+          <div class="detail-ing-cal">${Math.round((Number(i.calories) || 0) * mult)} kcal • ${Math.round((Number(i.protein) || 0) * mult)}g P</div>
         </div>
       </div>
     `;
   }).join("");
 
+  const sched = stagesToRender.length ? computeStageSchedule(stagesToRender) : null;
+  const batchPill = prepCtx
+    ? `<span class="cat-pill num">${mult}× batch (${Number(prepCtx.batchTotalSrv.toFixed(2))} srv${Math.abs(prepCtx.batchTotalSrv - prepCtx.scheduledSrv) > 0.02 ? ` • ${Number(prepCtx.scheduledSrv.toFixed(2))} scheduled` : ""})</span>`
+    : `<span class="cat-pill num">${s} batch srv</span>`;
+  const donePill = prepCtx
+    ? `<span class="cat-pill num ${prepCtx.doneCount === prepCtx.totalSteps && prepCtx.totalSteps > 0 ? "prep-done-pill" : ""}">${prepCtx.doneCount}/${prepCtx.totalSteps} done</span>`
+    : "";
+
   document.getElementById("recipe-detail-body").innerHTML = `
-    <div class="detail-hero-card">
-      <div class="detail-hero-top">
+    <div class="detail-meta-strip">
+      <div class="detail-hero-top" style="margin-bottom:0;">
         <span class="cat-pill">${esc(r.category)}</span>
-        <span class="cat-pill num">${s} batch srv</span>
+        ${batchPill}
+        ${sched?.totalMin ? `<span class="cat-pill num">⏱ ${formatDurationMin(sched.totalMin)}</span>` : ""}
+        ${donePill}
         ${renderPersonDotsBadge(r.eatenBy)}
       </div>
-      <h2 class="detail-title">${esc(r.name)}</h2>
       ${r.sourceUrl ? `<div class="link-pills"><a class="ext-link" href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Original Recipe ↗</a></div>` : ""}
+    </div>
+
+    ${stagesToRender.length ? `
+      <div class="ios-card detail-section">
+        <div class="prep-sub-title">Steps (${stagesToRender.length})</div>
+        ${renderStagesViewHtml({ stages: stagesToRender, ingredients: r.ingredients, mult, scopeKey, recipeId: recipeIdForCheck })}
+      </div>
+    ` : ""}
+
+    ${(r.steps || !stagesToRender.length) ? `
+      <div class="ios-card detail-section">
+        <div class="prep-sub-title">${stagesToRender.length ? "Additional Notes" : "Directions"}</div>
+        <div style="font-size:14.5px; color:var(--text-primary); white-space:pre-line; line-height:1.55;">${esc(r.steps || "No directions added yet.")}</div>
+      </div>
+    ` : ""}
+
+    <div class="ios-card detail-section">
+      <div class="prep-sub-title">Ingredients (${(r.ingredients || []).length})${mult > 1 ? ` • ${mult}× Batch` : ""}</div>
+      ${ingHtml || `<div style="font-size:13px; color:var(--text-muted);">No ingredients listed.</div>`}
 
       <div class="portion-strip num" style="margin-top:12px;">
         <div><div class="val">${Math.round(r.totalCalories / s)}</div><div class="lbl">kcal / srv</div></div>
@@ -142,7 +178,7 @@ window.openRecipeDetail = function(id) {
       </div>
 
       <div class="detail-batch-line num">
-        Whole batch: ${r.totalCalories.toLocaleString()} kcal • ${r.totalProtein}g P • ${r.totalCarbs}g C • ${r.totalFat}g F
+        ${mult > 1 ? `${mult}× batch:` : "Whole batch:"} ${Math.round(r.totalCalories * mult).toLocaleString()} kcal • ${Math.round(r.totalProtein * mult)}g P • ${Math.round(r.totalCarbs * mult)}g C • ${Math.round(r.totalFat * mult)}g F
       </div>
     </div>
 
@@ -154,27 +190,23 @@ window.openRecipeDetail = function(id) {
         </div>
       </div>
     ` : ""}
-
-    <div class="ios-card detail-section">
-      <div class="prep-sub-title">Ingredients (${(r.ingredients || []).length})</div>
-      ${ingHtml || `<div style="font-size:13px; color:var(--text-muted);">No ingredients listed.</div>`}
-    </div>
-
-    ${r.stages?.length ? `
-      <div class="ios-card detail-section">
-        <div class="prep-sub-title">Prep Stages &amp; Timeline (${r.stages.length})</div>
-        ${renderStagesViewHtml({ idPrefix: `detail_${r.id}`, stages: r.stages, ingredients: r.ingredients, mult: 1, defaultView: "gantt" })}
-      </div>
-    ` : ""}
-
-    ${(r.steps || !r.stages?.length) ? `
-      <div class="ios-card detail-section">
-        <div class="prep-sub-title">${r.stages?.length ? "Additional Notes" : "Directions"}</div>
-        <div style="font-size:14.5px; color:var(--text-primary); white-space:pre-line; line-height:1.55;">${esc(r.steps || "No directions added yet.")}</div>
-      </div>
-    ` : ""}
   `;
 
+  return true;
+}
+
+export function refreshOpenRecipeDetail() {
+  const backdrop = document.getElementById("recipe-detail-backdrop");
+  if (!backdrop || backdrop.classList.contains("hidden") || !activeDetailState) return;
+  const body = document.getElementById("recipe-detail-body");
+  const prevScroll = body ? body.scrollTop : 0;
+  renderRecipeDetailContent(activeDetailState.id, { fromPrepGuide: activeDetailState.fromPrepGuide });
+  if (body) body.scrollTop = prevScroll;
+}
+
+window.openRecipeDetail = function(id, opts = {}) {
+  activeDetailState = { id, fromPrepGuide: Boolean(opts?.fromPrepGuide) };
+  if (!renderRecipeDetailContent(id, opts)) return;
   openSheet("recipe-detail-backdrop");
 };
 
@@ -878,24 +910,6 @@ window.refreshAllStageDependentsAndPreview = function() {
     } else {
       const savedTxt = sched.timeSavedMin > 0 ? ` • ⚡ saves ${formatDurationMin(sched.timeSavedMin)} parallel` : "";
       sumEl.textContent = `${stages.length} stage${stages.length === 1 ? "" : "s"} • ⏱ ${formatDurationMin(sched.totalMin)} total${savedTxt}`;
-    }
-  }
-
-  // Update Live Gantt Preview
-  const previewEl = document.getElementById("f-stages-gantt-preview");
-  if (previewEl) {
-    if (stages.length > 0) {
-      previewEl.classList.remove("hidden");
-      previewEl.innerHTML = renderGanttChartOnlyHtml({
-        idPrefix: "editor_preview",
-        stages,
-        ingredients: getFormIngredientsList(),
-        mult: 1,
-        compact: true
-      });
-    } else {
-      previewEl.classList.add("hidden");
-      previewEl.innerHTML = "";
     }
   }
 
