@@ -295,13 +295,11 @@ function renderSessionListView() {
                         ${row.sideNames.length ? `<span class="session-meal-sides">+ ${esc(row.sideNames.join(", "))}</span>` : ""}
                       </div>
                     </div>
-                    <div class="session-meal-right num">
-                      ${row.tags.map(t => `
-                        <span class="meal-person-tag ${t.pk}">
-                          <span class="p-dot ${t.pk}"></span>
-                          <span>${formatPortionShort(t.portions)} srv</span>
-                        </span>
-                      `).join("")}
+                    <div class="session-meal-right">
+                      <span class="session-meal-dots" aria-label="${row.tags.map(t => esc(displayPersonName(t.pk))).join(" & ")}">
+                        ${row.tags.map(t => `<span class="p-dot ${t.pk}"></span>`).join("")}
+                      </span>
+                      <span class="session-meal-chevron" aria-hidden="true">›</span>
                     </div>
                   </button>
                 `;

@@ -61,6 +61,59 @@ function slotHasMealOnDay(iso, slot, people) {
   );
 }
 
+function formatShortSrv(val) {
+  const n = Math.max(0.25, Number(val) || 1);
+  return Number(n.toFixed(2)).toString();
+}
+
+function defaultMealPortions(rid) {
+  return {
+    p1: suggestedPortionsForPerson(rid, "p1"),
+    p2: suggestedPortionsForPerson(rid, "p2")
+  };
+}
+
+function ensureSidePortions(sid) {
+  if (!pickerCtx) return { p1: 1, p2: 1 };
+  if (!pickerCtx.sidePortions) pickerCtx.sidePortions = {};
+  if (!pickerCtx.sidePortions[sid]) {
+    pickerCtx.sidePortions[sid] = { p1: 1, p2: 1 };
+  }
+  return pickerCtx.sidePortions[sid];
+}
+
+function renderServingBreakdownHtml(type, rid, portionsByPerson) {
+  const r = getHydratedRecipe(rid);
+  const perSrv = perServingMacros(r);
+  const people = (pickerCtx?.selectedPeople?.length ? pickerCtx.selectedPeople : ["p1", "p2"]);
+
+  return `
+    <div class="cfa-serving-breakdown" onclick="event.stopPropagation()">
+      <div class="cfa-serving-breakdown-label">Servings per person</div>
+      <div class="cfa-serving-rows">
+        ${people.map(pk => {
+          const val = Math.max(0.25, Number(portionsByPerson?.[pk]) || 1);
+          const kcal = Math.round(perSrv.calories * val);
+          return `
+            <div class="cfa-serving-row ${pk}">
+              <div class="cfa-serving-person">
+                <span class="p-dot ${pk}"></span>
+                <span class="cfa-serving-name">${esc(displayPersonName(pk))}</span>
+                <span class="cfa-serving-cal num">${kcal} kcal</span>
+              </div>
+              <div class="cfa-mini-stepper num">
+                <button type="button" class="cfa-mini-stepper-btn" ${val <= 0.25 ? "disabled" : ""} onclick="stepPickerItemPortion(event, '${type}', '${esc(rid)}', '${pk}', -0.25)" aria-label="Decrease servings">−</button>
+                <span class="cfa-mini-stepper-val">${formatShortSrv(val)}</span>
+                <button type="button" class="cfa-mini-stepper-btn" ${val >= 20 ? "disabled" : ""} onclick="stepPickerItemPortion(event, '${type}', '${esc(rid)}', '${pk}', 0.25)" aria-label="Increase servings">+</button>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </div>
+  `;
+}
+
 window.openQuickAddMeal = function(defaultDayIso = null) {
   const sessionDates = getActiveSessionDates();
   const anchorIso = (defaultDayIso && sessionDates.includes(defaultDayIso))
@@ -81,6 +134,9 @@ window.openQuickAddMeal = function(defaultDayIso = null) {
     existingRecipeId: null,
     selectedMealId: null,
     selectedSideIds: [],
+    mealPortions: { p1: 1, p2: 1 },
+    sidePortions: {},
+    portionsCustomized: false,
     showAllAsSides: false,
     dayWindow: sessionDates,
     selectedDays: [anchorIso],
@@ -99,6 +155,30 @@ window.openQuickAddMeal = function(defaultDayIso = null) {
 window.openMealPicker = function(iso, slot, pk, idx = 0) {
   const existing = getPersonSlotList(app.days?.[iso]?.[slot], pk, slot)[idx];
   const dayWindow = getBuilderDayWindow(iso);
+  const existingRid = existing?.recipeId || null;
+
+  const p1Existing = getPersonSlotList(app.days?.[iso]?.[slot], "p1", slot).find(e => e?.recipeId && e.recipeId === existingRid);
+  const p2Existing = getPersonSlotList(app.days?.[iso]?.[slot], "p2", slot).find(e => e?.recipeId && e.recipeId === existingRid);
+
+  const mealPortions = existingRid ? {
+    p1: Number(p1Existing?.portions) || suggestedPortionsForPerson(existingRid, "p1"),
+    p2: Number(p2Existing?.portions) || suggestedPortionsForPerson(existingRid, "p2")
+  } : { p1: 1, p2: 1 };
+
+  const selectedSideIds = Array.isArray(existing?.sides) ? existing.sides.map(s => s.recipeId).filter(Boolean) : [];
+  const sidePortions = {};
+  selectedSideIds.forEach(sid => {
+    const p1Side = (p1Existing?.sides || []).find(s => s?.recipeId === sid);
+    const p2Side = (p2Existing?.sides || []).find(s => s?.recipeId === sid);
+    sidePortions[sid] = {
+      p1: Number(p1Side?.portions) || 1,
+      p2: Number(p2Side?.portions) || 1
+    };
+  });
+
+  const initialPeople = [];
+  if (p1Existing) initialPeople.push("p1");
+  if (p2Existing) initialPeople.push("p2");
 
   pickerCtx = {
     mode: "meal",
@@ -109,14 +189,17 @@ window.openMealPicker = function(iso, slot, pk, idx = 0) {
     slotCustomized: true,
     pk,
     idx,
-    existingRecipeId: existing?.recipeId || null,
-    selectedMealId: existing?.recipeId || null,
-    selectedSideIds: Array.isArray(existing?.sides) ? existing.sides.map(s => s.recipeId).filter(Boolean) : [],
+    existingRecipeId: existingRid,
+    selectedMealId: existingRid,
+    selectedSideIds,
+    mealPortions,
+    sidePortions,
+    portionsCustomized: false,
     showAllAsSides: false,
     dayWindow,
     selectedDays: [iso],
-    selectedPeople: ["p1", "p2"],
-    peopleCustomized: false
+    selectedPeople: initialPeople.length ? initialPeople : ["p1", "p2"],
+    peopleCustomized: initialPeople.length > 0
   };
   pickerCat = slot === "Snack" ? "Snack" : "ALL";
 
@@ -271,10 +354,28 @@ function renderPickerView() {
   const footer = document.getElementById("picker-footer");
   if (!body || !footer) return;
 
-  if (pickerCtx.mode === "side" || pickerCtx.step === 1) {
+  if (pickerCtx.mode === "side") {
     footer.classList.add("hidden");
     footer.innerHTML = "";
     renderMealPickerList();
+    return;
+  }
+
+  if (pickerCtx.step === 1) {
+    renderMealPickerList();
+    const selMeal = getHydratedRecipe(pickerCtx.selectedMealId);
+    if (selMeal) {
+      footer.classList.remove("hidden");
+      footer.innerHTML = `
+        <button type="button" class="cfa-cta-btn" onclick="pickerGoToStep(2)">
+          <span>Next: Sides</span>
+          <span class="cfa-cta-pill">${esc(selMeal.name)}</span>
+        </button>
+      `;
+    } else {
+      footer.classList.add("hidden");
+      footer.innerHTML = "";
+    }
     return;
   }
 
@@ -308,48 +409,76 @@ window.renderMealPickerList = function() {
     const m = perServingMacros(r);
     const isCurrent = pickerCtx.mode === "meal" && r.id === pickerCtx.selectedMealId;
     const sugCount = (r.suggestedSideIds || []).length;
-    return `
-      <button type="button" class="cfa-menu-card ${isCurrent ? "selected" : ""}" onclick="choosePickerMeal('${r.id}')">
-        <div class="cfa-menu-card-main">
-          <div class="cfa-menu-card-title">${esc(r.name)}</div>
-          <div class="cfa-menu-card-meta">
-            <span class="cat-pill">${esc(r.category)}</span>
-            ${renderPersonDotsBadge(r.eatenBy)}
-            ${isCurrent ? `<span style="color:var(--cfa-accent); font-weight:700;">Current</span>` : ""}
-            ${pickerCtx.mode === "meal" && sugCount ? `<span>• ${sugCount} suggested side${sugCount > 1 ? "s" : ""}</span>` : ""}
+
+    if (pickerCtx.mode === "side") {
+      return `
+        <button type="button" class="cfa-menu-card" onclick="choosePickerMeal('${r.id}')">
+          <div class="cfa-menu-card-main">
+            <div class="cfa-menu-card-title">${esc(r.name)}</div>
+            <div class="cfa-menu-card-meta">
+              <span class="cat-pill">${esc(r.category)}</span>
+              ${renderPersonDotsBadge(r.eatenBy)}
+            </div>
           </div>
-        </div>
-        <div class="cfa-menu-card-right">
-          <div class="cfa-cal-stack num">
+          <div class="cfa-menu-card-right">
+            <div class="cfa-cal-stack num">
+              <strong>${m.calories} kcal</strong>
+              <span>${m.protein}g P</span>
+            </div>
+            <span class="cfa-chevron">›</span>
+          </div>
+        </button>
+      `;
+    }
+
+    return `
+      <div class="cfa-selectable-card ${isCurrent ? "selected" : ""}">
+        <button type="button" class="cfa-selectable-head" onclick="choosePickerMeal('${r.id}')">
+          <div style="display:flex; align-items:center; gap:11px; min-width:0; flex:1;">
+            <span class="cfa-check-circle">${isCurrent ? "✓" : ""}</span>
+            <div class="cfa-menu-card-main">
+              <div class="cfa-menu-card-title">${esc(r.name)}</div>
+              <div class="cfa-menu-card-meta">
+                <span class="cat-pill">${esc(r.category)}</span>
+                ${renderPersonDotsBadge(r.eatenBy)}
+                ${sugCount ? `<span>• ${sugCount} side${sugCount > 1 ? "s" : ""}</span>` : ""}
+              </div>
+            </div>
+          </div>
+          <div class="cfa-cal-stack num" style="flex-shrink:0;">
             <strong>${m.calories} kcal</strong>
             <span>${m.protein}g P</span>
           </div>
-          <span class="cfa-chevron">›</span>
-        </div>
-      </button>
+        </button>
+        ${isCurrent ? renderServingBreakdownHtml("meal", r.id, pickerCtx.mealPortions) : ""}
+      </div>
     `;
   }).join("")}</div>`;
 };
 
 function renderSideCard(r, isSelected, tagText = "") {
   const m = perServingMacros(r);
+  const portions = isSelected ? ensureSidePortions(r.id) : null;
   return `
-    <button type="button" class="cfa-side-card ${isSelected ? "selected" : ""}" onclick="togglePickerSide('${r.id}')">
-      <div style="display:flex; align-items:center; gap:11px; min-width:0;">
-        <span class="cfa-check-circle">${isSelected ? "✓" : ""}</span>
-        <div class="cfa-menu-card-main">
-          <div class="cfa-menu-card-title" style="font-size:14.5px;">${esc(r.name)}</div>
-          <div class="cfa-menu-card-meta">
-            <span class="cat-pill">${esc(r.category)}</span>
-            ${tagText ? `<span style="color:var(--cfa-accent); font-weight:700;">${esc(tagText)}</span>` : ""}
+    <div class="cfa-selectable-card ${isSelected ? "selected" : ""}">
+      <button type="button" class="cfa-selectable-head" onclick="togglePickerSide('${r.id}')">
+        <div style="display:flex; align-items:center; gap:11px; min-width:0; flex:1;">
+          <span class="cfa-check-circle">${isSelected ? "✓" : ""}</span>
+          <div class="cfa-menu-card-main">
+            <div class="cfa-menu-card-title" style="font-size:14.5px;">${esc(r.name)}</div>
+            <div class="cfa-menu-card-meta">
+              <span class="cat-pill">${esc(r.category)}</span>
+              ${tagText ? `<span style="color:var(--cfa-accent); font-weight:700;">${esc(tagText)}</span>` : ""}
+            </div>
           </div>
         </div>
-      </div>
-      <div class="cfa-cal-stack num" style="flex-shrink:0;">
-        <strong>+${m.calories} kcal</strong>
-        <span>+${m.protein}g P</span>
-      </div>
-    </button>
+        <div class="cfa-cal-stack num" style="flex-shrink:0;">
+          <strong>+${m.calories} kcal</strong>
+          <span>+${m.protein}g P</span>
+        </div>
+      </button>
+      ${isSelected ? renderServingBreakdownHtml("side", r.id, portions) : ""}
+    </div>
   `;
 }
 
@@ -610,6 +739,9 @@ window.choosePickerMeal = function(rid) {
   if (pickerCtx.selectedMealId !== rid) {
     pickerCtx.selectedMealId = rid;
     pickerCtx.selectedSideIds = [];
+    pickerCtx.mealPortions = defaultMealPortions(rid);
+    pickerCtx.sidePortions = {};
+    pickerCtx.portionsCustomized = false;
   }
 
   // Smart default for people based on recipe's eatenBy
@@ -630,15 +762,35 @@ window.choosePickerMeal = function(rid) {
     pickerCtx.slot = defaultSlot;
   }
 
-  pickerCtx.step = 2;
+  renderPickerView();
+};
+
+window.stepPickerItemPortion = function(e, type, rid, pk, delta) {
+  if (e) e.stopPropagation();
+  if (!pickerCtx) return;
+  pickerCtx.portionsCustomized = true;
+
+  if (type === "meal") {
+    if (!pickerCtx.mealPortions) pickerCtx.mealPortions = { p1: 1, p2: 1 };
+    const cur = Number(pickerCtx.mealPortions[pk]) || 1;
+    pickerCtx.mealPortions[pk] = Math.max(0.25, Math.min(20, Math.round((cur + delta) * 4) / 4));
+  } else {
+    const sp = ensureSidePortions(rid);
+    const cur = Number(sp[pk]) || 1;
+    sp[pk] = Math.max(0.25, Math.min(20, Math.round((cur + delta) * 4) / 4));
+  }
   renderPickerView();
 };
 
 window.togglePickerSide = function(sid) {
   if (!pickerCtx) return;
   const idx = pickerCtx.selectedSideIds.indexOf(sid);
-  if (idx >= 0) pickerCtx.selectedSideIds.splice(idx, 1);
-  else pickerCtx.selectedSideIds.push(sid);
+  if (idx >= 0) {
+    pickerCtx.selectedSideIds.splice(idx, 1);
+  } else {
+    pickerCtx.selectedSideIds.push(sid);
+    ensureSidePortions(sid);
+  }
   renderPickerView();
 };
 
@@ -733,13 +885,13 @@ window.togglePickerPerson = function(personKey) {
   renderPickerView();
 };
 
-function applyMealAssignment(targetDays, slot, primaryIso, primaryPk, primaryIdx, rid, sideIds, peopleToAssign, overwriteConflicts, isQuickAdd = false) {
+function applyMealAssignment(targetDays, slot, primaryIso, primaryPk, primaryIdx, rid, sideIds, peopleToAssign, overwriteConflicts, isQuickAdd = false, mealPortions = null, sidePortions = null, portionsCustomized = false) {
   targetDays.forEach(dIso => {
     if (!app.days[dIso]) app.days[dIso] = emptyDayRecord();
 
     peopleToAssign.forEach(pk => {
       const isPrimaryTarget = !isQuickAdd && pk === primaryPk && dIso === primaryIso;
-      const defaultPort = (!isPrimaryTarget) ? suggestedPortionsForPerson(rid, pk) : 1;
+      const chosenPort = Number(mealPortions?.[pk]) || ((!isPrimaryTarget) ? suggestedPortionsForPerson(rid, pk) : 1);
 
       if (isMultiSlot(slot)) {
         const arr = [...getPersonSlotList(app.days[dIso][slot], pk, slot)];
@@ -749,11 +901,13 @@ function applyMealAssignment(targetDays, slot, primaryIso, primaryPk, primaryIdx
         const existingSidesMap = new Map((existingEntry?.sides || []).map(s => [s.recipeId, s.portions]));
         const nextSides = (sideIds || []).map(sid => ({
           recipeId: sid,
-          portions: existingSidesMap.get(sid) || 1
+          portions: Number(sidePortions?.[sid]?.[pk]) || existingSidesMap.get(sid) || 1
         }));
         arr[useIdx] = {
           recipeId: rid,
-          portions: (isPrimaryTarget && existingEntry?.recipeId === rid && existingEntry?.portions) ? existingEntry.portions : defaultPort,
+          portions: portionsCustomized
+            ? chosenPort
+            : ((isPrimaryTarget && existingEntry?.recipeId === rid && existingEntry?.portions) ? existingEntry.portions : chosenPort),
           sides: nextSides
         };
         app.days[dIso][slot][pk] = arr;
@@ -765,18 +919,20 @@ function applyMealAssignment(targetDays, slot, primaryIso, primaryPk, primaryIdx
         const existingSidesMap = new Map((existing?.sides || []).map(s => [s.recipeId, s.portions]));
         const nextSides = (sideIds || []).map(sid => ({
           recipeId: sid,
-          portions: existingSidesMap.get(sid) || 1
+          portions: Number(sidePortions?.[sid]?.[pk]) || existingSidesMap.get(sid) || 1
         }));
         app.days[dIso][slot][pk] = {
           recipeId: rid,
-          portions: (isPrimaryTarget && existing?.recipeId === rid && existing?.portions) ? existing.portions : defaultPort,
+          portions: portionsCustomized
+            ? chosenPort
+            : ((isPrimaryTarget && existing?.recipeId === rid && existing?.portions) ? existing.portions : chosenPort),
           sides: nextSides
         };
       }
     });
   });
 
-  if (app.autoFit) {
+  if (app.autoFit && !portionsCustomized) {
     balancePortionsForDates(getActiveSessionDates());
   }
 }
@@ -784,10 +940,12 @@ function applyMealAssignment(targetDays, slot, primaryIso, primaryPk, primaryIdx
 window.confirmPickerMealBuilder = function() {
   if (!pickerCtx || !pickerCtx.selectedMealId) return;
 
-  const { iso, slot, pk, idx, quickAdd, selectedMealId, selectedSideIds, selectedDays, selectedPeople } = pickerCtx;
+  const { iso, slot, pk, idx, quickAdd, selectedMealId, selectedSideIds, selectedDays, selectedPeople, mealPortions, sidePortions, portionsCustomized } = pickerCtx;
   const targetDays = [...selectedDays];
   const peopleToAssign = [...selectedPeople];
   const sideIds = [...selectedSideIds];
+  const mealPortionsCopy = mealPortions ? { ...mealPortions } : null;
+  const sidePortionsCopy = sidePortions ? JSON.parse(JSON.stringify(sidePortions)) : null;
 
   const conflicts = [];
   if (!isMultiSlot(slot)) {
@@ -813,7 +971,7 @@ window.confirmPickerMealBuilder = function() {
       `Replace Existing ${slot}?`,
       `Existing ${slot.toLowerCase()} meals found for ${preview}. Replace them with this meal?`,
       () => {
-        applyMealAssignment(targetDays, slot, iso, pk, idx, selectedMealId, sideIds, peopleToAssign, true, quickAdd);
+        applyMealAssignment(targetDays, slot, iso, pk, idx, selectedMealId, sideIds, peopleToAssign, true, quickAdd, mealPortionsCopy, sidePortionsCopy, portionsCustomized);
         persist();
         renderPlanner();
         toast(successMsg);
@@ -822,7 +980,7 @@ window.confirmPickerMealBuilder = function() {
     return;
   }
 
-  applyMealAssignment(targetDays, slot, iso, pk, idx, selectedMealId, sideIds, peopleToAssign, true, quickAdd);
+  applyMealAssignment(targetDays, slot, iso, pk, idx, selectedMealId, sideIds, peopleToAssign, true, quickAdd, mealPortionsCopy, sidePortionsCopy, portionsCustomized);
   closeMealPicker();
   persist();
   renderPlanner();

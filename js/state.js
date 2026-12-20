@@ -455,4 +455,124 @@ window.loadPlanFile = function(e) {
   r.readAsText(f);
 };
 
-window.triggerPrint = function() { window.print(); };
+function buildPrintableDocument() {
+  const title = document.getElementById("top-page-title")?.textContent?.trim() || "Meal Prep";
+  const subtitle = document.getElementById("header-subtitle")?.textContent?.trim() || "";
+  const activeSec = document.getElementById(`sec-${app.tab}`);
+  const clone = activeSec ? activeSec.cloneNode(true) : null;
+  if (clone) {
+    clone.classList.remove("hidden");
+    clone.querySelectorAll(".no-print, .scope-bar, .pantry-pill, button").forEach(el => {
+      if (el.tagName === "BUTTON") {
+        // Keep clickable meal rows / sticky notes readable as static blocks
+        if (el.classList.contains("session-meal-row") || el.classList.contains("sticky-note")) {
+          const div = document.createElement("div");
+          div.className = el.className;
+          div.innerHTML = el.innerHTML;
+          el.replaceWith(div);
+        } else {
+          el.remove();
+        }
+      } else {
+        el.remove();
+      }
+    });
+  }
+
+  const bodyHtml = clone ? clone.innerHTML : "<p>Nothing to print on this page.</p>";
+  const plainText = [
+    `${title}${subtitle ? ` — ${subtitle}` : ""}`,
+    "=".repeat(32),
+    (clone?.innerText || "").replace(/\n{3,}/g, "\n\n").trim()
+  ].join("\n");
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title} — Meal Prep</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Arial, sans-serif; color: #0f172a; background: #fff; margin: 0; padding: 18px; line-height: 1.45; }
+    .print-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #e2e8f0; }
+    .print-bar h1 { margin: 0; font-size: 20px; }
+    .print-bar p { margin: 2px 0 0; font-size: 12px; color: #64748b; }
+    .print-btn { background: #2563eb; color: #fff; border: none; border-radius: 10px; padding: 8px 14px; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .ios-card, .session-day-card, .prep-guide-card, .recipe-card, .aisle-card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; margin-bottom: 12px; break-inside: avoid; }
+    .session-day-head, .aisle-header { display: flex; justify-content: space-between; align-items: center; font-weight: 700; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid #e2e8f0; }
+    .session-meal-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; }
+    .session-meal-row:last-child { border-bottom: none; }
+    .day-cal-pills, .session-meal-left { display: flex; align-items: center; gap: 6px; }
+    .slot-tag, .cat-pill, .day-cal-pill { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: #f1f5f9; }
+    .p-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .p-dot.p1 { background: #10b981; }
+    .p-dot.p2 { background: #6366f1; }
+    .kpi-strip, .cal-summary-grid, .portion-strip { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+    .grocery-row, .grocery-compact-row { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #f1f5f9; }
+    .sticky-notes-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .sticky-note { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px; }
+    .hidden { display: none !important; }
+    @media print { .print-btn { display: none !important; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="print-bar">
+    <div>
+      <h1>${title}</h1>
+      ${subtitle ? `<p>${subtitle}</p>` : ""}
+    </div>
+    <button type="button" class="print-btn" onclick="window.print()">Print</button>
+  </div>
+  ${bodyHtml}
+</body>
+</html>`;
+
+  return { title, subtitle, html, plainText };
+}
+
+window.triggerPrint = async function() {
+  const isStandalone = Boolean(window.navigator.standalone) || Boolean(window.matchMedia?.("(display-mode: standalone)")?.matches);
+  const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "") || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
+
+  // On desktop browsers, use native print directly
+  if (!isStandalone && !isMobile) {
+    window.print();
+    return;
+  }
+
+  // On mobile devices (especially iOS Home Screen / standalone web apps where window.print() does nothing):
+  const { title, html, plainText } = buildPrintableDocument();
+
+  // 1. Open native mobile Share Sheet (includes AirPrint / Print, Save to Files, Notes, etc.)
+  if (typeof navigator.share === "function") {
+    try {
+      const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "meal-prep";
+      if (typeof File === "function") {
+        const htmlFile = new File([html], `${slug}.html`, { type: "text/html" });
+        if (typeof navigator.canShare === "function" && navigator.canShare({ files: [htmlFile] })) {
+          await navigator.share({ title: `${title} — Meal Prep`, files: [htmlFile] });
+          return;
+        }
+      }
+      await navigator.share({ title: `${title} — Meal Prep`, text: plainText });
+      return;
+    } catch (err) {
+      if (err?.name === "AbortError") return; // user closed share sheet
+    }
+  }
+
+  // 2. Fallback: open a standalone printable page in a real browser tab (where Safari/Chrome Print works)
+  try {
+    const blob = new Blob([html], { type: "text/html" });
+    const url = URL.createObjectURL(blob);
+    const win = window.open(url, "_blank");
+    if (win) {
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      return;
+    }
+    URL.revokeObjectURL(url);
+  } catch (_) {}
+
+  // 3. Final fallback
+  window.print();
+};

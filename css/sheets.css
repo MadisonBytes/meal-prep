@@ -646,10 +646,156 @@ html.keyboard-open .sheet-footer {
 }
 
 .cfa-side-card.selected .cfa-check-circle,
-.cfa-person-card.selected .cfa-check-circle {
+.cfa-person-card.selected .cfa-check-circle,
+.cfa-selectable-card.selected .cfa-check-circle {
   background: var(--cfa-accent);
   border-color: var(--cfa-accent);
   color: #ffffff;
+}
+
+.cfa-selectable-card {
+  width: 100%;
+  background: var(--bg-surface);
+  border: 1.5px solid var(--separator);
+  border-radius: 14px;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.cfa-selectable-card.selected {
+  border-color: var(--cfa-accent);
+  background: #f5f9ff;
+}
+
+.cfa-selectable-head {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 12px 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: inherit;
+}
+
+.cfa-selectable-head:active {
+  opacity: 0.82;
+}
+
+.cfa-serving-breakdown {
+  padding: 10px 14px 12px;
+  border-top: 1px solid rgba(37, 99, 235, 0.14);
+  background: rgba(255, 255, 255, 0.78);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cfa-serving-breakdown-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.cfa-serving-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cfa-serving-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--separator);
+}
+
+.cfa-serving-row.p1 {
+  background: var(--p1-soft);
+  border-color: var(--p1-border);
+}
+
+.cfa-serving-row.p2 {
+  background: var(--p2-soft);
+  border-color: var(--p2-border);
+}
+
+.cfa-serving-person {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cfa-serving-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cfa-serving-cal {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.cfa-mini-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-surface);
+  padding: 2px 4px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--separator-strong);
+  flex-shrink: 0;
+}
+
+.cfa-mini-stepper-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: none;
+  background: var(--bg-grouped);
+  color: var(--cfa-accent);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cfa-mini-stepper-btn:active:not(:disabled) {
+  transform: scale(0.9);
+}
+
+.cfa-mini-stepper-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.cfa-mini-stepper-val {
+  min-width: 30px;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text-primary);
 }
 
 .cfa-qty-card {

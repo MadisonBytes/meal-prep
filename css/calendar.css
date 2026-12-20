@@ -501,26 +501,24 @@
 }
 
 .session-meal-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   flex-shrink: 0;
 }
 
-.meal-person-tag {
+.session-meal-dots {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11.5px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: var(--r-full);
-  white-space: nowrap;
 }
 
-.meal-person-tag.p1 { background: var(--p1-soft); color: var(--p1-text); }
-.meal-person-tag.p2 { background: var(--p2-soft); color: var(--p2-text); }
+.session-meal-chevron {
+  font-size: 18px;
+  line-height: 1;
+  color: var(--text-muted);
+  opacity: 0.65;
+}
 
 .session-day-empty {
   padding: 13px;
