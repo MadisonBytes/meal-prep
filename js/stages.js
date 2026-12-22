@@ -227,41 +227,68 @@ export function renderPortionLabelsHtml(portionLabels, scopeKey = "", recipeId =
     groupByPk.get(key).items.push(lbl);
   });
 
+  const formatWeightParts = (lbl) => {
+    const main = lbl.weightGrams > 0
+      ? `~${lbl.weightGrams} g (${lbl.weightOz} oz)`
+      : `${lbl.portions} srv`;
+    const sub = lbl.weightGrams > 0 ? ` • ${lbl.portions} srv` : "";
+    return { main, sub };
+  };
+
   return `
     <div class="portion-label-groups">
-      ${groups.map(grp => `
-        <div class="portion-person-group">
-          <div class="portion-person-group-head">
-            <span class="p-dot ${esc(grp.pk)}"></span>
-            <span>${esc(grp.person)}</span>
-            <span class="portion-group-count num">${grp.items.length}</span>
-          </div>
-          <div class="portion-label-list">
-            ${grp.items.map(lbl => {
-              const isDone = Boolean(scopeKey && checkedMap[lbl.labelKey]);
-              const weightStr = lbl.weightGrams > 0
-                ? `~${lbl.weightGrams} g (${lbl.weightOz} oz)`
-                : `${lbl.portions} srv`;
-              const srvSub = lbl.weightGrams > 0 ? ` • ${lbl.portions} srv` : "";
-              return `
-                <div class="portion-label-row ${lbl.pk} ${isDone ? "is-done" : ""}" ${scopeKey ? `onclick="event.stopPropagation(); togglePortionLabelCheck('${esc(scopeKey)}', '${esc(lbl.labelKey)}', '${esc(recipeId)}')"` : ""}>
-                  ${scopeKey ? `<span class="portion-label-check" aria-hidden="true">${isDone ? "✓" : ""}</span>` : ""}
-                  <div class="portion-label-main">
-                    <div class="portion-label-top">
-                      <strong>${esc(lbl.person)}</strong>
+      ${groups.map(grp => {
+        const first = grp.items[0];
+        const uniformPortions = grp.items.every(it =>
+          Math.abs((Number(it.portions) || 0) - (Number(first?.portions) || 0)) < 0.005
+        );
+        const headerWeight = uniformPortions && first ? formatWeightParts(first) : null;
+
+        return `
+          <div class="portion-person-group">
+            <div class="portion-person-group-head">
+              <span class="p-dot ${esc(grp.pk)}"></span>
+              <span>${esc(grp.person)}</span>
+              <span class="portion-group-count num">${grp.items.length}</span>
+              ${headerWeight ? `<span class="portion-group-weight num">${esc(headerWeight.main)}<span>${esc(headerWeight.sub)}</span></span>` : ""}
+            </div>
+            ${uniformPortions ? `
+              <div class="portion-date-chips">
+                ${grp.items.map(lbl => {
+                  const isDone = Boolean(scopeKey && checkedMap[lbl.labelKey]);
+                  return `
+                    <div class="portion-date-chip ${lbl.pk} ${isDone ? "is-done" : ""}" ${scopeKey ? `onclick="event.stopPropagation(); togglePortionLabelCheck('${esc(scopeKey)}', '${esc(lbl.labelKey)}', '${esc(recipeId)}')"` : ""}>
+                      ${scopeKey ? `<span class="portion-label-check" aria-hidden="true">${isDone ? "✓" : ""}</span>` : ""}
                       <span class="portion-label-date num">${esc(lbl.dateLabel)}</span>
-                      <span class="portion-label-slot">${esc(lbl.slot)}${lbl.isSide ? " (Side)" : ""}</span>
                     </div>
-                  </div>
-                  <div class="portion-label-weight num">
-                    <strong>${esc(weightStr)}</strong><span>${esc(srvSub)}</span>
-                  </div>
-                </div>
-              `;
-            }).join("")}
+                  `;
+                }).join("")}
+              </div>
+            ` : `
+              <div class="portion-label-list">
+                ${grp.items.map(lbl => {
+                  const isDone = Boolean(scopeKey && checkedMap[lbl.labelKey]);
+                  const w = formatWeightParts(lbl);
+                  return `
+                    <div class="portion-label-row ${lbl.pk} ${isDone ? "is-done" : ""}" ${scopeKey ? `onclick="event.stopPropagation(); togglePortionLabelCheck('${esc(scopeKey)}', '${esc(lbl.labelKey)}', '${esc(recipeId)}')"` : ""}>
+                      ${scopeKey ? `<span class="portion-label-check" aria-hidden="true">${isDone ? "✓" : ""}</span>` : ""}
+                      <div class="portion-label-main">
+                        <div class="portion-label-top">
+                          <span class="portion-label-date num">${esc(lbl.dateLabel)}</span>
+                          <span class="portion-label-slot">${esc(lbl.slot)}${lbl.isSide ? " (Side)" : ""}</span>
+                        </div>
+                      </div>
+                      <div class="portion-label-weight num">
+                        <strong>${esc(w.main)}</strong><span>${esc(w.sub)}</span>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            `}
           </div>
-        </div>
-      `).join("")}
+        `;
+      }).join("")}
     </div>
   `;
 }

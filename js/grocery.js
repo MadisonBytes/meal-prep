@@ -583,45 +583,30 @@ function renderSingleGroceryRow(row, isDone, indent = false) {
 }
 
 export function renderGrocery() {
-  renderScopeBar("grocery-scope-bar");
   const viewMode = app.groceryPrefs?.viewMode === "compact" ? "compact" : "detailed";
   document.querySelectorAll("#grocery-view-seg .ios-seg-btn").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.mode === viewMode);
   });
+  document.getElementById("grocery-clear-have-btn")?.classList.toggle("hidden", viewMode !== "detailed");
 
   const scopeKey = getActiveBatchRange().key;
   const checks = getScopedMap(app.checkedByScope, scopeKey);
   const items = computeGroceryItems();
 
+  const toggleAllBtn = document.getElementById("grocery-toggle-all-btn");
   if (!items.length) {
     document.getElementById("grocery-empty").classList.remove("hidden");
     document.getElementById("grocery-content").classList.add("hidden");
+    if (toggleAllBtn) toggleAllBtn.classList.add("hidden");
     return;
   }
 
   document.getElementById("grocery-empty").classList.add("hidden");
   document.getElementById("grocery-content").classList.remove("hidden");
-
-  const { startIso, endIso } = getActiveBatchRange();
-  const scopeDates = getDatesInRange(startIso, endIso);
-  let mealSlots = 0;
-  scopeDates.forEach(iso => {
-    const dayRec = app.days?.[iso] || {};
-    MEAL_SLOTS.forEach(s => {
-      ["p1", "p2"].forEach(pk => {
-        getPersonSlotList(dayRec[s], pk, s).forEach(e => {
-          if (e?.recipeId) {
-            mealSlots++;
-            mealSlots += (e.sides || []).filter(sd => sd?.recipeId).length;
-          }
-        });
-      });
-    });
-  });
+  if (toggleAllBtn) toggleAllBtn.classList.remove("hidden");
 
   const byAisle = buildGroupedGroceryByAisle(items);
-  let totalRows = 0;
-  let coveredCount = 0;
+  const visibleRowIds = [];
 
   const aislesHtml = AISLES.filter(a => byAisle[a]?.length).map(a => {
     const groups = byAisle[a];
@@ -630,15 +615,13 @@ export function renderGrocery() {
       let aisleItemCount = 0;
       const rowsHtml = groups.map(g => {
         if (g.isMerged && g.mergedRow) {
-          totalRows++;
+          visibleRowIds.push(g.mergedRow.id);
           aisleItemCount++;
-          if (g.mergedRow.buyBase <= 0.001) coveredCount++;
           return renderCompactGroceryRow(g.mergedRow, Boolean(checks[g.mergedRow.id]));
         }
         return g.items.map(it => {
-          totalRows++;
+          visibleRowIds.push(it.id);
           aisleItemCount++;
-          if (it.buyBase <= 0.001) coveredCount++;
           return renderCompactGroceryRow(it, Boolean(checks[it.id]));
         }).join("");
       }).join("");
@@ -659,14 +642,12 @@ export function renderGrocery() {
     const groupsHtml = groups.map(g => {
       if (!g.isMulti) {
         const it = g.items[0];
-        totalRows++;
-        if (it.buyBase <= 0.001) coveredCount++;
+        visibleRowIds.push(it.id);
         return renderSingleGroceryRow(it, Boolean(checks[it.id]), false);
       }
 
       if (g.isMerged && g.mergedRow) {
-        totalRows++;
-        if (g.mergedRow.buyBase <= 0.001) coveredCount++;
+        visibleRowIds.push(g.mergedRow.id);
         const subSummary = g.items.map(it => `${it.name} (${it.buyLabel})`).join(" • ");
         return `
           <div class="grocery-group-box">
@@ -686,10 +667,7 @@ export function renderGrocery() {
       // Adjacent rows under a shared group header (default)
       const itemIds = g.items.map(it => it.id);
       const allChecked = itemIds.every(id => Boolean(checks[id]));
-      g.items.forEach(it => {
-        totalRows++;
-        if (it.buyBase <= 0.001) coveredCount++;
-      });
+      g.items.forEach(it => visibleRowIds.push(it.id));
 
       return `
         <div class="grocery-group-box">
@@ -720,11 +698,31 @@ export function renderGrocery() {
     `;
   }).join("");
 
-  document.getElementById("kpi-meals").textContent = String(mealSlots);
-  document.getElementById("kpi-items").textContent = String(totalRows);
-  document.getElementById("kpi-buy").textContent = `${totalRows - coveredCount} / ${coveredCount}`;
+  const allChecked = visibleRowIds.length > 0 && visibleRowIds.every(id => Boolean(checks[id]));
+  if (toggleAllBtn) {
+    toggleAllBtn.textContent = allChecked ? "Uncheck All" : "Select All";
+    toggleAllBtn.dataset.allChecked = allChecked ? "1" : "0";
+    toggleAllBtn.dataset.rowIds = JSON.stringify(visibleRowIds);
+  }
   document.getElementById("grocery-aisles").innerHTML = aislesHtml;
 }
+
+window.toggleAllGroceryChecks = function() {
+  const btn = document.getElementById("grocery-toggle-all-btn");
+  if (!btn) return;
+  let rowIds = [];
+  try { rowIds = JSON.parse(btn.dataset.rowIds || "[]"); } catch (_) {}
+  if (!rowIds.length) return;
+  const scopeKey = getActiveBatchRange().key;
+  const checks = getScopedMap(app.checkedByScope, scopeKey);
+  const shouldCheck = btn.dataset.allChecked !== "1";
+  rowIds.forEach(id => {
+    if (shouldCheck) checks[id] = true;
+    else delete checks[id];
+  });
+  persist();
+  renderGrocery();
+};
 
 window.copyGroceryList = function() {
   const items = computeGroceryItems();

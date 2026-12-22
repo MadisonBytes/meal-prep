@@ -267,7 +267,7 @@ async function pushCloud() {
 }
 
 function scheduleCloudSave() {
-  if (isApplyingRemote) return;
+  if (isApplyingRemote || isLocalPreviewMode()) return;
   if (!cloudConnected) {
     hasPendingLocalSave = true;
     if (isPasswordUnlocked() && !isBindingSync) bindCloudSync();
@@ -310,6 +310,10 @@ async function connectFirestore() {
 }
 
 export async function bindCloudSync() {
+  if (isLocalPreviewMode()) {
+    setSyncStatus("preview", "Preview");
+    return false;
+  }
   if (!isPasswordUnlocked() || isBindingSync) return false;
   isBindingSync = true;
   if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
@@ -406,20 +410,83 @@ export function setApp(next) {
 }
 
 /* =====================================================================
-   PASSWORD GATE (SAVED ON DEVICE ONCE ENTERED) & FIXED SHARED SYNC
+   PASSWORD GATE, LOCAL PREVIEW & GUEST MODE
    ===================================================================== */
+export function isLocalHostEnv() {
+  if (typeof window === "undefined") return false;
+  const h = window.location.hostname;
+  return h === "localhost" || h === "127.0.0.1" || h === "" || window.location.protocol === "file:";
+}
+
+export function isLocalPreviewMode() {
+  if (typeof window === "undefined") return false;
+  if (localStorage.getItem(PASSWORD_UNLOCKED_KEY) === "1") return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("lock") === "1") return false;
+  if (params.get("demo") === "1" || params.get("preview") === "1") return true;
+  if (sessionStorage.getItem("meal_prep_guest_preview") === "1") return true;
+  return isLocalHostEnv();
+}
+
 export function isPasswordUnlocked() {
   return localStorage.getItem(PASSWORD_UNLOCKED_KEY) === "1";
 }
 
 export function applyGateVisibility() {
-  document.getElementById("password-gate")?.classList.toggle("hidden", isPasswordUnlocked());
+  const unlocked = isPasswordUnlocked() || isLocalPreviewMode();
+  document.getElementById("password-gate")?.classList.toggle("hidden", unlocked);
+  if (isLocalPreviewMode()) {
+    setSyncStatus("preview", "Preview");
+  }
 }
+
+export function seedPreviewDaysIfEmpty() {
+  if (!isLocalPreviewMode()) return;
+  const hasAnyMeals = Object.values(app.days || {}).some(day =>
+    day && Object.values(day).some(slot => {
+      if (!slot) return false;
+      const check = v => Array.isArray(v) ? v.some(Boolean) : Boolean(v);
+      return check(slot.p1) || check(slot.p2);
+    })
+  );
+  if (hasAnyMeals) return;
+  const dates = getActiveSessionDates();
+  if (!dates.length) return;
+  dates.slice(0, 4).forEach((iso, idx) => {
+    const rec = sanitizeDayRecord({});
+    rec.Breakfast = {
+      p1: { recipeId: "r_yogurt_bowl", portions: 1, sides: [] },
+      p2: { recipeId: "r_yogurt_bowl", portions: 1.25, sides: [] }
+    };
+    rec.Lunch = {
+      p1: { recipeId: "r_bowls", portions: 1, sides: [{ recipeId: "r_roasted_broccoli", portions: 1 }] },
+      p2: { recipeId: "r_bowls", portions: 1.5, sides: [{ recipeId: "r_roasted_broccoli", portions: 1 }] }
+    };
+    rec.Dinner = {
+      p1: { recipeId: "r_skillet", portions: 1, sides: idx % 2 === 0 ? [{ recipeId: "r_roasted_broccoli", portions: 1 }] : [] },
+      p2: { recipeId: "r_skillet", portions: 1.5, sides: idx % 2 === 0 ? [{ recipeId: "r_roasted_broccoli", portions: 1 }] : [] }
+    };
+    rec.Snack = {
+      p1: [{ recipeId: "r_cottage_snack", portions: 1, sides: [] }],
+      p2: [{ recipeId: "r_cottage_snack", portions: 1, sides: [] }]
+    };
+    app.days[iso] = rec;
+  });
+}
+
+window.continueAsGuest = function() {
+  sessionStorage.setItem("meal_prep_guest_preview", "1");
+  seedPreviewDaysIfEmpty();
+  applyGateVisibility();
+  renderCurrentTab();
+  toast("Guest preview mode (local only)");
+};
 
 window.unlockAppWithPassword = function(e) {
   if (e) e.preventDefault();
   const val = (document.getElementById("gate-password-input")?.value || "").trim();
   if (!val) return;
+  sessionStorage.removeItem("meal_prep_guest_preview");
   localStorage.setItem(PASSWORD_UNLOCKED_KEY, "1");
   document.getElementById("gate-password-input").value = "";
   applyGateVisibility();

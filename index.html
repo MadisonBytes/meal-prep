@@ -6,8 +6,11 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Meal Prep" />
-  <meta name="theme-color" content="#f4f6f9" />
+  <meta name="theme-color" content="#eef2f7" />
   <title>Calendar — Meal Prep</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link id="dynamic-favicon" rel="icon" type="image/svg+xml" href="" />
   <link id="dynamic-apple-icon" rel="apple-touch-icon" href="" />
   <link rel="stylesheet" href="css/base.css" />
@@ -19,46 +22,53 @@
 </head>
 <body>
 
-  <!-- Password Gate (Saved on Device Once Entered) -->
+  <!-- Password Gate / Welcome Screen (Saved on Device Once Entered) -->
   <div id="password-gate" class="lock-screen no-print">
     <form class="lock-card" onsubmit="unlockAppWithPassword(event)">
-      <div class="app-icon" style="width:48px; height:48px; border-radius:14px; margin:0 auto;">
-        <svg width="26" height="26" viewBox="0 0 64 64" fill="none">
-          <rect x="8" y="14" width="48" height="38" rx="11" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-width="3"/>
-          <path d="M8 26H56M32 26V52" stroke="#ffffff" stroke-width="3"/>
-          <circle cx="20" cy="39" r="5.5" fill="#10b981"/>
-          <circle cx="44" cy="39" r="5.5" fill="#818cf8"/>
-        </svg>
+      <div class="lock-hero-badge">
+        <div class="app-icon lock-app-icon">
+          <svg width="30" height="30" viewBox="0 0 64 64" fill="none">
+            <path d="M12 34h40c0 11.5-9 19.5-20 19.5S12 45.5 12 34Z" fill="#ffffff" fill-opacity="0.95"/>
+            <path d="M32 30c0-9.5 6-16 14.5-17-1 8.5-6.5 15-14.5 17Z" fill="#a7f3d0"/>
+            <path d="M32 30c-1-7.5-5.5-12.5-12-13.5.8 7 5 12 12 13.5Z" fill="#ffffff" fill-opacity="0.85"/>
+          </svg>
+        </div>
+        <span class="lock-eyebrow">MEAL PREP STUDIO</span>
       </div>
       <div>
-        <h2 style="margin:0; font-size:21px; font-weight:800; letter-spacing:-0.02em;">Meal Prep</h2>
-        <p style="margin:4px 0 0; font-size:13px; color:var(--text-muted);">
-          Enter your password once to unlock and remember this device.
+        <h2 class="lock-title">Plan your next<br/><span>feast with ease.</span></h2>
+        <p class="lock-sub">
+          Enter your household password once to sync across devices, or explore locally as a guest.
         </p>
       </div>
       <div class="field" style="text-align:left;">
-        <label for="gate-password-input">Password</label>
+        <label for="gate-password-input">Household Password</label>
         <input type="password" id="gate-password-input" class="control" placeholder="Enter password…" required autocomplete="current-password" />
       </div>
-      <button type="submit" class="btn btn-blue" style="width:100%;">Unlock</button>
+      <div class="lock-actions">
+        <button type="submit" class="btn btn-blue btn-pill" style="width:100%;">Unlock &amp; Sync</button>
+        <button type="button" class="btn btn-ghost-pill" style="width:100%;" onclick="continueAsGuest()">Continue as Guest (Local Preview) →</button>
+      </div>
     </form>
   </div>
 
-  <!-- iOS Frosted Top Bar -->
+  <!-- Frosted Top Navigation Bar -->
   <header class="ios-navbar no-print">
     <div class="ios-navbar-inner">
       <div class="brand-lockup">
         <div class="app-icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 64 64" fill="none">
-            <rect x="8" y="14" width="48" height="38" rx="11" fill="#ffffff" fill-opacity="0.12" stroke="#ffffff" stroke-width="3"/>
-            <path d="M8 26H56M32 26V52" stroke="#ffffff" stroke-width="3"/>
-            <circle cx="20" cy="39" r="5.5" fill="#10b981"/>
-            <circle cx="44" cy="39" r="5.5" fill="#818cf8"/>
+          <svg width="22" height="22" viewBox="0 0 64 64" fill="none">
+            <path d="M12 34h40c0 11.5-9 19.5-20 19.5S12 45.5 12 34Z" fill="#ffffff" fill-opacity="0.95"/>
+            <path d="M32 30c0-9.5 6-16 14.5-17-1 8.5-6.5 15-14.5 17Z" fill="#a7f3d0"/>
+            <path d="M32 30c-1-7.5-5.5-12.5-12-13.5.8 7 5 12 12 13.5Z" fill="#ffffff" fill-opacity="0.85"/>
           </svg>
         </div>
         <div class="brand-text">
           <h1 id="top-page-title">Calendar</h1>
-          <p id="header-subtitle">This Week</p>
+          <button type="button" id="header-plan-btn" class="header-plan-pill" onclick="openSessionManager()" title="Switch or manage Meal Plans">
+            <span id="header-subtitle">This Week</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
         </div>
       </div>
 
@@ -67,7 +77,7 @@
           <span class="sync-dot"></span>
           <span id="sync-status-label">Local</span>
         </button>
-        <button type="button" class="btn btn-sm btn-primary" onclick="triggerPrint()">Print</button>
+        <button type="button" id="header-print-btn" class="btn btn-sm btn-primary btn-pill hidden" onclick="triggerPrint()">Print</button>
       </div>
     </div>
   </header>
@@ -90,43 +100,24 @@
     <!-- 2. GROCERY LIST -->
     <section id="sec-grocery" class="hidden">
       <div class="prep-container">
-        <div class="section-toolbar no-print">
+        <div class="grocery-toolbar no-print">
           <div class="ios-segmented grocery-view-toggle" id="grocery-view-seg" role="tablist" aria-label="Grocery list view">
             <button type="button" class="ios-seg-btn active" data-mode="detailed" onclick="setGroceryViewMode('detailed')">Detailed</button>
-            <button type="button" class="ios-seg-btn" data-mode="compact" onclick="setGroceryViewMode('compact')">Simple List</button>
+            <button type="button" class="ios-seg-btn" data-mode="compact" onclick="setGroceryViewMode('compact')">Simple</button>
           </div>
-          <div style="display:flex; flex-wrap:wrap; gap:6px;">
-            <button type="button" class="btn btn-sm btn-tint-blue" onclick="copyGroceryList()">Copy List</button>
-            <button type="button" class="btn btn-sm" onclick="clearOnHandQuantities()">Clear Have</button>
-            <button type="button" class="btn btn-sm" onclick="resetGroceryChecks()">Uncheck</button>
+          <div class="grocery-toolbar-actions">
+            <button type="button" id="grocery-toggle-all-btn" class="btn btn-xs btn-ghost-pill" onclick="toggleAllGroceryChecks()">Select All</button>
+            <button type="button" id="grocery-clear-have-btn" class="btn btn-xs btn-ghost-pill" onclick="clearOnHandQuantities()">Clear Have</button>
+            <button type="button" class="btn btn-sm btn-blue btn-pill" onclick="copyGroceryList()">Copy List</button>
           </div>
         </div>
 
-        <!-- Session Selector -->
-        <div id="grocery-scope-bar" class="scope-bar no-print"></div>
-
         <div id="grocery-empty" class="ios-card hidden" style="text-align:center; padding:36px;">
-          <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled in this meal prep session.</p>
-          <button type="button" class="btn btn-primary" onclick="goTab('planner')">Open Calendar</button>
+          <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled in this meal plan.</p>
+          <button type="button" class="btn btn-blue btn-pill" onclick="goTab('planner')">Open Calendar</button>
         </div>
 
         <div id="grocery-content" class="ios-card">
-          <div class="kpi-strip num">
-            <div class="kpi-strip-item">
-              <span class="val" id="kpi-meals">0</span>
-              <span class="lbl">Meals</span>
-            </div>
-            <span class="kpi-divider" aria-hidden="true"></span>
-            <div class="kpi-strip-item">
-              <span class="val" id="kpi-items">0</span>
-              <span class="lbl">Items</span>
-            </div>
-            <span class="kpi-divider" aria-hidden="true"></span>
-            <div class="kpi-strip-item">
-              <span class="val" id="kpi-buy">0 / 0</span>
-              <span class="lbl">Buy / Have</span>
-            </div>
-          </div>
           <div class="stack" id="grocery-aisles"></div>
         </div>
       </div>
@@ -141,16 +132,13 @@
             <button type="button" class="ios-seg-btn" data-mode="batched" onclick="setPrepViewMode('batched')">Batched</button>
           </div>
           <div id="portions-toolbar-actions" style="display:flex; flex-wrap:wrap; gap:6px; flex-shrink:0;">
-            <button type="button" class="btn btn-sm hidden" id="portions-uncheck-all-btn" onclick="uncheckAllMasterStages()">Uncheck All</button>
+            <button type="button" class="btn btn-xs btn-ghost-pill hidden" id="portions-uncheck-all-btn" onclick="uncheckAllMasterStages()">Uncheck All</button>
           </div>
         </div>
 
-        <!-- Session Selector -->
-        <div id="portions-scope-bar" class="scope-bar no-print"></div>
-
         <div id="portions-empty" class="ios-card hidden" style="text-align:center; padding:36px;">
-          <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled in this meal prep session.</p>
-          <button type="button" class="btn btn-primary" onclick="goTab('planner')">Open Calendar</button>
+          <p style="margin:0 0 12px; font-weight:600; color:var(--text-secondary);">No meals scheduled in this meal plan.</p>
+          <button type="button" class="btn btn-blue btn-pill" onclick="goTab('planner')">Open Calendar</button>
         </div>
 
         <div id="portions-content" class="stack"></div>
@@ -159,16 +147,19 @@
 
     <!-- 4. RECIPES -->
     <section id="sec-recipes" class="stack hidden">
-      <div class="recipes-top-controls">
+      <div class="recipes-hero-head">
+        <div class="recipes-action-row">
+          <button type="button" class="btn btn-sm btn-blue btn-pill" onclick="openRecipeForm()">+ New Recipe</button>
+          <button type="button" class="btn btn-sm btn-tint-indigo btn-pill" onclick="openAgentSheet()">✦ AI Agent</button>
+        </div>
+      </div>
+
+      <div class="recipes-sticky-bar">
         <div class="recipes-search-row">
           <div class="cfa-search-input-row" style="flex:1; min-width:0;">
             <svg class="cfa-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
             <input type="search" id="r-search" class="control cfa-search-input" placeholder="Search recipes or ingredients…" enterkeyhint="search" oninput="renderRecipes()" />
           </div>
-        </div>
-        <div class="recipes-action-row">
-          <button type="button" class="btn btn-blue" style="flex:1;" onclick="openRecipeForm()">+ New Recipe</button>
-          <button type="button" class="btn btn-tint-indigo" style="flex:1;" onclick="openAgentSheet()">✦ Recipe Agent</button>
         </div>
         <div id="r-cat-pills" class="cfa-cat-pills"></div>
       </div>
@@ -296,27 +287,15 @@
             <span aria-hidden="true">‹</span><span>Cancel</span>
           </button>
           <h3 id="recipe-form-title" class="subpage-title">New Recipe</h3>
-          <button type="button" class="btn btn-sm btn-blue" onclick="saveRecipeForm()">Save</button>
+          <div class="editor-header-actions">
+            <button type="button" id="undo-autofill-btn" class="btn btn-sm btn-pill hidden" onclick="undoSmartAutofill()" title="Undo Autofill">↶</button>
+            <button type="button" id="smart-autofill-btn" class="btn btn-sm btn-tint-indigo btn-pill" onclick="runSmartRecipeAutofill()">✦ Autofill</button>
+          </div>
         </div>
       </header>
 
       <div class="subpage-body stack">
         <input type="hidden" id="form-recipe-id" />
-
-        <!-- Live Macro Summary & Smart Autofill Bar -->
-        <div class="editor-top-strip">
-          <div class="live-calorie-banner num">
-            <div>
-              <strong id="f-total-cal-top">0 kcal</strong>
-              <span class="live-macro-sub" id="f-macro-totals-top">0g P • 0g C • 0g F</span>
-            </div>
-            <span class="live-srv-badge" id="f-per-serving-top">1 srv = 0 kcal</span>
-          </div>
-          <div class="editor-autofill-row">
-            <button type="button" id="smart-autofill-btn" class="btn btn-sm btn-tint-indigo" style="flex:1;" onclick="runSmartRecipeAutofill()">✦ Smart Autofill</button>
-            <button type="button" id="undo-autofill-btn" class="btn btn-sm hidden" onclick="undoSmartAutofill()">↶ Undo</button>
-          </div>
-        </div>
 
         <!-- Basics Card -->
         <div class="ios-card editor-card stack" style="gap:12px;">
@@ -352,10 +331,15 @@
             </div>
           </div>
 
-          <!-- Compact Suggested Sides -->
+          <!-- Removed Suggested Sides field for simpler workflow -->
+
           <div class="field">
-            <label>Suggested Sides</label>
-            <div id="f-suggested-sides-wrap" class="compact-sides-wrap"></div>
+            <label for="f-image-url">Meal Photo (Auto-found on Autofill)</label>
+            <div class="photo-input-row">
+              <div id="f-image-preview" class="photo-thumb-preview"></div>
+              <input type="url" id="f-image-url" class="control" placeholder="https://… or click Find Photo" oninput="updateFormImagePreview()" />
+              <button type="button" id="find-photo-btn" class="btn btn-sm btn-tint-blue btn-pill" onclick="findRecipePhoto()">Find Photo</button>
+            </div>
           </div>
 
           <div class="field">
@@ -367,7 +351,13 @@
         <!-- Ingredients Card -->
         <div class="ios-card editor-card stack" style="gap:10px;">
           <div class="editor-section-head">
-            <label>Ingredients &amp; Macros (Whole Batch)</label>
+            <div>
+              <label>Ingredients &amp; Macros</label>
+              <div class="editor-section-sub num">
+                Batch: <strong id="f-total-cal-top">0 kcal</strong> · <span id="f-macro-totals-top">0g P • 0g C • 0g F</span>
+              </div>
+            </div>
+            <span class="live-srv-badge num" id="f-per-serving-top">1 srv = 0 kcal</span>
           </div>
           <datalist id="existing-ingredients-datalist"></datalist>
           <div id="f-ingredients" class="stack" style="gap:10px;"></div>
@@ -486,8 +476,8 @@
             </div>
           </div>
           <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-            <button type="button" id="picker-clear-btn" class="btn btn-xs btn-danger-tint hidden" onclick="clearPickerSlot()">Clear</button>
-            <button type="button" class="btn btn-sm" onclick="closeMealPicker()" aria-label="Cancel">Cancel</button>
+            <button type="button" id="picker-remove-btn" class="btn btn-sm btn-danger-tint btn-pill hidden" onclick="clearPickerSlot()" aria-label="Remove meal">Remove</button>
+            <button type="button" class="btn btn-sm btn-pill" onclick="closeMealPicker()" aria-label="Cancel">Cancel</button>
           </div>
         </div>
 
@@ -512,7 +502,7 @@
     </div>
   </div>
 
-  <!-- Full-Screen Meal Prep Sessions Manager Page -->
+  <!-- Full-Screen Meal Plans Manager Page -->
   <div id="session-manager-backdrop" class="page-overlay hidden no-print">
     <div class="subpage">
       <header class="subpage-header">
@@ -520,7 +510,7 @@
           <button type="button" class="subpage-back-btn" onclick="closeSheet('session-manager-backdrop')">
             <span aria-hidden="true">‹</span><span>Back</span>
           </button>
-          <h3 id="session-sheet-title" class="subpage-title">Meal Prep Sessions</h3>
+          <h3 id="session-sheet-title" class="subpage-title">Meal Plans</h3>
           <span style="width:52px;" aria-hidden="true"></span>
         </div>
       </header>

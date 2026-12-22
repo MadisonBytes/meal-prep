@@ -6,7 +6,7 @@ import { updateRecipeBadge } from "./navigation.js";
 import { displayPersonName } from "./calendar.js";
 import { extractJsonPayload } from "./agent.js";
 import { computeStageSchedule, formatDurationMin, formatRecipeIngredientAmount, getAllPrepStages, getCustomStages, getPrepStageMeta, renderStagesViewHtml, shortStageLabel, wouldCreateCycle } from "./stages.js";
-import { getPrepContextForRecipe } from "./portions.js";
+import { formatLeftoversPillHtml, getPrepContextForRecipe } from "./portions.js";
 
 let preAutofillSnapshot = null;
 let recipeCatFilter = "ALL";
@@ -88,6 +88,159 @@ function refreshExistingIngredientsDatalist() {
   dl.innerHTML = Array.from(names).sort((a, b) => a.localeCompare(b)).map(n => `<option value="${esc(n)}"></option>`).join("");
 }
 
+/* =====================================================================
+   AUTOMATIC FOOD IMAGE LOOKUP (TheMealDB + Wikimedia Commons Fallback)
+   ===================================================================== */
+export async function lookupFoodImage(query) {
+  const clean = String(query || "").replace(/[^a-zA-Z0-9\s-]/g, " ").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+
+  // 1. Try TheMealDB (fast, real meal photography, CORS enabled)
+  const searchTerms = [clean];
+  const words = clean.split(" ").filter(w => w.length > 2 && !/^(and|with|the|prep|bowl|bowls|meal|skillet)$/i.test(w));
+  if (words.length >= 2) searchTerms.push(words.slice(0, 2).join(" "));
+  if (words.length >= 1) searchTerms.push(words[0]);
+
+  for (const term of searchTerms) {
+    try {
+      const res = await fetch(`https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(term)}`);
+      if (res.ok) {
+        const data = await res.json();
+        const thumb = data?.meals?.[0]?.strMealThumb;
+        if (thumb && sanitizeUrl(thumb)) return sanitizeUrl(thumb);
+      }
+    } catch (_) {}
+  }
+
+  // 2. Fallback: Wikimedia Commons image search (free, keyless, CORS enabled via origin=*)
+  try {
+    const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(clean + " food")}&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=900&format=json&origin=*`;
+    const res = await fetch(wikiUrl);
+    if (res.ok) {
+      const data = await res.json();
+      const pages = Object.values(data?.query?.pages || {});
+      for (const p of pages) {
+        const info = p?.imageinfo?.[0];
+        if (!info) continue;
+        if (/^image\/(jpeg|jpg|png|webp)$/i.test(info.mime || "")) {
+          const url = sanitizeUrl(info.thumburl || info.url || "");
+          if (url) return url;
+        }
+      }
+    }
+  } catch (_) {}
+
+  return "";
+}
+
+window.updateFormImagePreview = function() {
+  const url = sanitizeUrl(document.getElementById("f-image-url")?.value || "");
+  const box = document.getElementById("f-image-preview");
+  if (!box) return;
+  if (url) {
+    box.innerHTML = `<img src="${esc(url)}" alt="Meal preview" onerror="this.remove()" />`;
+    box.classList.add("has-img");
+  } else {
+    box.innerHTML = `<span class="photo-thumb-empty">No photo</span>`;
+    box.classList.remove("has-img");
+  }
+};
+
+window.findRecipePhoto = async function() {
+  const name = (document.getElementById("f-name")?.value || "").trim();
+  const firstIng = (document.querySelector("#f-ingredients .i-name")?.value || "").trim();
+  const q = name || firstIng;
+  if (!q) return toast("Enter a recipe name first", true);
+
+  const btn = document.getElementById("find-photo-btn");
+  if (btn) { btn.disabled = true; btn.textContent = "Finding…"; }
+  try {
+    const url = await lookupFoodImage(q);
+    if (url) {
+      document.getElementById("f-image-url").value = url;
+      updateFormImagePreview();
+      toast("Found meal photo");
+    } else {
+      toast("No photo found — you can paste any image URL", true);
+    }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Find Photo"; }
+  }
+};
+
+function renderMacroDonutHtml(kcal, pro, carb, fat, batchMeta = "") {
+  const proCal = Math.max(0, pro * 4);
+  const carbCal = Math.max(0, carb * 4);
+  const fatCal = Math.max(0, fat * 9);
+  const totalMacroCal = Math.max(1, proCal + carbCal + fatCal);
+  const proPct = Math.round((proCal / totalMacroCal) * 100);
+  const carbPct = Math.round((carbCal / totalMacroCal) * 100);
+  const fatPct = Math.max(0, 100 - proPct - carbPct);
+
+  const r = 42;
+  const C = 2 * Math.PI * r;
+  const pLen = (proPct / 100) * C;
+  const cLen = (carbPct / 100) * C;
+  const fLen = (fatPct / 100) * C;
+
+  return `
+    <div class="tracker-macro-card num">
+      <div class="tracker-macro-main">
+        <div class="tracker-ring-wrap">
+          <svg class="tracker-ring-svg" viewBox="0 0 104 104" aria-hidden="true">
+            <circle class="tracker-ring-bg" cx="52" cy="52" r="${r}" />
+            <circle class="tracker-ring-seg seg-pro" cx="52" cy="52" r="${r}" stroke-dasharray="${pLen.toFixed(1)} ${(C - pLen).toFixed(1)}" stroke-dashoffset="0" />
+            <circle class="tracker-ring-seg seg-carb" cx="52" cy="52" r="${r}" stroke-dasharray="${cLen.toFixed(1)} ${(C - cLen).toFixed(1)}" stroke-dashoffset="${(-pLen).toFixed(1)}" />
+            <circle class="tracker-ring-seg seg-fat" cx="52" cy="52" r="${r}" stroke-dasharray="${fLen.toFixed(1)} ${(C - fLen).toFixed(1)}" stroke-dashoffset="${(-(pLen + cLen)).toFixed(1)}" />
+          </svg>
+          <div class="tracker-ring-center">
+            <strong>${kcal}</strong>
+            <span>kcal / srv</span>
+          </div>
+        </div>
+
+        <div class="tracker-bars-col">
+          <div class="tracker-bar-row">
+            <div class="tracker-bar-head">
+              <span class="tracker-dot pro"></span>
+              <span class="tracker-bar-lbl">Protein</span>
+              <strong class="tracker-bar-val">${pro}g <small>${proPct}%</small></strong>
+            </div>
+            <div class="tracker-bar-track"><div class="tracker-bar-fill pro" style="width:${proPct}%;"></div></div>
+          </div>
+          <div class="tracker-bar-row">
+            <div class="tracker-bar-head">
+              <span class="tracker-dot carb"></span>
+              <span class="tracker-bar-lbl">Carbs</span>
+              <strong class="tracker-bar-val">${carb}g <small>${carbPct}%</small></strong>
+            </div>
+            <div class="tracker-bar-track"><div class="tracker-bar-fill carb" style="width:${carbPct}%;"></div></div>
+          </div>
+          <div class="tracker-bar-row">
+            <div class="tracker-bar-head">
+              <span class="tracker-dot fat"></span>
+              <span class="tracker-bar-lbl">Fat</span>
+              <strong class="tracker-bar-val">${fat}g <small>${fatPct}%</small></strong>
+            </div>
+            <div class="tracker-bar-track"><div class="tracker-bar-fill fat" style="width:${fatPct}%;"></div></div>
+          </div>
+        </div>
+      </div>
+      ${batchMeta ? `<div class="tracker-batch-foot">${esc(batchMeta)}</div>` : ""}
+    </div>
+  `;
+}
+
+window.toggleRecipeFavorite = function(e, id) {
+  if (e) e.stopPropagation();
+  const raw = app.recipes.find(x => x && x.id === id);
+  if (!raw) return;
+  raw.favorite = !raw.favorite;
+  persist();
+  renderRecipes();
+  refreshOpenRecipeDetail();
+};
+
 function renderRecipeDetailContent(id, opts = {}) {
   const raw = app.recipes.find(x => x && x.id === id);
   if (!raw) return false;
@@ -136,25 +289,45 @@ function renderRecipeDetailContent(id, opts = {}) {
   const batchPill = prepCtx
     ? `<span class="cat-pill num">${mult}× batch (${Number(prepCtx.batchTotalSrv.toFixed(2))} srv${Math.abs(prepCtx.batchTotalSrv - prepCtx.scheduledSrv) > 0.02 ? ` • ${Number(prepCtx.scheduledSrv.toFixed(2))} scheduled` : ""})</span>`
     : `<span class="cat-pill num">${s} batch srv</span>`;
+  const leftoverPill = prepCtx
+    ? formatLeftoversPillHtml(prepCtx.batchTotalSrv, prepCtx.scheduledSrv)
+    : "";
   const donePill = prepCtx
     ? `<span class="cat-pill num ${prepCtx.doneCount === prepCtx.totalSteps && prepCtx.totalSteps > 0 ? "prep-done-pill" : ""}">${prepCtx.doneCount}/${prepCtx.totalSteps} done</span>`
     : "";
 
+  const kcalPerSrv = Math.round(r.totalCalories / s);
+  const proPerSrv = Math.round(r.totalProtein / s);
+  const carbPerSrv = Math.round(r.totalCarbs / s);
+  const fatPerSrv = Math.round(r.totalFat / s);
+  const initials = r.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "MP";
+  const batchMeta = `${mult > 1 ? `${mult}× batch` : `${s} srv batch`} • ${Math.round(r.totalCalories * mult).toLocaleString()} kcal • ${Math.round(r.totalProtein * mult)}g P • ${Math.round(r.totalCarbs * mult)}g C • ${Math.round(r.totalFat * mult)}g F`;
+
   document.getElementById("recipe-detail-body").innerHTML = `
-    <div class="detail-meta-strip">
-      <div class="detail-hero-top" style="margin-bottom:0;">
-        <span class="cat-pill">${esc(r.category)}</span>
-        ${batchPill}
-        ${sched?.totalMin ? `<span class="cat-pill num">⏱ ${formatDurationMin(sched.totalMin)}</span>` : ""}
-        ${donePill}
-        ${renderPersonDotsBadge(r.eatenBy)}
+    <div class="detail-photo-hero ${r.imageUrl ? "has-photo" : ""}">
+      ${r.imageUrl ? `<img class="detail-photo-img" src="${esc(r.imageUrl)}" alt="${esc(r.name)}" onerror="this.closest('.detail-photo-hero').classList.remove('has-photo'); this.remove();" />` : ""}
+      <div class="detail-photo-fallback" aria-hidden="true">${esc(initials)}</div>
+      <div class="detail-photo-scrim"></div>
+      <div class="detail-hero-banner-top">
+        <span class="detail-hero-pill">${esc(r.category)}</span>
       </div>
-      ${r.sourceUrl ? `<div class="link-pills"><a class="ext-link" href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Original Recipe ↗</a></div>` : ""}
+      <div class="detail-photo-caption">
+        <h2 class="detail-title">${esc(r.name)}</h2>
+        <div class="detail-hero-top" style="margin-bottom:0;">
+          ${batchPill}
+          ${leftoverPill}
+          ${sched?.totalMin ? `<span class="cat-pill num">⏱ ${formatDurationMin(sched.totalMin)}</span>` : ""}
+          ${donePill}
+          ${renderPersonDotsBadge(r.eatenBy)}
+        </div>
+      </div>
     </div>
+
+    ${renderMacroDonutHtml(kcalPerSrv, proPerSrv, carbPerSrv, fatPerSrv, batchMeta)}
 
     ${stagesToRender.length ? `
       <div class="ios-card detail-section">
-        <div class="prep-sub-title">Steps (${stagesToRender.length})</div>
+        <div class="prep-sub-title">Cooking Steps (${stagesToRender.length})</div>
         ${renderStagesViewHtml({ stages: stagesToRender, ingredients: r.ingredients, mult, scopeKey, recipeId: recipeIdForCheck })}
       </div>
     ` : ""}
@@ -169,27 +342,12 @@ function renderRecipeDetailContent(id, opts = {}) {
     <div class="ios-card detail-section">
       <div class="prep-sub-title">Ingredients (${(r.ingredients || []).length})${mult > 1 ? ` • ${mult}× Batch` : ""}</div>
       ${ingHtml || `<div style="font-size:13px; color:var(--text-muted);">No ingredients listed.</div>`}
-
-      <div class="portion-strip num" style="margin-top:12px;">
-        <div><div class="val">${Math.round(r.totalCalories / s)}</div><div class="lbl">kcal / srv</div></div>
-        <div><div class="val" style="color:var(--p1-deep);">${Math.round(r.totalProtein / s)}g</div><div class="lbl">Protein</div></div>
-        <div><div class="val">${Math.round(r.totalCarbs / s)}g</div><div class="lbl">Carbs</div></div>
-        <div><div class="val">${Math.round(r.totalFat / s)}g</div><div class="lbl">Fat</div></div>
-      </div>
-
-      <div class="detail-batch-line num">
-        ${mult > 1 ? `${mult}× batch:` : "Whole batch:"} ${Math.round(r.totalCalories * mult).toLocaleString()} kcal • ${Math.round(r.totalProtein * mult)}g P • ${Math.round(r.totalCarbs * mult)}g C • ${Math.round(r.totalFat * mult)}g F
-      </div>
     </div>
 
-    ${linkedSides.length ? `
-      <div class="ios-card detail-section">
-        <div class="prep-sub-title">Suggested Sides</div>
-        <div style="display:flex; flex-wrap:wrap; gap:6px;">
-          ${linkedSides.map(ls => `<button type="button" class="side-link-pill" onclick="openRecipeDetail('${esc(ls.id)}')">${esc(ls.name)} <span class="num">(${Math.round(ls.totalCalories / (ls.servings || 1))} kcal)</span></button>`).join("")}
-        </div>
-      </div>
-    ` : ""}
+    <div class="detail-bottom-actions">
+      ${r.sourceUrl ? `<a class="btn btn-sm btn-pill" href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Original Recipe ↗</a>` : ""}
+      <button type="button" class="btn btn-sm btn-danger-tint btn-pill" style="margin-left:auto;" onclick="closeSheet('recipe-detail-backdrop'); deleteRecipe(event, '${esc(r.id)}')">Delete Recipe</button>
+    </div>
   `;
 
   return true;
@@ -294,6 +452,7 @@ function readFormSnapshot() {
     eatenBy: formEatenByVal,
     suggestedSideIds: [...formSuggestedSides],
     servings: document.getElementById("f-servings")?.value || "",
+    imageUrl: document.getElementById("f-image-url")?.value || "",
     sourceUrl: document.getElementById("f-source-url")?.value || "",
     stages,
     steps: document.getElementById("f-steps")?.value || "",
@@ -312,6 +471,9 @@ export function applyFormSnapshot(snap) {
   renderFormSuggestedSides(document.getElementById("form-recipe-id")?.value || "");
 
   document.getElementById("f-servings").value = snap.servings || "";
+  const imgEl = document.getElementById("f-image-url");
+  if (imgEl) imgEl.value = sanitizeUrl(snap.imageUrl || "");
+  updateFormImagePreview();
   document.getElementById("f-source-url").value = sanitizeUrl(snap.sourceUrl || "");
   document.getElementById("f-steps").value = snap.steps || "";
 
@@ -378,6 +540,9 @@ window.openRecipeForm = function(id = null) {
   formSuggestedSides = [];
   renderFormSuggestedSides("");
   document.getElementById("f-servings").value = "";
+  const imgEl = document.getElementById("f-image-url");
+  if (imgEl) imgEl.value = "";
+  updateFormImagePreview();
   document.getElementById("f-source-url").value = "";
   document.getElementById("f-steps").value = "";
 
@@ -1132,9 +1297,12 @@ window.recalcFormMacros = function() {
   });
   const tc = Math.round(cal), tp = Number(pro.toFixed(1)), tc2 = Number(carb.toFixed(1)), tf = Number(fat.toFixed(1));
   const s = Math.max(0.1, Number(document.getElementById("f-servings").value) || 1);
-  document.getElementById("f-total-cal-top").textContent = `${tc.toLocaleString()} kcal`;
-  document.getElementById("f-macro-totals-top").textContent = `${tp}g P • ${tc2}g C • ${tf}g F`;
-  document.getElementById("f-per-serving-top").textContent = `1 srv = ${Math.round(tc / s)} kcal`;
+  const calEl = document.getElementById("f-total-cal-top");
+  const macroEl = document.getElementById("f-macro-totals-top");
+  const srvEl = document.getElementById("f-per-serving-top");
+  if (calEl) calEl.textContent = `${tc.toLocaleString()} kcal`;
+  if (macroEl) macroEl.textContent = `${tp}g P • ${tc2}g C • ${tf}g F`;
+  if (srvEl) srvEl.textContent = `1 srv = ${Math.round(tc / s)} kcal`;
 };
 
 export function localEstimate(draft) {
@@ -1256,12 +1424,18 @@ window.runSmartRecipeAutofill = async function() {
 
     const fallback = localEstimate(snap);
     const sourceObj = (remote && typeof remote === "object") ? remote : fallback;
+    const resolvedName = snap.name.trim() || sourceObj.name || fallback.name;
+    let resolvedImage = sanitizeUrl(snap.imageUrl) || sanitizeUrl(sourceObj.imageUrl || "");
+    if (!resolvedImage && resolvedName) {
+      resolvedImage = await lookupFoodImage(resolvedName);
+    }
     const merged = {
-      name: snap.name.trim() || sourceObj.name || fallback.name,
+      name: resolvedName,
       category: RECIPE_CATEGORIES.includes(snap.category) ? snap.category : (RECIPE_CATEGORIES.includes(sourceObj.category) ? sourceObj.category : fallback.category),
       eatenBy: snap.eatenBy,
       suggestedSideIds: snap.suggestedSideIds,
       servings: Number(snap.servings) > 0 ? Number(snap.servings) : (Number(sourceObj.servings) > 0 ? Number(sourceObj.servings) : fallback.servings),
+      imageUrl: resolvedImage,
       sourceUrl: sanitizeUrl(snap.sourceUrl) || sanitizeUrl(sourceObj.sourceUrl || ""),
       stages: (Array.isArray(snap.stages) && snap.stages.some(s => s.instruction.trim())) ? snap.stages : ((Array.isArray(sourceObj.stages) && sourceObj.stages.length) ? sourceObj.stages : fallback.stages),
       steps: snap.steps.trim() || sourceObj.steps || fallback.steps,
@@ -1272,11 +1446,15 @@ window.runSmartRecipeAutofill = async function() {
     document.getElementById("undo-autofill-btn")?.classList.remove("hidden");
     toast(apiKey && remote ? "Filled with Gemini" : "Filled smart estimates");
   } catch (_) {
-    applyFormSnapshot(localEstimate(snap));
+    const est = localEstimate(snap);
+    if (!sanitizeUrl(snap.imageUrl) && est.name) {
+      est.imageUrl = await lookupFoodImage(est.name);
+    }
+    applyFormSnapshot(est);
     document.getElementById("undo-autofill-btn")?.classList.remove("hidden");
     toast("Filled local estimates");
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "✦ Smart Autofill"; }
+    if (btn) { btn.disabled = false; btn.textContent = "✦ Autofill"; }
   }
 };
 
@@ -1291,6 +1469,7 @@ window.undoSmartAutofill = function() {
 window.saveRecipeForm = function() {
   const name = document.getElementById("f-name").value.trim() || "Untitled Meal";
   const servings = Math.max(0.25, Number(document.getElementById("f-servings").value) || 1);
+  const imageUrl = sanitizeUrl(document.getElementById("f-image-url")?.value || "");
   const sourceUrl = sanitizeUrl(document.getElementById("f-source-url").value);
   const steps = document.getElementById("f-steps").value.trim();
   const ingredients = [];
@@ -1327,13 +1506,16 @@ window.saveRecipeForm = function() {
   });
 
   const editId = document.getElementById("form-recipe-id").value;
+  const existingFav = editId ? Boolean(app.recipes.find(r => r && r.id === editId)?.favorite) : false;
   const item = hydrateRecipe({
     id: editId || `r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     name,
     category: document.getElementById("f-cat").value || "Lunch",
+    favorite: existingFav,
     eatenBy: formEatenByVal,
     suggestedSideIds: [...formSuggestedSides],
     servings,
+    imageUrl,
     sourceUrl,
     ingredients,
     stages,
@@ -1401,54 +1583,42 @@ window.renderRecipes = function() {
     if (!wrap) return;
     if (!list.length) {
       wrap.innerHTML = `
-        <div class="ios-card" style="grid-column:1/-1; text-align:center; padding:32px 20px;">
-          <div style="font-size:15px; font-weight:700; color:var(--text-secondary); margin-bottom:6px;">No recipes found</div>
-          <div style="font-size:13px; color:var(--text-muted); margin-bottom:14px;">Try another filter or add a new meal to your library.</div>
-          <button type="button" class="btn btn-sm btn-blue" onclick="openRecipeForm()">+ New Recipe</button>
+        <div class="ios-card" style="grid-column:1/-1; text-align:center; padding:36px 20px;">
+          <div style="font-size:28px; margin-bottom:8px;">🍽️</div>
+          <div style="font-size:16px; font-weight:800; color:var(--text-primary); margin-bottom:6px;">No recipes found</div>
+          <div style="font-size:13.5px; color:var(--text-muted); margin-bottom:16px;">Try another filter or add a new meal to your library.</div>
+          <button type="button" class="btn btn-sm btn-blue btn-pill" onclick="openRecipeForm()">+ New Recipe</button>
         </div>
       `;
       return;
     }
     wrap.innerHTML = list.map(r => {
       const s = r.servings > 0 ? r.servings : 1;
-      const uniqueStations = [...new Set((r.stages || []).map(st => st.station))];
       const sched = r.stages?.length ? computeStageSchedule(r.stages) : null;
-      const stationsHtml = uniqueStations.length ? `
-        <div class="recipe-station-row">
-          ${uniqueStations.map(key => {
-            const meta = getPrepStageMeta(key);
-            return `<span class="stage-mini-pill" style="background:${meta.bg}; color:${meta.text};">${meta.icon} ${esc(meta.label)}</span>`;
-          }).join("")}
-          ${sched?.totalMin ? `<span class="stage-mini-pill num" style="background:var(--bg-fill); color:var(--text-secondary);">⏱ ${formatDurationMin(sched.totalMin)}</span>` : ""}
-        </div>
-      ` : "";
-      const ingPreview = (r.ingredients || []).map(i => i.name).filter(Boolean).slice(0, 4).join(", ");
-      const moreIngCount = Math.max(0, (r.ingredients || []).length - 4);
+      const kcalPerSrv = Math.round(r.totalCalories / s);
+      const proPerSrv = Math.round(r.totalProtein / s);
+      const initials = r.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "MP";
       return `
         <div class="recipe-card" onclick="openRecipeDetail('${esc(r.id)}')">
-          <div>
-            <div class="recipe-card-meta num">
-              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                <span class="cat-pill">${esc(r.category)}</span>
-                <span>${s} srv batch</span>
-              </div>
+          <div class="recipe-card-photo ${r.imageUrl ? "has-photo" : ""}">
+            ${r.imageUrl ? `<img class="recipe-card-img" src="${esc(r.imageUrl)}" alt="${esc(r.name)}" loading="lazy" onerror="this.closest('.recipe-card-photo').classList.remove('has-photo'); this.remove();" />` : ""}
+            <div class="recipe-photo-fallback" aria-hidden="true">${esc(initials)}</div>
+            <div class="recipe-photo-scrim"></div>
+            <div class="recipe-vis-top">
+              <span class="recipe-vis-pill">${sched?.totalMin ? `⏱ ${formatDurationMin(sched.totalMin)}` : esc(r.category)}</span>
+            </div>
+            <div class="recipe-vis-bottom">
+              <span class="recipe-vis-cat">${esc(r.category)} • ${s} srv</span>
               ${renderPersonDotsBadge(r.eatenBy)}
             </div>
+          </div>
+          <div class="recipe-card-body">
             <h3 class="recipe-card-title">${esc(r.name)}</h3>
-            ${stationsHtml}
-          </div>
-          <div class="portion-strip num">
-            <div><div class="val">${Math.round(r.totalCalories / s)}</div><div class="lbl">kcal</div></div>
-            <div><div class="val" style="color:var(--p1-deep);">${Math.round(r.totalProtein / s)}g</div><div class="lbl">Protein</div></div>
-            <div><div class="val">${Math.round(r.totalCarbs / s)}g</div><div class="lbl">Carbs</div></div>
-            <div><div class="val">${Math.round(r.totalFat / s)}g</div><div class="lbl">Fat</div></div>
-          </div>
-          <div class="recipe-card-ings">
-            ${esc(ingPreview || "No ingredients")}${moreIngCount > 0 ? ` +${moreIngCount} more` : ""}
-          </div>
-          <div class="recipe-card-actions" onclick="event.stopPropagation()">
-            <button type="button" class="btn btn-sm" onclick="openRecipeForm('${esc(r.id)}')">Edit</button>
-            <button type="button" class="btn btn-sm btn-danger-tint" onclick="deleteRecipe(event, '${esc(r.id)}')">Delete</button>
+            <div class="recipe-card-footer num">
+              <div class="recipe-cal-pill">${kcalPerSrv} kcal</div>
+              <div class="recipe-pro-pill">${proPerSrv}g P</div>
+              <button type="button" class="recipe-card-edit-dot" onclick="event.stopPropagation(); openRecipeForm('${esc(r.id)}')" title="Edit recipe" aria-label="Edit ${esc(r.name)}">✎</button>
+            </div>
           </div>
         </div>
       `;

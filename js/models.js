@@ -237,9 +237,11 @@ export function hydrateRecipe(raw) {
     id: String(r.id || `r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
     name: String(r.name || "").trim() || "Untitled Meal",
     category: RECIPE_CATEGORIES.includes(r.category) ? r.category : "Lunch",
+    favorite: Boolean(r.favorite),
     eatenBy,
     suggestedSideIds: Array.isArray(r.suggestedSideIds) ? r.suggestedSideIds.map(String) : [],
     servings,
+    imageUrl: sanitizeUrl(r.imageUrl || ""),
     sourceUrl: sanitizeUrl(r.sourceUrl || ""),
     ingredients,
     totalCalories: Math.max(0, Number(r.totalCalories) || 0),
@@ -261,6 +263,7 @@ export function sampleRecipes() {
       eatenBy: "both",
       suggestedSideIds: [],
       servings: 4,
+      imageUrl: "https://images.unsplash.com/photo-1488477181946-6428a0291777?auto=format&fit=crop&w=900&q=80",
       sourceUrl: "https://www.eatright.org/",
       ingredients: [
         { id: "ing_0", name: "Nonfat Greek Yogurt", qty: 48, unit: "oz", aisle: "Dairy & Eggs", calories: 810, protein: 138, carbs: 54, fat: 0 },
@@ -280,6 +283,7 @@ export function sampleRecipes() {
       eatenBy: "both",
       suggestedSideIds: ["r_roasted_broccoli"],
       servings: 4,
+      imageUrl: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=900&q=80",
       sourceUrl: "https://www.eatingwell.com/",
       ingredients: [
         { id: "ing_0", name: "Chicken Breast", qty: 32, unit: "oz", aisle: "Meat & Poultry", calories: 1040, protein: 192, carbs: 0, fat: 22 },
@@ -302,6 +306,7 @@ export function sampleRecipes() {
       eatenBy: "both",
       suggestedSideIds: ["r_roasted_broccoli"],
       servings: 4,
+      imageUrl: "https://images.unsplash.com/photo-1621996346565-e3dbc646d9a9?auto=format&fit=crop&w=900&q=80",
       sourceUrl: "https://www.skinnytaste.com/",
       ingredients: [
         { id: "ing_0", name: "Lean Ground Turkey (93/7)", qty: 32, unit: "oz", aisle: "Meat & Poultry", calories: 1360, protein: 176, carbs: 0, fat: 64 },
@@ -322,6 +327,7 @@ export function sampleRecipes() {
       eatenBy: "both",
       suggestedSideIds: [],
       servings: 4,
+      imageUrl: "https://images.unsplash.com/photo-1459411621453-7b03977f4bfc?auto=format&fit=crop&w=900&q=80",
       sourceUrl: "",
       ingredients: [
         { id: "ing_0", name: "Broccoli Florets", qty: 16, unit: "oz", aisle: "Produce", calories: 154, protein: 13, carbs: 30, fat: 2 },
@@ -341,6 +347,7 @@ export function sampleRecipes() {
       eatenBy: "both",
       suggestedSideIds: [],
       servings: 2,
+      imageUrl: "https://images.unsplash.com/photo-1568702846914-96b305d2aaeb?auto=format&fit=crop&w=900&q=80",
       sourceUrl: "https://www.loveandlemons.com/",
       ingredients: [
         { id: "ing_0", name: "Low-Fat Cottage Cheese", qty: 16, unit: "oz", aisle: "Dairy & Eggs", calories: 360, protein: 48, carbs: 16, fat: 8 },

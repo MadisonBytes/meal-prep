@@ -126,6 +126,13 @@ export function buildBatchStagesWithPortionLabel(batch) {
   };
 }
 
+export function formatLeftoversPillHtml(batchTotalSrv, scheduledSrv) {
+  const rawLeftover = Math.max(0, (Number(batchTotalSrv) || 0) - (Number(scheduledSrv) || 0));
+  const leftover = rawLeftover > 0.02 ? Number(rawLeftover.toFixed(2)) : 0;
+  const label = leftover > 0 ? `${leftover} leftover srv` : "0 leftovers";
+  return `<span class="cat-pill num ${leftover > 0 ? "prep-leftover-pill" : ""}">${label}</span>`;
+}
+
 export function getPrepContextForRecipe(recipeId) {
   const scopeKey = getActiveBatchRange().key;
   const batches = batchDemandForScope();
@@ -136,6 +143,8 @@ export function getPrepContextForRecipe(recipeId) {
   const srv = r.servings > 0 ? r.servings : 1;
   const mult = batch.batchMult || Math.max(1, Math.ceil((batch.totalSrv / srv) - 1e-6));
   const batchTotalSrv = mult * srv;
+  const rawLeftover = Math.max(0, batchTotalSrv - batch.totalSrv);
+  const leftoverSrv = rawLeftover > 0.02 ? Number(rawLeftover.toFixed(2)) : 0;
   const { stages, portionLabels } = buildBatchStagesWithPortionLabel(batch);
   const sched = computeStageSchedule(stages);
   const checkedStages = ensurePrepPrefs().checkedByScope[scopeKey] || {};
@@ -146,6 +155,7 @@ export function getPrepContextForRecipe(recipeId) {
     mult,
     batchTotalSrv,
     scheduledSrv: batch.totalSrv,
+    leftoverSrv,
     stages,
     portionLabels,
     totalMin: sched.totalMin,
@@ -350,6 +360,7 @@ function renderPerRecipeView(batches, scopeKey) {
             <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:4px;">
               <span class="cat-pill">${esc(r.category)}</span>
               <span class="cat-pill num">${mult}× batch (${Number(batchTotalSrv.toFixed(2))} srv${Math.abs(batchTotalSrv - b.totalSrv) > 0.02 ? ` • ${Number(b.totalSrv.toFixed(2))} scheduled` : ""})</span>
+              ${formatLeftoversPillHtml(batchTotalSrv, b.totalSrv)}
               <span class="cat-pill num">⏱ ${formatDurationMin(sched.totalMin)}</span>
               <span class="cat-pill num ${allDone ? "prep-done-pill" : ""}">${doneCount}/${sched.items.length} done</span>
             </div>
@@ -509,7 +520,8 @@ function renderBatchedView(batches, scopeKey) {
                   <div style="min-width:0; flex:1;">
                     <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:4px;">
                       <span class="cat-pill">${esc(r.category)}</span>
-                      <span class="cat-pill num">${info.mult}× batch</span>
+                      <span class="cat-pill num">${info.mult}× batch (${Number(info.batchTotalSrv.toFixed(2))} srv)</span>
+                      ${formatLeftoversPillHtml(info.batchTotalSrv, info.batch.totalSrv)}
                       <span class="cat-pill num ${allDone ? "prep-done-pill" : ""}">${doneCount}/${entries.length} done</span>
                     </div>
                     <h3 style="margin:0; font-size:18px; font-weight:800;">${esc(r.name)}</h3>

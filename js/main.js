@@ -2,7 +2,7 @@ import { KEY } from "./config.js";
 import { injectDynamicAppIcons } from "./utils.js";
 import { getWeekDates } from "./dates.js";
 import "./models.js";
-import { app, applyGateVisibility, bindCloudSync, isPasswordUnlocked, normalizeState, setApp } from "./state.js";
+import { app, applyGateVisibility, bindCloudSync, isLocalPreviewMode, isPasswordUnlocked, normalizeState, seedPreviewDaysIfEmpty, setApp } from "./state.js";
 import "./navigation.js";
 import "./calendar.js";
 import "./picker.js";
@@ -14,18 +14,19 @@ import "./grocery.js";
 import "./portions.js";
 
 injectDynamicAppIcons();
-applyGateVisibility();
 try {
   const saved = localStorage.getItem(KEY);
   if (saved) setApp(normalizeState(JSON.parse(saved)));
 } catch (err) {
   console.error("[Init] Failed to restore local state:", err);
 }
+seedPreviewDaysIfEmpty();
+applyGateVisibility();
 try {
   goTab(app.tab);
 } catch (err) {
   console.error("[Init] Failed to render initial tab:", err);
 }
-if (isPasswordUnlocked()) {
+if (isPasswordUnlocked() && !isLocalPreviewMode()) {
   bindCloudSync();
 }

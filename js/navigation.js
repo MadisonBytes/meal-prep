@@ -59,9 +59,20 @@ function syncTopHeaderTitle() {
   const pageLabel = TAB_TITLES[app.tab] || "Calendar";
   const h1 = document.getElementById("top-page-title");
   const sub = document.getElementById("header-subtitle");
+  const planBtn = document.getElementById("header-plan-btn");
   if (h1) h1.textContent = pageLabel;
+
+  const isPlanTab = ["planner", "grocery", "portions"].includes(app.tab);
+  const printBtn = document.getElementById("header-print-btn");
+  if (printBtn) {
+    printBtn.classList.toggle("hidden", app.tab !== "portions");
+  }
+  if (planBtn) {
+    planBtn.classList.toggle("is-interactive", isPlanTab);
+    planBtn.disabled = !isPlanTab;
+  }
   if (sub) {
-    if (["planner", "grocery", "portions"].includes(app.tab)) {
+    if (isPlanTab) {
       const session = getActiveSession();
       sub.textContent = `${session.name} • ${formatSessionDurationBadge(session.startDate, session.endDate)}`;
     } else {

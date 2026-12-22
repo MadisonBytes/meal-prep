@@ -40,10 +40,10 @@
 }
 
 .subpage-header {
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--navbar-bg);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-bottom: 0.5px solid var(--separator);
+  border-bottom: 1px solid var(--separator);
   padding-top: env(safe-area-inset-top, 0px);
   flex-shrink: 0;
 }
@@ -130,10 +130,10 @@
 }
 
 .subpage-footer {
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--navbar-bg);
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
-  border-top: 0.5px solid var(--separator);
+  border-top: 1px solid var(--separator);
   padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
   flex-shrink: 0;
 }
@@ -327,9 +327,9 @@ html.keyboard-open .sheet-footer {
    ===================================================================== */
 .cfa-sheet {
   --cfa-accent: var(--accent-blue);
-  --cfa-accent-dark: #1d4ed8;
+  --cfa-accent-dark: var(--accent-blue-hover);
   --cfa-accent-soft: var(--accent-blue-soft);
-  --cfa-accent-border: rgba(37, 99, 235, 0.28);
+  --cfa-accent-border: var(--accent-warm-border);
 }
 
 .cfa-sheet-header {
@@ -449,18 +449,25 @@ html.keyboard-open .sheet-footer {
 
 .cfa-search-input {
   width: 100%;
-  padding-left: 36px !important;
+  padding-left: 38px !important;
   border-radius: var(--r-full) !important;
-  background: var(--bg-grouped) !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--separator) !important;
+  box-shadow: var(--shadow-card);
+}
+
+.cfa-search-input:focus {
+  border-color: var(--accent-blue) !important;
+  box-shadow: 0 0 0 3.5px var(--accent-blue-soft) !important;
 }
 
 .cfa-cat-pills {
   display: flex;
   flex-wrap: nowrap;
-  gap: 6px;
+  gap: 8px;
   overflow-x: auto;
   scrollbar-width: none;
-  padding-bottom: 2px;
+  padding: 2px 0 4px;
 }
 
 .cfa-cat-pills::-webkit-scrollbar {
@@ -470,13 +477,27 @@ html.keyboard-open .sheet-footer {
 .cfa-cat-pills .choice-chip {
   flex-shrink: 0;
   border-radius: var(--r-full);
-  min-height: 30px;
-  padding: 4px 12px;
+  min-height: 36px;
+  padding: 6px 16px;
+  border: 1px solid var(--separator);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.cfa-cat-pills .choice-chip:active {
+  transform: scale(0.95);
 }
 
 .cfa-cat-pills .choice-chip.active {
-  background: var(--text-primary);
+  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  border-color: rgba(255, 255, 255, 0.25);
   color: #ffffff;
+  box-shadow: var(--accent-glow), inset 0 1px 1px rgba(255, 255, 255, 0.35);
 }
 
 .cfa-sheet-body {
@@ -507,15 +528,15 @@ html.keyboard-open .sheet-footer {
   width: 100%;
   text-align: left;
   background: var(--bg-surface);
-  border: 1.5px solid transparent;
-  border-radius: 14px;
-  padding: 12px 14px;
+  border: 1.5px solid var(--separator);
+  border-radius: 16px;
+  padding: 10px 12px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  gap: 11px;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
   font-family: inherit;
   transition: transform 0.1s ease, border-color 0.14s ease, background 0.14s ease;
 }
@@ -526,21 +547,94 @@ html.keyboard-open .sheet-footer {
 
 .cfa-menu-card.selected {
   border-color: var(--cfa-accent);
-  background: #f4f9ff;
+  background: var(--accent-warm-soft);
+}
+
+.cfa-thumb {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  border-radius: 13px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.24) 0%, rgba(99, 102, 241, 0.24) 100%);
+  border: 1px solid var(--separator);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cfa-thumb.sm {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+}
+
+.cfa-thumb.xs {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1.5px solid var(--bg-surface);
+}
+
+.cfa-thumb img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+}
+
+.cfa-thumb-fallback {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--text-secondary);
+  z-index: 0;
+  user-select: none;
+}
+
+.cfa-thumb.xs .cfa-thumb-fallback {
+  font-size: 9px;
+}
+
+.cfa-thumb.has-photo .cfa-thumb-fallback {
+  display: none;
+}
+
+.cfa-thumb.none-thumb {
+  background: var(--bg-grouped);
+  color: var(--text-muted);
+}
+
+.cfa-thumb-stack {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.cfa-thumb-stack .cfa-thumb.xs + .cfa-thumb.xs {
+  margin-left: -6px;
 }
 
 .cfa-menu-card-main {
   min-width: 0;
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .cfa-menu-card-title {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--text-primary);
   line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .cfa-menu-card-meta {
@@ -584,13 +678,21 @@ html.keyboard-open .sheet-footer {
 .cfa-selected-banner {
   background: var(--bg-surface);
   border: 1px solid var(--separator);
-  border-radius: 14px;
-  padding: 11px 13px;
+  border-radius: 16px;
+  padding: 10px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 11px;
   margin-bottom: 10px;
+}
+
+.cfa-selected-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
 }
 
 .cfa-change-link {
@@ -608,15 +710,15 @@ html.keyboard-open .sheet-footer {
   width: 100%;
   text-align: left;
   background: var(--bg-surface);
-  border: 1.5px solid transparent;
-  border-radius: 14px;
-  padding: 12px 14px;
+  border: 1.5px solid var(--separator);
+  border-radius: 16px;
+  padding: 10px 12px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  gap: 11px;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
   font-family: inherit;
   transition: transform 0.1s ease, border-color 0.14s ease, background 0.14s ease;
 }
@@ -627,7 +729,7 @@ html.keyboard-open .sheet-footer {
 
 .cfa-side-card.selected {
   border-color: var(--cfa-accent);
-  background: #f4f9ff;
+  background: var(--accent-blue-soft);
 }
 
 .cfa-check-circle {
@@ -657,7 +759,7 @@ html.keyboard-open .sheet-footer {
   width: 100%;
   background: var(--bg-surface);
   border: 1.5px solid var(--separator);
-  border-radius: 14px;
+  border-radius: 16px;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
   overflow: hidden;
   transition: border-color 0.14s ease, background 0.14s ease;
@@ -665,7 +767,7 @@ html.keyboard-open .sheet-footer {
 
 .cfa-selectable-card.selected {
   border-color: var(--cfa-accent);
-  background: #f5f9ff;
+  background: var(--accent-blue-soft);
 }
 
 .cfa-selectable-head {
@@ -673,12 +775,12 @@ html.keyboard-open .sheet-footer {
   text-align: left;
   background: transparent;
   border: none;
-  padding: 12px 14px;
+  padding: 10px 12px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 11px;
   font-family: inherit;
 }
 
@@ -687,9 +789,9 @@ html.keyboard-open .sheet-footer {
 }
 
 .cfa-serving-breakdown {
-  padding: 10px 14px 12px;
-  border-top: 1px solid rgba(37, 99, 235, 0.14);
-  background: rgba(255, 255, 255, 0.78);
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--accent-warm-border);
+  background: rgba(255, 255, 255, 0.82);
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -999,7 +1101,7 @@ html.keyboard-open .sheet-footer {
 }
 
 .cfa-day-pill.primary-day.active {
-  box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.24);
+  box-shadow: 0 0 0 2px var(--accent-warm-border);
 }
 
 .cfa-person-grid {
@@ -1063,7 +1165,7 @@ html.keyboard-open .sheet-footer {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  box-shadow: 0 4px 14px rgba(0, 122, 255, 0.28);
+  box-shadow: var(--accent-glow);
   transition: transform 0.1s ease, background 0.14s ease;
 }
 

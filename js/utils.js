@@ -140,7 +140,7 @@ export function confirmAction(title, body, onConfirm) {
 }
 
 export function injectDynamicAppIcons() {
-  const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180"><rect width="180" height="180" rx="40" fill="#1c1c1e"/><rect x="28" y="42" width="124" height="100" rx="22" fill="none" stroke="#ffffff" stroke-width="8"/><path d="M28 72H152M90 72V142" stroke="#ffffff" stroke-width="8"/><circle cx="59" cy="107" r="14" fill="#10b981"/><circle cx="121" cy="107" r="14" fill="#6366f1"/></svg>`;
+  const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#10b981"/><stop offset="100%" stop-color="#047857"/></linearGradient></defs><rect width="180" height="180" rx="44" fill="url(#g)"/><path d="M40 94h100c0 28-22 48-50 48S40 122 40 94Z" fill="#ffffff" fill-opacity="0.95"/><path d="M90 84c0-22 14-38 34-40-2 20-16 36-34 40Z" fill="#a7f3d0"/><path d="M90 84c-2-18-13-30-28-32 2 16 12 28 28 32Z" fill="#ffffff" fill-opacity="0.85"/></svg>`;
   const fav = document.getElementById("dynamic-favicon");
   if (fav) fav.href = `data:image/svg+xml,${encodeURIComponent(svgIcon)}`;
 

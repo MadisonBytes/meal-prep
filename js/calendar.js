@@ -88,28 +88,15 @@ function renderSessionBar() {
   if (!wrap) return;
   const session = getActiveSession();
   const rangeLabel = formatSessionRange(session.startDate, session.endDate, true);
-  const durBadge = formatSessionDurationBadge(session.startDate, session.endDate);
 
   wrap.innerHTML = `
-    <div class="session-card-bar">
-      <div class="session-card-controls">
-        <button type="button" class="session-selector-btn" onclick="openSessionManager()" aria-label="Switch or manage meal prep sessions">
-          <div class="session-selector-main">
-            <div class="session-selector-top">
-              <span class="session-selector-name">${esc(session.name)}</span>
-              <span class="session-weeks-badge num">${durBadge}</span>
-            </div>
-            <span class="session-selector-sub num">${esc(rangeLabel)}</span>
-          </div>
-          <span class="session-selector-chevron" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-          </span>
-        </button>
-
-        <div class="session-bar-actions">
-          <button type="button" class="btn btn-sm btn-tint-indigo" onclick="balanceWeekPortions()">Balance</button>
-          <button type="button" class="btn btn-sm btn-tint-blue" onclick="openNewSessionModal()">+ New</button>
-        </div>
+    <div class="plan-action-strip">
+      <div class="plan-action-meta">
+        <span class="plan-action-range num">${esc(rangeLabel)}</span>
+      </div>
+      <div class="session-bar-actions">
+        <button type="button" class="btn btn-xs btn-tint-indigo btn-pill" onclick="balanceWeekPortions()">Balance</button>
+        <button type="button" class="btn btn-xs btn-tint-blue btn-pill" onclick="openNewSessionModal()">+ New Plan</button>
       </div>
     </div>
   `;
@@ -120,45 +107,93 @@ function renderCalorieSummary() {
   if (!wrap) return;
   const dates = getActiveSessionDates();
 
-  const sessSum = { p1: { calories: 0, protein: 0, plannedDays: 0 }, p2: { calories: 0, protein: 0, plannedDays: 0 } };
+  const sessSum = {
+    p1: { calories: 0, protein: 0, carbs: 0, fat: 0, plannedDays: 0 },
+    p2: { calories: 0, protein: 0, carbs: 0, fat: 0, plannedDays: 0 }
+  };
   dates.forEach(d => {
     const dt = dayTotals(d);
-    if (dt.p1.calories > 0) sessSum.p1.plannedDays++;
-    if (dt.p2.calories > 0) sessSum.p2.plannedDays++;
-    sessSum.p1.calories += dt.p1.calories;
-    sessSum.p1.protein += dt.p1.protein;
-    sessSum.p2.calories += dt.p2.calories;
-    sessSum.p2.protein += dt.p2.protein;
+    ["p1", "p2"].forEach(pk => {
+      if (dt[pk].calories > 0) sessSum[pk].plannedDays++;
+      sessSum[pk].calories += dt[pk].calories;
+      sessSum[pk].protein += dt[pk].protein;
+      sessSum[pk].carbs += dt[pk].carbs;
+      sessSum[pk].fat += dt[pk].fat;
+    });
   });
 
   const totalDays = dates.length;
   const subText = `${Math.max(sessSum.p1.plannedDays, sessSum.p2.plannedDays)}/${totalDays} days planned`;
 
+  const r = 34;
+  const C = 2 * Math.PI * r;
+
   wrap.innerHTML = `
     <div class="cal-summary-head">
-      <span class="cal-summary-title">Daily Average</span>
+      <span class="cal-summary-title">Daily Calorie &amp; Macro Tracker</span>
       <span class="cal-summary-sub num">${esc(subText)}</span>
     </div>
     <div class="cal-summary-grid">
       ${["p1", "p2"].map(pk => {
-        const goal = Number(app.people[pk]?.calories) || 0;
+        const person = app.people[pk] || {};
+        const goal = Number(person.calories) || 0;
+        const proGoal = Number(person.protein) || 1;
+        const carbGoal = Number(person.carbs) || 1;
+        const fatGoal = Number(person.fat) || 1;
+
         const activeDays = sessSum[pk].plannedDays || totalDays || 1;
         const avgCal = Math.round(sessSum[pk].calories / activeDays);
         const avgPro = Math.round(sessSum[pk].protein / activeDays);
+        const avgCarb = Math.round(sessSum[pk].carbs / activeDays);
+        const avgFat = Math.round(sessSum[pk].fat / activeDays);
+
         const pct = goal > 0 ? Math.min(100, Math.round((avgCal / goal) * 100)) : 0;
-        const overGoal = goal > 0 && avgCal > goal * 1.08;
-        const barColor = overGoal ? "var(--danger)" : (pk === "p1" ? "var(--p1)" : "var(--p2)");
+        const dash = ((pct / 100) * C).toFixed(1);
+        const diff = goal - avgCal;
+        const overGoal = goal > 0 && avgCal > goal * 1.06;
+        const onTarget = goal > 0 && Math.abs(diff) <= goal * 0.08 && avgCal > 0;
+        const ringColor = overGoal ? "var(--danger)" : (pk === "p1" ? "var(--p1)" : "var(--p2)");
+
+        const statusLabel = avgCal === 0
+          ? "Ready to plan"
+          : (onTarget ? "On Target ✓" : (diff >= 0 ? `${diff.toLocaleString()} left` : `+${Math.abs(diff).toLocaleString()} over`));
+        const statusCls = overGoal ? "is-over" : (onTarget ? "is-good" : "");
+
+        const proPct = Math.min(100, Math.round((avgPro / proGoal) * 100));
+        const carbPct = Math.min(100, Math.round((avgCarb / carbGoal) * 100));
+        const fatPct = Math.min(100, Math.round((avgFat / fatGoal) * 100));
 
         return `
           <div class="cal-person-box ${pk}">
             <div class="cal-person-top">
               <span class="cal-person-name"><span class="p-dot ${pk}"></span>${esc(displayPersonName(pk))}</span>
-              <span class="cal-person-val">${avgCal.toLocaleString()}<span class="cal-person-goal">${goal ? ` / ${goal.toLocaleString()}` : ""}</span></span>
+              <span class="cal-status-pill ${statusCls}">${esc(statusLabel)}</span>
             </div>
-            <div class="meter"><div class="meter-fill" style="width:${pct}%; background:${barColor};"></div></div>
-            <div class="cal-person-foot">
-              <span>${avgPro}g protein</span>
-              <span>${sessSum[pk].plannedDays}d</span>
+            <div class="cal-tracker-body">
+              <div class="cal-ring-box">
+                <svg class="cal-ring-svg" viewBox="0 0 84 84" aria-hidden="true">
+                  <circle class="cal-ring-bg" cx="42" cy="42" r="${r}" />
+                  <circle class="cal-ring-fill" cx="42" cy="42" r="${r}" style="stroke:${ringColor};" stroke-dasharray="${dash} ${(C - Number(dash)).toFixed(1)}" />
+                </svg>
+                <div class="cal-ring-center">
+                  <strong>${avgCal.toLocaleString()}</strong>
+                  <span>${goal ? `/ ${goal.toLocaleString()}` : "kcal"}</span>
+                </div>
+              </div>
+              <div class="cal-mini-macros">
+                <div class="cal-mini-row">
+                  <div class="cal-mini-head"><span>Protein</span><strong>${avgPro}g</strong></div>
+                  <div class="cal-mini-track"><div class="cal-mini-fill pro" style="width:${proPct}%;"></div></div>
+                </div>
+                <div class="cal-mini-row">
+                  <div class="cal-mini-head"><span>Carbs</span><strong>${avgCarb}g</strong></div>
+                  <div class="cal-mini-track"><div class="cal-mini-fill carb" style="width:${carbPct}%;"></div></div>
+                </div>
+                <div class="cal-mini-row">
+                  <div class="cal-mini-head"><span>Fat</span><strong>${avgFat}g</strong></div>
+                  <div class="cal-mini-track"><div class="cal-mini-fill fat" style="width:${fatPct}%;"></div></div>
+                </div>
+              </div>
             </div>
           </div>
         `;
@@ -429,27 +464,27 @@ function renderSessionManagerBody() {
         </div>
 
         <div class="field">
-          <label for="sess-form-name">Session Name (Optional)</label>
+          <label for="sess-form-name">Plan Name (Optional)</label>
           <input type="text" id="sess-form-name" class="control" value="${esc(sessionFormMode.name)}"
             placeholder="${esc(defaultLabel)}"
             oninput="updateSessionFormField('name', this.value)" />
         </div>
 
         <div style="display:flex; gap:8px; margin-top:2px;">
-          <button type="button" class="btn" style="flex:1;" onclick="cancelSessionForm()">Back</button>
-          <button type="button" class="btn btn-blue" style="flex:2;" onclick="saveSessionForm()">${isEdit ? "Save Changes" : `Create (${durBadge})`}</button>
+          <button type="button" class="btn btn-pill" style="flex:1;" onclick="cancelSessionForm()">Back</button>
+          <button type="button" class="btn btn-blue btn-pill" style="flex:2;" onclick="saveSessionForm()">${isEdit ? "Save Changes" : `Create Plan (${durBadge})`}</button>
         </div>
       </div>
     `;
     return;
   }
 
-  if (titleEl) titleEl.textContent = "Meal Prep Sessions";
+  if (titleEl) titleEl.textContent = "Meal Plans";
   const active = getActiveSession();
   const sorted = [...(app.sessions || [])].sort((a, b) => b.startDate.localeCompare(a.startDate));
 
   body.innerHTML = `
-    <button type="button" class="btn btn-blue" style="width:100%;" onclick="startNewSessionForm()">+ New Meal Prep Session</button>
+    <button type="button" class="btn btn-blue btn-pill" style="width:100%;" onclick="startNewSessionForm()">+ New Meal Plan</button>
 
     <div class="stack" style="gap:8px;">
       ${sorted.map(s => {
@@ -598,7 +633,7 @@ window.saveSessionForm = function() {
         app.batchScope = { weekFilter: "all" };
         if (!dates.includes(app.selectedDayIso)) app.selectedDayIso = dates[0];
       }
-      toast("Session updated");
+      toast("Plan updated");
     }
   } else {
     const created = createSessionRecord({ name: finalName, startDate: sDate, endDate: eDate });
@@ -607,7 +642,7 @@ window.saveSessionForm = function() {
     app.activeWeekStart = created.startDate;
     app.batchScope = { weekFilter: "all" };
     app.selectedDayIso = dates.includes(todayIso) ? todayIso : dates[0];
-    toast(`Created session (${formatSessionDurationBadge(sDate, eDate)})`);
+    toast(`Created plan (${formatSessionDurationBadge(sDate, eDate)})`);
   }
 
   sessionFormMode = null;
@@ -621,8 +656,8 @@ window.deleteSession = function(sessionId) {
   const target = app.sessions.find(s => s.id === sessionId);
   if (!target) return;
   confirmAction(
-    "Delete Session?",
-    `Remove "${target.name}" from your sessions list? Your scheduled meals on those dates will stay saved.`,
+    "Delete Meal Plan?",
+    `Remove "${target.name}" from your plans list? Your scheduled meals on those dates will stay saved.`,
     () => {
       app.sessions = app.sessions.filter(s => s.id !== sessionId);
       if (app.activeSessionId === sessionId) {
@@ -636,7 +671,7 @@ window.deleteSession = function(sessionId) {
       persist();
       renderSessionManagerBody();
       renderCurrentTab();
-      toast("Session removed");
+      toast("Plan removed");
     }
   );
 };
@@ -646,46 +681,6 @@ window.deleteSession = function(sessionId) {
    ===================================================================== */
 export function snapPortions(raw) {
   return Math.round(Math.min(6, Math.max(0.25, Number(raw) || 1)) * 4) / 4;
-}
-
-function distributeWholeBatchPortions(occurrences, totalTargetSrv) {
-  const n = occurrences.length;
-  if (!n) return 0;
-
-  const totalCents = Math.max(n, Math.round(totalTargetSrv * 100));
-  const totalWeight = occurrences.reduce((acc, o) => acc + o.weight, 0);
-
-  const items = occurrences.map((o, idx) => {
-    const share = totalWeight > 0 ? (o.weight / totalWeight) * totalCents : (totalCents / n);
-    const base = Math.max(1, Math.floor(share));
-    return { occ: o, idx, base, rem: share - Math.floor(share) };
-  });
-
-  const diff = totalCents - items.reduce((acc, it) => acc + it.base, 0);
-  if (diff > 0) {
-    const order = [...items].sort((a, b) => (b.rem - a.rem) || (b.occ.weight - a.occ.weight) || (a.idx - b.idx));
-    for (let i = 0; i < diff; i++) {
-      order[i % order.length].base += 1;
-    }
-  } else if (diff < 0) {
-    const order = [...items].sort((a, b) => (b.base - a.base) || (a.rem - b.rem));
-    let toTrim = -diff;
-    for (let i = 0; i < order.length && toTrim > 0; i++) {
-      const canTrim = Math.min(toTrim, order[i].base - 1);
-      order[i].base -= canTrim;
-      toTrim -= canTrim;
-    }
-  }
-
-  let changed = 0;
-  items.forEach(({ occ, base }) => {
-    const nextPortion = Number((base / 100).toFixed(2));
-    if (occ.ref.portions !== nextPortion) {
-      occ.ref.portions = nextPortion;
-      changed++;
-    }
-  });
-  return changed;
 }
 
 export function balancePortionsForDates(dates) {
@@ -779,11 +774,13 @@ export function balancePortionsForDates(dates) {
   byRecipe.forEach((occs, recipeId) => {
     const r = getHydrated(recipeId);
     if (!r || !occs.length) return;
-    const srvPerBatch = r.servings > 0 ? r.servings : 1;
-    const idealTotalSrv = occs.reduce((acc, o) => acc + o.idealSrv, 0);
-    const batchMult = Math.max(1, Math.round(idealTotalSrv / srvPerBatch));
-    const totalTargetSrv = batchMult * srvPerBatch;
-    changed += distributeWholeBatchPortions(occs, totalTargetSrv);
+    occs.forEach(occ => {
+      const nextPortion = Number(Math.min(6, Math.max(0.1, Number(occ.idealSrv) || 1)).toFixed(2));
+      if (occ.ref.portions !== nextPortion) {
+        occ.ref.portions = nextPortion;
+        changed++;
+      }
+    });
   });
 
   return { changed, recipeCount: byRecipe.size };
@@ -805,7 +802,7 @@ window.balanceWeekPortions = function() {
   const { changed, recipeCount } = balancePortionsForDates(getActiveSessionDates());
   persist();
   renderPlanner();
-  toast(changed ? `Balanced ${recipeCount} recipe(s) into whole batches across ${changed} item(s)` : "Portions already balanced");
+  toast(changed ? `Balanced portions for ${recipeCount} recipe(s) across ${changed} item(s)` : "Portions already balanced");
 };
 
 /* =====================================================================

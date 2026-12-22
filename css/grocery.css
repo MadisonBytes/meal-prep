@@ -10,29 +10,45 @@
   gap: 14px;
 }
 
+.grocery-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.grocery-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .kpi-strip {
   display: flex;
   align-items: center;
   justify-content: space-around;
   background: var(--bg-grouped);
   border: 1px solid var(--separator);
-  border-radius: var(--r-md);
-  padding: 10px 8px;
-  margin-bottom: 14px;
+  border-radius: var(--r-lg);
+  padding: 14px 10px;
+  margin-bottom: 16px;
 }
 
 .kpi-strip-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
   flex: 1;
 }
 
 .kpi-strip-item .val {
-  font-size: 16px;
+  font-size: 19px;
   font-weight: 800;
+  letter-spacing: -0.02em;
   color: var(--text-primary);
   line-height: 1.2;
 }
@@ -225,21 +241,24 @@
 .pantry-pill input {
   width: 64px;
   height: 32px;
-  border: 0.5px solid var(--separator-strong);
-  border-radius: 7px;
+  border: 1px solid var(--separator-strong);
+  border-radius: 8px;
+  background: var(--bg-grouped);
+  color: var(--text-primary);
   text-align: right;
   font-weight: 700;
-  font-size: 16px;
+  font-size: 15px;
   font-family: inherit;
   padding: 0 6px;
 }
 
 .pantry-pill select {
   height: 32px;
-  border: 0.5px solid var(--separator-strong);
-  border-radius: 7px;
-  background: var(--bg-surface);
-  font-size: 16px;
+  border: 1px solid var(--separator-strong);
+  border-radius: 8px;
+  background: var(--bg-grouped);
+  color: var(--text-primary);
+  font-size: 14px;
   font-weight: 600;
   font-family: inherit;
 }
@@ -363,7 +382,8 @@
 }
 
 .portion-person-group-head {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-size: 11.5px;
@@ -381,6 +401,56 @@
   color: var(--text-muted);
   font-size: 10.5px;
   font-weight: 700;
+}
+
+.portion-group-weight {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-left: 2px;
+}
+
+.portion-group-weight span {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.portion-date-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.portion-date-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--bg-surface);
+  border: 0.5px solid var(--separator-strong);
+  border-left: 3.5px solid var(--separator-strong);
+  border-radius: 10px;
+  padding: 6px 10px;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  transition: opacity 0.14s ease, background 0.14s ease;
+}
+
+.portion-date-chip.p1 { border-left-color: var(--p1); }
+.portion-date-chip.p2 { border-left-color: var(--p2); }
+
+.portion-date-chip.is-done {
+  opacity: 0.56;
+  background: var(--bg-grouped);
+  text-decoration: line-through;
+}
+
+.portion-date-chip.is-done .portion-label-check {
+  background: var(--p1);
+  border-color: var(--p1);
 }
 
 .portion-label-list {
@@ -490,6 +560,11 @@
 .prep-done-pill {
   background: var(--p1-soft) !important;
   color: var(--p1-text) !important;
+}
+
+.cat-pill.prep-leftover-pill {
+  background: var(--p2-soft);
+  color: var(--p2-text);
 }
 
 .prep-sticky-section {
