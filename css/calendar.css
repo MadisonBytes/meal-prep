@@ -849,45 +849,6 @@
   border-radius: 10px;
 }
 
-/* =====================================================================
-   MEAL SERVING QUICK EDITOR SHEET
-   ===================================================================== */
-.meal-edit-person-card {
-  border-radius: var(--r-md);
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-.meal-edit-person-card.p1 {
-  background: var(--p1-soft);
-  border: 1px solid var(--p1-border);
-}
-
-.meal-edit-person-card.p2 {
-  background: var(--p2-soft);
-  border: 1px solid var(--p2-border);
-}
-
-.meal-edit-person-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.meal-edit-person-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  font-weight: 800;
-}
-
-.meal-edit-person-card.p1 .meal-edit-person-name { color: var(--p1-text); }
-.meal-edit-person-card.p2 .meal-edit-person-name { color: var(--p2-text); }
-
 /* Mobile polish: keep 2-col calorie summary even on small phones */
 @media (max-width: 900px) {
   .cal-summary-grid {

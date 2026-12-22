@@ -9,7 +9,6 @@ import { renderCurrentTab } from "./navigation.js";
    CALENDAR & MACRO CALCULATIONS (INCLUDING SIDES)
    ===================================================================== */
 let sessionFormMode = null; // null | { mode: "new"|"edit", id?, name, startDate, endDate, pickStep: "start"|"end", viewYm }
-let mealEditCtx = null; // null | { iso, slot, items: [{ pk, idx }] }
 
 export function displayPersonName(pk) {
   return String(app.people?.[pk]?.name || "").trim() || (pk === "p1" ? "Person 1" : "Person 2");
@@ -285,9 +284,9 @@ function renderSessionListView() {
           ${rows.length ? `
             <div class="session-day-meals">
               ${rows.map(row => {
-                const itemsArg = encodeURIComponent(JSON.stringify(row.items));
+                const primary = row.items[0] || { pk: "p1", idx: 0 };
                 return `
-                  <button type="button" class="session-meal-row" onclick="openMealEditSheet('${iso}', '${row.slot}', '${itemsArg}')">
+                  <button type="button" class="session-meal-row" onclick="openMealPicker('${iso}', '${row.slot}', '${primary.pk}', ${primary.idx})">
                     <div class="session-meal-left">
                       <span class="slot-tag ${row.slot}">${row.slot === "Breakfast" ? "Brkfst" : row.slot}</span>
                       <div class="session-meal-info">
@@ -342,136 +341,7 @@ export function renderPlanner() {
   renderSessionBar();
   renderCalorieSummary();
   renderSessionListView();
-
-  // If the manual serving editor sheet is open, keep it synced live
-  if (mealEditCtx && !document.getElementById("meal-edit-backdrop")?.classList.contains("hidden")) {
-    renderMealEditSheetBody();
-  }
 }
-
-/* =====================================================================
-   MEAL SERVING & SIDES QUICK EDITOR SHEET (EDIT SERVINGS BY HAND)
-   ===================================================================== */
-function getSlotEntry(iso, slot, pk, idx) {
-  const rec = app.days?.[iso]?.[slot];
-  if (!rec) return null;
-  return isMultiSlot(slot) ? getPersonSlotList(rec, pk, slot)[idx] : rec[pk];
-}
-
-function renderMealEditSheetBody() {
-  if (!mealEditCtx) return;
-  const { iso, slot, items } = mealEditCtx;
-  const titleEl = document.getElementById("meal-edit-title");
-  const subEl = document.getElementById("meal-edit-sub");
-  const body = document.getElementById("meal-edit-body");
-  if (!body) return;
-
-  const activeItems = items
-    .map(it => ({ ...it, entry: getSlotEntry(iso, slot, it.pk, it.idx) }))
-    .filter(it => Boolean(it.entry?.recipeId));
-
-  if (!activeItems.length) {
-    mealEditCtx = null;
-    closeSheet("meal-edit-backdrop");
-    return;
-  }
-
-  const firstR = hydrateRecipe(app.recipes.find(x => x && x.id === activeItems[0].entry.recipeId) || {});
-  const dow = DAY_NAMES[getDowIndex(iso)].slice(0, 3);
-  if (titleEl) titleEl.textContent = firstR.name;
-  if (subEl) subEl.textContent = `${slot} • ${dow}, ${formatHumanDate(iso)}`;
-
-  const primaryItem = activeItems[0];
-
-  body.innerHTML = `
-    ${activeItems.map(({ pk, idx, entry }) => {
-      const r = hydrateRecipe(app.recipes.find(x => x && x.id === entry.recipeId) || {});
-      const m = macrosForEntryWithSides(entry);
-      const port = entry.portions ?? 1;
-      const attachedSides = entry.sides || [];
-      const suggestedSideRecipes = (r.suggestedSideIds || [])
-        .filter(sid => !attachedSides.some(as => as.recipeId === sid))
-        .map(sid => app.recipes.find(x => x && x.id === sid))
-        .filter(Boolean)
-        .map(hydrateRecipe);
-
-      return `
-        <div class="meal-edit-person-card ${pk}">
-          <div class="meal-edit-person-head num">
-            <span class="meal-edit-person-name">
-              <span class="p-dot ${pk}"></span>
-              <span>${esc(displayPersonName(pk))}</span>
-            </span>
-            <span style="font-size:12.5px; font-weight:700; color:var(--text-secondary);">${Math.round(m.calories)} kcal • ${Math.round(m.protein)}g P</span>
-          </div>
-
-          <div class="portion-stepper-row">
-            <div style="display:flex; align-items:center; gap:8px;">
-              <div class="ios-stepper num">
-                <button type="button" onclick="stepSlotPortions('${iso}', '${slot}', '${pk}', -0.25, ${idx})">−</button>
-                <input type="number" step="any" min="0.01" max="20" value="${port}"
-                  onchange="inlineSetPortions('${iso}', '${slot}', '${pk}', this.value, ${idx})" />
-                <button type="button" onclick="stepSlotPortions('${iso}', '${slot}', '${pk}', 0.25, ${idx})">+</button>
-              </div>
-              <span style="font-size:12.5px; font-weight:600; color:var(--text-secondary);">servings</span>
-            </div>
-            <button type="button" class="btn btn-xs btn-danger-tint" onclick="clearSlotMeal('${iso}', '${slot}', '${pk}', ${idx})">Remove</button>
-          </div>
-
-          <div class="sides-subpanel">
-            ${attachedSides.map((side, sIdx) => {
-              const sr = app.recipes.find(x => x && x.id === side.recipeId);
-              const hsr = sr ? hydrateRecipe(sr) : null;
-              return `
-                <div class="side-row-card">
-                  <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
-                    <span style="font-size:12.5px; font-weight:700; color:var(--text-primary);">+ ${esc(hsr ? hsr.name : "Side")}</span>
-                    <button type="button" class="clear-circle-btn" style="width:26px; height:26px; font-size:11px;" onclick="removeSideFromSlot('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx})">✕</button>
-                  </div>
-                  <div style="display:flex; align-items:center; gap:8px;" class="num">
-                    <div class="ios-stepper" style="height:30px;">
-                      <button type="button" style="width:26px; height:30px; font-size:15px;" onclick="stepSidePortions('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx}, -0.25)">−</button>
-                      <input type="number" style="width:48px; height:30px; font-size:14px;" step="any" min="0.01" max="20" value="${side.portions ?? 1}"
-                        onchange="setSidePortions('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx}, this.value)" />
-                      <button type="button" style="width:26px; height:30px; font-size:15px;" onclick="stepSidePortions('${iso}', '${slot}', '${pk}', ${idx}, ${sIdx}, 0.25)">+</button>
-                    </div>
-                    <span style="font-size:11.5px; color:var(--text-muted);">srv (${hsr ? Math.round(macrosForPortions(hsr.id, side.portions ?? 1).calories) : 0} kcal)</span>
-                  </div>
-                </div>
-              `;
-            }).join("")}
-
-            ${suggestedSideRecipes.length ? `
-              <div class="suggested-side-chips">
-                ${suggestedSideRecipes.map(sr => `
-                  <button type="button" class="side-suggest-chip" onclick="attachSideToSlot('${iso}', '${slot}', '${pk}', ${idx}, '${sr.id}')">+ ${esc(sr.name)}</button>
-                `).join("")}
-              </div>
-            ` : ""}
-
-            <button type="button" class="add-snack-pill" style="min-height:30px; font-size:12px;" onclick="closeSheet('meal-edit-backdrop'); openSidePicker('${iso}', '${slot}', '${pk}', ${idx});">+ Add Side</button>
-          </div>
-        </div>
-      `;
-    }).join("")}
-
-    <button type="button" class="btn" style="width:100%;" onclick="closeSheet('meal-edit-backdrop'); openMealPicker('${iso}', '${slot}', '${primaryItem.pk}', ${primaryItem.idx});">
-      Change Meal or Schedule Days
-    </button>
-  `;
-}
-
-window.openMealEditSheet = function(iso, slot, encodedItems) {
-  let items = [];
-  try {
-    items = JSON.parse(decodeURIComponent(encodedItems));
-  } catch (_) {
-    items = [{ pk: "p1", idx: 0 }];
-  }
-  mealEditCtx = { iso, slot, items };
-  renderMealEditSheetBody();
-  openSheet("meal-edit-backdrop");
-};
 
 /* =====================================================================
    MEAL PREP SESSIONS MANAGER (INTERACTIVE START/END CALENDAR PICKER)

@@ -528,25 +528,6 @@
     </div>
   </div>
 
-  <!-- Full-Screen Meal Serving & Sides Editor Page -->
-  <div id="meal-edit-backdrop" class="page-overlay hidden no-print">
-    <div class="subpage">
-      <header class="subpage-header">
-        <div class="subpage-header-inner">
-          <button type="button" class="subpage-back-btn" onclick="closeSheet('meal-edit-backdrop')">
-            <span aria-hidden="true">‹</span><span>Back</span>
-          </button>
-          <div style="min-width:0; text-align:center; flex:1;">
-            <h3 id="meal-edit-title" class="subpage-title">Edit Meal</h3>
-            <div id="meal-edit-sub" class="num" style="font-size:12px; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
-          </div>
-          <button type="button" class="btn btn-sm btn-blue" onclick="closeSheet('meal-edit-backdrop')">Done</button>
-        </div>
-      </header>
-      <div id="meal-edit-body" class="subpage-body stack"></div>
-    </div>
-  </div>
-
   <!-- Centered Confirm Dialog -->
   <div id="confirm-backdrop" class="modal-backdrop hidden no-print" onclick="handleBackdropClick(event, 'confirm-backdrop')">
     <div class="modal-dialog" role="alertdialog" aria-modal="true" aria-labelledby="conf-title">
