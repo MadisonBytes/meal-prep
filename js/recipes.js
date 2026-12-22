@@ -89,49 +89,283 @@ function refreshExistingIngredientsDatalist() {
 }
 
 /* =====================================================================
-   AUTOMATIC FOOD IMAGE LOOKUP (TheMealDB + Wikimedia Commons Fallback)
+   AUTOMATIC FOOD IMAGE LOOKUP (AI-Refined Queries + Multi-Source Picker)
    ===================================================================== */
-export async function lookupFoodImage(query) {
+const PHOTO_STOP_WORDS = new Set([
+  "and", "with", "the", "for", "from", "style", "homemade", "easy", "quick", "simple",
+  "healthy", "high", "protein", "low", "carb", "fat", "calorie", "keto", "macro", "friendly",
+  "skinny", "light", "meal", "prep", "recipe", "bowl", "bowls", "skillet", "sheet", "pan",
+  "one", "pot", "slow", "cooker", "instant", "air", "fryer", "baked", "roasted", "grilled",
+  "spicy", "sweet", "savory", "creamy", "crispy", "best", "ultimate", "classic", "loaded"
+]);
+
+const BAD_IMAGE_NAME_RE = /\b(logo|icon|map|flag|diagram|chart|coat[_\s-]?of[_\s-]?arms|portrait|nutrition|label|barcode|package|packaging|bottle|cartoon|drawing|sketch|watermark|commons-logo|wiki|ambox|question_book|symbol)\b/i;
+
+function buildLocalPhotoSearchPlan(query, ingredients = []) {
   const clean = String(query || "").replace(/[^a-zA-Z0-9\s-]/g, " ").replace(/\s+/g, " ").trim();
-  if (!clean) return "";
+  const rawWords = clean.toLowerCase().split(/\s+/).filter(Boolean);
+  const coreWords = rawWords.filter(w => w.length > 2 && !PHOTO_STOP_WORDS.has(w));
+  const ingWords = (Array.isArray(ingredients) ? ingredients : [])
+    .map(i => (typeof i === "string" ? i : i?.name || ""))
+    .map(s => s.toLowerCase().replace(/[^a-z\s]/g, " ").trim())
+    .filter(Boolean)
+    .slice(0, 4);
 
-  // 1. Try TheMealDB (fast, real meal photography, CORS enabled)
-  const searchTerms = [clean];
-  const words = clean.split(" ").filter(w => w.length > 2 && !/^(and|with|the|prep|bowl|bowls|meal|skillet)$/i.test(w));
-  if (words.length >= 2) searchTerms.push(words.slice(0, 2).join(" "));
-  if (words.length >= 1) searchTerms.push(words[0]);
+  const queries = [];
+  if (coreWords.length >= 2) queries.push(coreWords.slice(0, 4).join(" "));
+  if (clean && !queries.includes(clean.toLowerCase())) queries.push(clean);
+  if (coreWords.length >= 2) {
+    const pair = coreWords.slice(0, 2).join(" ");
+    if (!queries.includes(pair)) queries.push(pair);
+  }
+  if (coreWords.length === 1 && ingWords.length) {
+    const combo = `${coreWords[0]} ${ingWords[0].split(/\s+/).pop()}`.trim();
+    if (!queries.includes(combo)) queries.push(combo);
+  }
+  if (!queries.length && clean) queries.push(clean);
 
-  for (const term of searchTerms) {
+  const keywords = [...new Set([
+    ...coreWords,
+    ...ingWords.flatMap(s => s.split(/\s+/).filter(w => w.length > 2 && !PHOTO_STOP_WORDS.has(w)))
+  ])].slice(0, 8);
+
+  return { queries: queries.slice(0, 4), keywords, aiUsed: false };
+}
+
+async function buildAiPhotoSearchPlan(query, ingredients = [], category = "") {
+  const local = buildLocalPhotoSearchPlan(query, ingredients);
+  const apiKey = getGeminiKey();
+  if (!apiKey || !String(query || "").trim()) return local;
+
+  const ingNames = (Array.isArray(ingredients) ? ingredients : [])
+    .map(i => (typeof i === "string" ? i : i?.name || "").trim())
+    .filter(Boolean)
+    .slice(0, 8);
+
+  try {
+    const prompt = [
+      `Recipe name: "${String(query).trim()}"`,
+      category ? `Category: ${category}` : "",
+      ingNames.length ? `Main ingredients: ${ingNames.join(", ")}` : "",
+      `Return JSON only: { "queries": string[], "keywords": string[] }.`,
+      `"queries": 3 to 4 short, natural dish names (2-4 words each) for searching real plated food photos, ordered from most specific to broadest. Strip meal-prep/diet buzzwords (like "high protein", "meal prep", "macro friendly").`,
+      `"keywords": 3 to 6 core food nouns (lowercase) that a matching photo should depict.`
+    ].filter(Boolean).join("\n");
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.2,
+            responseMimeType: "application/json"
+          }
+        })
+      }
+    );
+
+    if (!res.ok) return local;
+    const data = await res.json();
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+    const parsed = extractJsonPayload(text);
+    const aiQueries = Array.isArray(parsed?.queries)
+      ? parsed.queries.map(q => String(q || "").trim()).filter(Boolean).slice(0, 4)
+      : [];
+    const aiKeywords = Array.isArray(parsed?.keywords)
+      ? parsed.keywords.map(k => String(k || "").toLowerCase().trim()).filter(Boolean).slice(0, 8)
+      : [];
+
+    if (!aiQueries.length) return local;
+    return {
+      queries: [...new Set([...aiQueries, ...local.queries])].slice(0, 4),
+      keywords: [...new Set([...aiKeywords, ...local.keywords])].slice(0, 8),
+      aiUsed: true
+    };
+  } catch (_) {
+    return local;
+  }
+}
+
+function scorePhotoCandidate(title, keywords, sourceBonus = 0) {
+  const hay = String(title || "").toLowerCase();
+  if (!hay || BAD_IMAGE_NAME_RE.test(hay)) return -100;
+  let hits = 0;
+  keywords.forEach(kw => {
+    if (kw.length > 2 && hay.includes(kw)) hits += 1;
+  });
+  return hits * 10 + sourceBonus;
+}
+
+async function fetchMealDbCandidates(queries, keywords) {
+  const out = [];
+  const toTry = queries.slice(0, 3);
+  await Promise.all(toTry.map(async (term, qIdx) => {
     try {
       const res = await fetch(`https://www.themealdb.com/api/json/v1/1/search.php?s=${encodeURIComponent(term)}`);
-      if (res.ok) {
-        const data = await res.json();
-        const thumb = data?.meals?.[0]?.strMealThumb;
-        if (thumb && sanitizeUrl(thumb)) return sanitizeUrl(thumb);
-      }
+      if (!res.ok) return;
+      const data = await res.json();
+      const meals = Array.isArray(data?.meals) ? data.meals.slice(0, 4) : [];
+      meals.forEach(m => {
+        const url = sanitizeUrl(m?.strMealThumb || "");
+        if (!url) return;
+        const title = String(m?.strMeal || term);
+        const score = scorePhotoCandidate(title, keywords, 14 - qIdx * 2);
+        // Only keep TheMealDB results that actually share at least one keyword or matched the primary query
+        if (score >= 18 || qIdx === 0) {
+          out.push({ url, title, source: "TheMealDB", score });
+        }
+      });
     } catch (_) {}
-  }
+  }));
+  return out;
+}
 
-  // 2. Fallback: Wikimedia Commons image search (free, keyless, CORS enabled via origin=*)
-  try {
-    const wikiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(clean + " food")}&gsrnamespace=6&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=900&format=json&origin=*`;
-    const res = await fetch(wikiUrl);
-    if (res.ok) {
+async function fetchWikipediaCandidates(queries, keywords) {
+  const out = [];
+  const toTry = queries.slice(0, 2);
+  await Promise.all(toTry.map(async (term, qIdx) => {
+    try {
+      const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(term + " dish food")}&gsrlimit=6&prop=pageimages&pithumbsize=900&format=json&origin=*`;
+      const res = await fetch(wikiUrl);
+      if (!res.ok) return;
       const data = await res.json();
       const pages = Object.values(data?.query?.pages || {});
-      for (const p of pages) {
-        const info = p?.imageinfo?.[0];
-        if (!info) continue;
-        if (/^image\/(jpeg|jpg|png|webp)$/i.test(info.mime || "")) {
-          const url = sanitizeUrl(info.thumburl || info.url || "");
-          if (url) return url;
+      pages.forEach(p => {
+        const src = p?.thumbnail?.source || "";
+        const w = Number(p?.thumbnail?.width) || 0;
+        const h = Number(p?.thumbnail?.height) || 0;
+        const url = sanitizeUrl(src);
+        if (!url || BAD_IMAGE_NAME_RE.test(url)) return;
+        if ((w && w < 280) || (h && h < 200)) return;
+        const title = String(p?.title || term);
+        const score = scorePhotoCandidate(title, keywords, 11 - qIdx * 2);
+        if (score >= 10) {
+          out.push({ url, title, source: "Wikipedia", score });
         }
-      }
-    }
-  } catch (_) {}
-
-  return "";
+      });
+    } catch (_) {}
+  }));
+  return out;
 }
+
+async function fetchCommonsCandidates(queries, keywords) {
+  const out = [];
+  const toTry = queries.slice(0, 2);
+  await Promise.all(toTry.map(async (term, qIdx) => {
+    try {
+      const urlApi = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(term + " dish food")}&gsrnamespace=6&gsrlimit=8&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=900&format=json&origin=*`;
+      const res = await fetch(urlApi);
+      if (!res.ok) return;
+      const data = await res.json();
+      const pages = Object.values(data?.query?.pages || {});
+      pages.forEach(p => {
+        const info = p?.imageinfo?.[0];
+        if (!info || !/^image\/(jpeg|jpg|png|webp)$/i.test(info.mime || "")) return;
+        const w = Number(info.width) || 0;
+        const h = Number(info.height) || 0;
+        if (w < 400 || h < 300) return;
+        const ratio = w / h;
+        if (ratio < 0.55 || ratio > 2.2) return;
+        const title = String(p?.title || "").replace(/^File:/i, "");
+        const url = sanitizeUrl(info.thumburl || info.url || "");
+        if (!url || BAD_IMAGE_NAME_RE.test(title) || BAD_IMAGE_NAME_RE.test(url)) return;
+        const score = scorePhotoCandidate(title, keywords, 6 - qIdx * 2);
+        if (score >= 4) {
+          out.push({ url, title, source: "Commons", score });
+        }
+      });
+    } catch (_) {}
+  }));
+  return out;
+}
+
+export async function searchFoodPhotoCandidates(query, ingredients = [], category = "", skipAi = false) {
+  const plan = skipAi
+    ? buildLocalPhotoSearchPlan(query, ingredients)
+    : await buildAiPhotoSearchPlan(query, ingredients, category);
+  if (!plan.queries.length) return { candidates: [], plan };
+
+  const [mealDb, wiki, commons] = await Promise.all([
+    fetchMealDbCandidates(plan.queries, plan.keywords),
+    fetchWikipediaCandidates(plan.queries, plan.keywords),
+    fetchCommonsCandidates(plan.queries, plan.keywords)
+  ]);
+
+  const seen = new Set();
+  const merged = [...mealDb, ...wiki, ...commons]
+    .sort((a, b) => b.score - a.score)
+    .filter(item => {
+      const key = item.url.split("?")[0].toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 8);
+
+  return { candidates: merged, plan };
+}
+
+export async function lookupFoodImage(query, ingredients = [], category = "") {
+  const { candidates } = await searchFoodPhotoCandidates(query, ingredients, category);
+  return candidates[0]?.url || "";
+}
+
+let activePhotoCandidates = [];
+
+function renderPhotoPicker(candidates, searchQuery, aiUsed = false) {
+  const box = document.getElementById("f-photo-picker");
+  if (!box) return;
+  activePhotoCandidates = Array.isArray(candidates) ? candidates : [];
+  const currentUrl = sanitizeUrl(document.getElementById("f-image-url")?.value || "");
+
+  box.classList.remove("hidden");
+  box.innerHTML = `
+    <div class="photo-picker-head">
+      <span class="photo-picker-meta">${aiUsed ? "✦ AI search: " : "Search: "}“${esc(searchQuery)}”</span>
+      <button type="button" class="btn btn-xs btn-ghost-pill" onclick="closePhotoPicker()">Hide</button>
+    </div>
+    <div class="photo-picker-search">
+      <input type="search" id="f-photo-custom-q" class="control" value="${esc(searchQuery)}" placeholder="Try a simpler dish name…" onkeydown="if(event.key==='Enter'){event.preventDefault(); findRecipePhoto(this.value);}" />
+      <button type="button" class="btn btn-xs btn-tint-blue" onclick="findRecipePhoto(document.getElementById('f-photo-custom-q')?.value || '')">Search</button>
+    </div>
+    ${activePhotoCandidates.length ? `
+      <div class="photo-picker-grid">
+        ${activePhotoCandidates.map((c, idx) => {
+          const isSel = currentUrl && currentUrl === c.url;
+          return `
+            <button type="button" class="photo-picker-item ${isSel ? "is-selected" : ""}" onclick="selectPhotoCandidate(${idx})" title="${esc(c.title)} (${esc(c.source)})">
+              <img src="${esc(c.url)}" alt="${esc(c.title)}" loading="lazy" onerror="this.closest('.photo-picker-item').remove()" />
+              <span class="photo-picker-check" aria-hidden="true">✓</span>
+            </button>
+          `;
+        }).join("")}
+      </div>
+    ` : `<div style="font-size:12px; color:var(--text-muted); padding:4px 2px;">No matching food photos found. Try typing a simpler dish name above.</div>`}
+  `;
+}
+
+window.closePhotoPicker = function() {
+  const box = document.getElementById("f-photo-picker");
+  if (box) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+  }
+  activePhotoCandidates = [];
+};
+
+window.selectPhotoCandidate = function(idx) {
+  const item = activePhotoCandidates[idx];
+  if (!item?.url) return;
+  const imgEl = document.getElementById("f-image-url");
+  if (imgEl) imgEl.value = item.url;
+  updateFormImagePreview();
+  document.querySelectorAll("#f-photo-picker .photo-picker-item").forEach((el, i) => {
+    el.classList.toggle("is-selected", i === idx);
+  });
+};
 
 window.updateFormImagePreview = function() {
   const url = sanitizeUrl(document.getElementById("f-image-url")?.value || "");
@@ -146,22 +380,29 @@ window.updateFormImagePreview = function() {
   }
 };
 
-window.findRecipePhoto = async function() {
-  const name = (document.getElementById("f-name")?.value || "").trim();
-  const firstIng = (document.querySelector("#f-ingredients .i-name")?.value || "").trim();
-  const q = name || firstIng;
+window.findRecipePhoto = async function(customQuery = "") {
+  const isCustom = typeof customQuery === "string" && customQuery.trim().length > 0;
+  const name = isCustom ? customQuery.trim() : (document.getElementById("f-name")?.value || "").trim();
+  const category = document.getElementById("f-cat")?.value || "";
+  const formIngs = Array.from(document.querySelectorAll("#f-ingredients .i-name"))
+    .map(el => (el.value || "").trim())
+    .filter(Boolean);
+  const q = name || formIngs[0] || "";
   if (!q) return toast("Enter a recipe name first", true);
 
   const btn = document.getElementById("find-photo-btn");
   if (btn) { btn.disabled = true; btn.textContent = "Finding…"; }
   try {
-    const url = await lookupFoodImage(q);
-    if (url) {
-      document.getElementById("f-image-url").value = url;
+    const { candidates, plan } = await searchFoodPhotoCandidates(q, isCustom ? [] : formIngs, isCustom ? "" : category, isCustom);
+    const displayQuery = plan.queries[0] || q;
+    const imgEl = document.getElementById("f-image-url");
+    if (candidates.length && imgEl && !sanitizeUrl(imgEl.value)) {
+      imgEl.value = candidates[0].url;
       updateFormImagePreview();
-      toast("Found meal photo");
-    } else {
-      toast("No photo found — you can paste any image URL", true);
+    }
+    renderPhotoPicker(candidates, displayQuery, plan.aiUsed);
+    if (!candidates.length) {
+      toast("No photo found — try a simpler dish name", true);
     }
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = "Find Photo"; }
@@ -515,6 +756,7 @@ export function applyFormSnapshot(snap) {
 
 window.openRecipeForm = function(id = null) {
   preAutofillSnapshot = null;
+  closePhotoPicker();
   document.getElementById("undo-autofill-btn")?.classList.add("hidden");
   document.getElementById("f-eb-p1").textContent = displayPersonName("p1");
   document.getElementById("f-eb-p2").textContent = displayPersonName("p2");
@@ -1425,13 +1667,15 @@ window.runSmartRecipeAutofill = async function() {
     const fallback = localEstimate(snap);
     const sourceObj = (remote && typeof remote === "object") ? remote : fallback;
     const resolvedName = snap.name.trim() || sourceObj.name || fallback.name;
+    const resolvedCategory = RECIPE_CATEGORIES.includes(snap.category) ? snap.category : (RECIPE_CATEGORIES.includes(sourceObj.category) ? sourceObj.category : fallback.category);
+    const resolvedIngredients = (Array.isArray(sourceObj.ingredients) && sourceObj.ingredients.length) ? sourceObj.ingredients : fallback.ingredients;
     let resolvedImage = sanitizeUrl(snap.imageUrl) || sanitizeUrl(sourceObj.imageUrl || "");
     if (!resolvedImage && resolvedName) {
-      resolvedImage = await lookupFoodImage(resolvedName);
+      resolvedImage = await lookupFoodImage(resolvedName, resolvedIngredients, resolvedCategory);
     }
     const merged = {
       name: resolvedName,
-      category: RECIPE_CATEGORIES.includes(snap.category) ? snap.category : (RECIPE_CATEGORIES.includes(sourceObj.category) ? sourceObj.category : fallback.category),
+      category: resolvedCategory,
       eatenBy: snap.eatenBy,
       suggestedSideIds: snap.suggestedSideIds,
       servings: Number(snap.servings) > 0 ? Number(snap.servings) : (Number(sourceObj.servings) > 0 ? Number(sourceObj.servings) : fallback.servings),
@@ -1439,7 +1683,7 @@ window.runSmartRecipeAutofill = async function() {
       sourceUrl: sanitizeUrl(snap.sourceUrl) || sanitizeUrl(sourceObj.sourceUrl || ""),
       stages: (Array.isArray(snap.stages) && snap.stages.some(s => s.instruction.trim())) ? snap.stages : ((Array.isArray(sourceObj.stages) && sourceObj.stages.length) ? sourceObj.stages : fallback.stages),
       steps: snap.steps.trim() || sourceObj.steps || fallback.steps,
-      ingredients: (Array.isArray(sourceObj.ingredients) && sourceObj.ingredients.length) ? sourceObj.ingredients : fallback.ingredients
+      ingredients: resolvedIngredients
     };
 
     applyFormSnapshot(merged);
@@ -1448,7 +1692,7 @@ window.runSmartRecipeAutofill = async function() {
   } catch (_) {
     const est = localEstimate(snap);
     if (!sanitizeUrl(snap.imageUrl) && est.name) {
-      est.imageUrl = await lookupFoodImage(est.name);
+      est.imageUrl = await lookupFoodImage(est.name, est.ingredients, est.category);
     }
     applyFormSnapshot(est);
     document.getElementById("undo-autofill-btn")?.classList.remove("hidden");
