@@ -337,11 +337,12 @@
             <label for="f-image-url">Meal Photo</label>
             <div class="photo-input-row">
               <div id="f-image-preview" class="photo-thumb-preview"></div>
-              <input type="text" id="f-image-url" class="control" placeholder="Paste image URL or generate with AI…" oninput="updateFormImagePreview()" />
-              <button type="button" id="find-photo-btn" class="btn btn-sm btn-tint-indigo btn-pill" onclick="findRecipePhoto()">✦ AI Photo</button>
-              <button type="button" class="btn btn-sm btn-pill" onclick="openGoogleImagesForRecipe()" title="Search Google Images in a new tab">Google ↗</button>
+              <input type="text" id="f-image-url" class="control" placeholder="Paste image URL or upload…" oninput="updateFormImagePreview()" />
+              <label class="btn btn-sm btn-tint-blue btn-pill file-trigger" title="Upload a photo from your device">
+                Upload
+                <input type="file" id="f-image-file" accept="image/*" onchange="handleRecipePhotoUpload(event)" />
+              </label>
             </div>
-            <div id="f-photo-picker" class="photo-picker-box hidden"></div>
           </div>
 
           <div class="field">

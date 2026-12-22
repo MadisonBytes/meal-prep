@@ -308,12 +308,7 @@ export async function searchFoodPhotoCandidates(query, ingredients = [], categor
   return { candidates: merged, plan };
 }
 
-const GEMINI_IMAGE_MODELS = [
-  "gemini-2.5-flash-image",
-  "gemini-3.1-flash-image-preview"
-];
-
-function compressImageToDataUrl(rawDataUrl, maxWidth = 640, quality = 0.78) {
+function compressImageToDataUrl(rawDataUrl, maxWidth = 720, quality = 0.8) {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
@@ -337,137 +332,36 @@ function compressImageToDataUrl(rawDataUrl, maxWidth = 640, quality = 0.78) {
   });
 }
 
-export async function generateGeminiFoodPhoto(name, ingredients = [], category = "") {
-  const apiKey = getGeminiKey();
-  if (!apiKey || !String(name || "").trim()) return { url: "", error: "no_key" };
-
-  const ingNames = (Array.isArray(ingredients) ? ingredients : [])
-    .map(i => (typeof i === "string" ? i : i?.name || "").trim())
-    .filter(Boolean)
-    .slice(0, 8);
-
-  const prompt = [
-    `Editorial food photography of ${String(name).trim()}${category ? ` (${category})` : ""}.`,
-    ingNames.length ? `Visible ingredients: ${ingNames.join(", ")}.` : "",
-    `Served neatly in a modern ceramic bowl or plate on a bright, clean kitchen counter.`,
-    `Soft natural daylight, appetizing colors, shallow depth of field, high-end food blog photo.`,
-    `No text, no labels, no watermarks, no hands.`
-  ].filter(Boolean).join(" ");
-
-  let lastErr = "";
-  for (const model of GEMINI_IMAGE_MODELS) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: {
-              responseModalities: ["IMAGE"]
-            }
-          })
-        }
-      );
-
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        lastErr = errJson?.error?.message || `HTTP ${res.status}`;
-        continue;
-      }
-
-      const data = await res.json();
-      const parts = data?.candidates?.[0]?.content?.parts || [];
-      const imgPart = parts.find(p => p?.inlineData?.data);
-      if (imgPart?.inlineData?.data) {
-        const mime = imgPart.inlineData.mimeType || "image/png";
-        const rawDataUrl = `data:${mime};base64,${imgPart.inlineData.data}`;
-        const compressed = await compressImageToDataUrl(rawDataUrl, 640, 0.78);
-        return { url: sanitizeImageUrl(compressed), error: "" };
-      }
-      lastErr = "No image returned";
-    } catch (e) {
-      lastErr = e?.message || "Network error";
-    }
-  }
-  return { url: "", error: lastErr || "Generation failed" };
-}
-
 export async function lookupFoodImage(query, ingredients = [], category = "") {
-  if (getGeminiKey()) {
-    const gen = await generateGeminiFoodPhoto(query, ingredients, category);
-    if (gen.url) return gen.url;
-  }
   const { candidates } = await searchFoodPhotoCandidates(query, ingredients, category);
   return candidates[0]?.url || "";
 }
 
-let activePhotoCandidates = [];
-
-function renderPhotoPicker(candidates, searchQuery, aiUsed = false) {
-  const box = document.getElementById("f-photo-picker");
-  if (!box) return;
-  activePhotoCandidates = Array.isArray(candidates) ? candidates : [];
-  const currentUrl = sanitizeImageUrl(document.getElementById("f-image-url")?.value || "");
-
-  box.classList.remove("hidden");
-  box.innerHTML = `
-    <div class="photo-picker-head">
-      <span class="photo-picker-meta">${aiUsed ? "✦ Generated photos" : `Search: “${esc(searchQuery)}”`}</span>
-      <div style="display:flex; gap:6px; align-items:center;">
-        ${aiUsed ? `<button type="button" class="btn btn-xs btn-tint-indigo" onclick="findRecipePhoto()">+ Another</button>` : ""}
-        <button type="button" class="btn btn-xs btn-ghost-pill" onclick="closePhotoPicker()">Hide</button>
-      </div>
-    </div>
-    ${!aiUsed ? `
-      <div class="photo-picker-search">
-        <input type="search" id="f-photo-custom-q" class="control" value="${esc(searchQuery)}" placeholder="Try a simpler dish name…" onkeydown="if(event.key==='Enter'){event.preventDefault(); findRecipePhoto(this.value);}" />
-        <button type="button" class="btn btn-xs btn-tint-blue" onclick="findRecipePhoto(document.getElementById('f-photo-custom-q')?.value || '')">Search</button>
-      </div>
-    ` : ""}
-    ${activePhotoCandidates.length ? `
-      <div class="photo-picker-grid">
-        ${activePhotoCandidates.map((c, idx) => {
-          const isSel = currentUrl && currentUrl === c.url;
-          return `
-            <button type="button" class="photo-picker-item ${isSel ? "is-selected" : ""}" onclick="selectPhotoCandidate(${idx})" title="${esc(c.title)} (${esc(c.source)})">
-              <img src="${esc(c.url)}" alt="${esc(c.title)}" loading="lazy" onerror="this.closest('.photo-picker-item').remove()" />
-              <span class="photo-picker-check" aria-hidden="true">✓</span>
-            </button>
-          `;
-        }).join("")}
-      </div>
-    ` : `<div style="font-size:12px; color:var(--text-muted); padding:4px 2px;">No matching food photos found. Try Google ↗ to grab any image URL.</div>`}
-  `;
-}
-
-window.closePhotoPicker = function() {
-  const box = document.getElementById("f-photo-picker");
-  if (box) {
-    box.classList.add("hidden");
-    box.innerHTML = "";
+window.handleRecipePhotoUpload = function(e) {
+  const input = e?.target;
+  const file = input?.files?.[0];
+  if (!file) return;
+  if (!file.type.startsWith("image/")) {
+    toast("Please choose an image file", true);
+    input.value = "";
+    return;
   }
-  activePhotoCandidates = [];
-};
-
-window.selectPhotoCandidate = function(idx) {
-  const item = activePhotoCandidates[idx];
-  if (!item?.url) return;
-  const imgEl = document.getElementById("f-image-url");
-  if (imgEl) imgEl.value = item.url;
-  updateFormImagePreview();
-  document.querySelectorAll("#f-photo-picker .photo-picker-item").forEach((el, i) => {
-    el.classList.toggle("is-selected", i === idx);
-  });
-};
-
-window.openGoogleImagesForRecipe = function() {
-  const name = (document.getElementById("f-name")?.value || "").trim();
-  const firstIng = (document.querySelector("#f-ingredients .i-name")?.value || "").trim();
-  const q = name || firstIng;
-  if (!q) return toast("Enter a recipe name first", true);
-  window.open(`https://www.google.com/search?tbm=isch&q=${encodeURIComponent(q)}`, "_blank", "noopener,noreferrer");
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const raw = String(reader.result || "");
+    const compressed = await compressImageToDataUrl(raw, 720, 0.8);
+    const clean = sanitizeImageUrl(compressed);
+    if (!clean) {
+      toast("Could not load that image", true);
+      return;
+    }
+    const imgEl = document.getElementById("f-image-url");
+    if (imgEl) imgEl.value = clean;
+    updateFormImagePreview();
+    toast("Photo uploaded");
+  };
+  reader.readAsDataURL(file);
+  input.value = "";
 };
 
 window.updateFormImagePreview = function() {
@@ -480,54 +374,6 @@ window.updateFormImagePreview = function() {
   } else {
     box.innerHTML = `<span class="photo-thumb-empty">No photo</span>`;
     box.classList.remove("has-img");
-  }
-};
-
-window.findRecipePhoto = async function(customQuery = "") {
-  const isCustom = typeof customQuery === "string" && customQuery.trim().length > 0;
-  const name = isCustom ? customQuery.trim() : (document.getElementById("f-name")?.value || "").trim();
-  const category = document.getElementById("f-cat")?.value || "";
-  const formIngs = Array.from(document.querySelectorAll("#f-ingredients .i-name"))
-    .map(el => (el.value || "").trim())
-    .filter(Boolean);
-  const q = name || formIngs[0] || "";
-  if (!q) return toast("Enter a recipe name first", true);
-
-  const btn = document.getElementById("find-photo-btn");
-  if (btn) { btn.disabled = true; btn.textContent = "Generating…"; }
-  try {
-    // Prefer Gemini AI food photography using the user's existing Gemini API key
-    if (!isCustom && getGeminiKey()) {
-      const gen = await generateGeminiFoodPhoto(q, formIngs, category);
-      if (gen.url) {
-        const imgEl = document.getElementById("f-image-url");
-        if (imgEl) imgEl.value = gen.url;
-        updateFormImagePreview();
-        const nextList = [
-          { url: gen.url, title: q, source: "Gemini AI" },
-          ...activePhotoCandidates.filter(c => c.source === "Gemini AI" && c.url !== gen.url)
-        ].slice(0, 4);
-        renderPhotoPicker(nextList, q, true);
-        toast("Generated meal photo with Gemini");
-        return;
-      }
-      toast(`AI photo failed (${gen.error}) — showing web results`, true);
-    }
-
-    // Fallback when no Gemini key is set or AI image generation is unavailable
-    const { candidates, plan } = await searchFoodPhotoCandidates(q, isCustom ? [] : formIngs, isCustom ? "" : category, isCustom);
-    const displayQuery = plan.queries[0] || q;
-    const imgEl = document.getElementById("f-image-url");
-    if (candidates.length && imgEl && !sanitizeImageUrl(imgEl.value)) {
-      imgEl.value = candidates[0].url;
-      updateFormImagePreview();
-    }
-    renderPhotoPicker(candidates, displayQuery, false);
-    if (!candidates.length) {
-      toast("No photo found — try Google ↗ to grab an image URL", true);
-    }
-  } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "✦ AI Photo"; }
   }
 };
 
@@ -878,7 +724,6 @@ export function applyFormSnapshot(snap) {
 
 window.openRecipeForm = function(id = null) {
   preAutofillSnapshot = null;
-  closePhotoPicker();
   document.getElementById("undo-autofill-btn")?.classList.add("hidden");
   document.getElementById("f-eb-p1").textContent = displayPersonName("p1");
   document.getElementById("f-eb-p2").textContent = displayPersonName("p2");
