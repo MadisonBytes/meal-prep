@@ -104,6 +104,15 @@ export function sanitizeUrl(u) {
   } catch (_) { return ""; }
 }
 
+export function sanitizeImageUrl(u) {
+  const s = String(u || "").trim();
+  if (!s) return "";
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(s)) {
+    return s;
+  }
+  return sanitizeUrl(s);
+}
+
 let personNameResolver = (pk) => (pk === "p1" ? "Person 1" : "Person 2");
 
 export function setPersonNameResolver(fn) {

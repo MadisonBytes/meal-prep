@@ -1,5 +1,5 @@
 import { AISLES, APPROX_GRAMS_PER_UNIT, CUSTOM_STAGE_PALETTE, MEAL_SLOTS, MEASURE_UNITS, PREP_STAGES, PREP_STAGE_KEYS, RECIPE_CATEGORIES } from "./config.js";
-import { sanitizeUrl } from "./utils.js";
+import { sanitizeImageUrl, sanitizeUrl } from "./utils.js";
 
 export function normalizeCustomStages(raw) {
   const list = Array.isArray(raw) ? raw : [];
@@ -241,7 +241,7 @@ export function hydrateRecipe(raw) {
     eatenBy,
     suggestedSideIds: Array.isArray(r.suggestedSideIds) ? r.suggestedSideIds.map(String) : [],
     servings,
-    imageUrl: sanitizeUrl(r.imageUrl || ""),
+    imageUrl: sanitizeImageUrl(r.imageUrl || ""),
     sourceUrl: sanitizeUrl(r.sourceUrl || ""),
     ingredients,
     totalCalories: Math.max(0, Number(r.totalCalories) || 0),
