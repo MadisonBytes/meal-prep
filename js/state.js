@@ -531,6 +531,11 @@ function buildPrintableDocument() {
 }
 
 window.triggerPrint = async function() {
+  // Prep Guide prints as a shareable sticky-notes-only PDF on all devices
+  if (app.tab === "portions" && typeof window.exportPrepGuidePdf === "function") {
+    return window.exportPrepGuidePdf();
+  }
+
   const isStandalone = Boolean(window.navigator.standalone) || Boolean(window.matchMedia?.("(display-mode: standalone)")?.matches);
   const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || "") || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
 

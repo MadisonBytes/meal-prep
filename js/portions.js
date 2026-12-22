@@ -1,11 +1,12 @@
 import { GROCERY_FILLER_WORDS, MEAL_SLOTS } from "./config.js";
 import { esc, toast } from "./utils.js";
-import { app, persist } from "./state.js";
+import { app, getActiveSession, persist } from "./state.js";
 import { getActiveBatchRange, renderScopeBar } from "./navigation.js";
 import { displayPersonName } from "./calendar.js";
 import { batchDemandForScope } from "./grocery.js";
 import { computeStageSchedule, formatDurationMin, formatRecipeIngredientAmount, getPrepStageMeta, renderSingleStickyNoteHtml, renderStageStickyNotesHtml, renderStagesViewHtml } from "./stages.js";
 import { refreshOpenRecipeDetail } from "./recipes.js";
+import { buildStickyNotesPdfBlob } from "./prep-pdf.js";
 
 /* =====================================================================
    PREP DAY & PORTION GUIDE
@@ -575,3 +576,150 @@ export function renderPortions() {
     contentEl.innerHTML = renderPerRecipeView(batches, scopeKey);
   }
 }
+
+/* =====================================================================
+   SHAREABLE STICKY-NOTES-ONLY PDF EXPORT (FOR PREP GUIDE PRINT)
+   ===================================================================== */
+function buildStickyNotePdfItem(item, ingMap, mult, recipeName) {
+  const meta = item.meta || getPrepStageMeta(item.station);
+  const linkedIngs = (Array.isArray(item.ingredientIds) ? item.ingredientIds : [])
+    .map(id => ingMap.get(id))
+    .filter(Boolean);
+
+  const formattedIngs = linkedIngs.map(ing => {
+    const amt = formatRecipeIngredientAmount(ing, mult);
+    return amt ? `${ing.name} (${amt})` : ing.name;
+  });
+
+  const rawInstr = String(item.instruction || "").trim().replace(/^\d+[.)]\s*/, "");
+  let fullStep = rawInstr;
+  let ingredientsText = "";
+
+  if (fullStep) {
+    if (formattedIngs.length) {
+      ingredientsText = formattedIngs.join(", ");
+    }
+  } else if (formattedIngs.length) {
+    fullStep = formattedIngs.join(", ");
+  } else {
+    fullStep = meta.label;
+  }
+
+  return {
+    stepNum: item.stepNum,
+    stationLabel: meta.label,
+    color: meta.color,
+    bg: meta.bg,
+    text: meta.text,
+    durationText: formatDurationMin(item.durationMin),
+    fullStep,
+    ingredientsText,
+    recipeName
+  };
+}
+
+function collectPrepStickyNotesForPdf() {
+  const batches = batchDemandForScope();
+  if (!batches.length) return [];
+
+  const mode = getPrepViewMode();
+  const allEntries = [];
+
+  batches.forEach(b => {
+    const r = b.recipe;
+    const srv = r.servings > 0 ? r.servings : 1;
+    const mult = b.batchMult || Math.max(1, Math.ceil((b.totalSrv / srv) - 1e-6));
+    const { stages } = buildBatchStagesWithPortionLabel(b);
+    const sched = computeStageSchedule(stages);
+    const ingMap = new Map((r.ingredients || []).filter(Boolean).map(i => [i.id, i]));
+
+    sched.items.forEach(item => {
+      allEntries.push({
+        masterKey: `${r.id}::${item.id}`,
+        recipeId: r.id,
+        recipeName: r.name,
+        mult,
+        item,
+        ingMap,
+        sig: mode === "batched" ? extractStageBatchSignature(item, r.ingredients) : null
+      });
+    });
+  });
+
+  if (mode !== "batched") {
+    return allEntries.map(e => buildStickyNotePdfItem(e.item, e.ingMap, e.mult, e.recipeName));
+  }
+
+  const bySig = new Map();
+  allEntries.forEach(entry => {
+    if (!entry.sig) return;
+    const k = entry.sig.batchKey;
+    if (!bySig.has(k)) bySig.set(k, []);
+    bySig.get(k).push(entry);
+  });
+
+  const ordered = [];
+  const batchedMasterKeys = new Set();
+
+  bySig.forEach(entries => {
+    const distinctRecipes = new Set(entries.map(e => e.recipeId));
+    if (distinctRecipes.size < 2) return;
+    entries.forEach(e => {
+      batchedMasterKeys.add(e.masterKey);
+      ordered.push(e);
+    });
+  });
+
+  allEntries.forEach(e => {
+    if (!batchedMasterKeys.has(e.masterKey)) ordered.push(e);
+  });
+
+  return ordered.map(e => buildStickyNotePdfItem(e.item, e.ingMap, e.mult, e.recipeName));
+}
+
+window.exportPrepGuidePdf = async function() {
+  const notes = collectPrepStickyNotesForPdf();
+  if (!notes.length) {
+    toast("No sticky notes to print in this session", true);
+    return;
+  }
+
+  const session = getActiveSession();
+  const slug = String(session?.name || "prep-guide")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "prep-guide";
+  const filename = `prep-sticky-notes-${slug}.pdf`;
+  const pdfBlob = buildStickyNotesPdfBlob(notes);
+
+  // 1. Native Share Sheet with real PDF file (iOS Safari / PWA, Android, macOS, etc.)
+  if (typeof navigator.share === "function" && typeof File === "function") {
+    try {
+      const pdfFile = new File([pdfBlob], filename, { type: "application/pdf" });
+      if (typeof navigator.canShare === "function" && navigator.canShare({ files: [pdfFile] })) {
+        await navigator.share({
+          title: "Prep Guide Sticky Notes",
+          files: [pdfFile]
+        });
+        return;
+      }
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+    }
+  }
+
+  // 2. Desktop / fallback: save the shareable PDF and open preview tab for quick printing
+  const url = URL.createObjectURL(pdfBlob);
+  try {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.open(url, "_blank");
+    toast("Sticky notes PDF ready");
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+};

@@ -755,6 +755,12 @@
   }
 
   #sec-portions .sticky-note-body {
-    -webkit-line-clamp: 4 !important;
+    display: block !important;
+    -webkit-line-clamp: unset !important;
+    overflow: visible !important;
+  }
+
+  #sec-portions .sticky-note-check {
+    display: none !important;
   }
 }
