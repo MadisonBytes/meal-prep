@@ -7,7 +7,7 @@ import { batchDemandForScope } from "./grocery.js";
 import { computeStageSchedule, formatDurationMin, formatRecipeIngredientAmount, renderSingleStickyNoteHtml, renderStageStickyNotesHtml, renderStagesViewHtml } from "./stages.js";
 import { refreshOpenRecipeDetail } from "./recipes.js";
 import { buildStickyNotesPdfBlob } from "./prep-pdf.js";
-import { buildBatchedKitchenWaves } from "./batch-waves.js";
+import { buildBatchedKitchenPlan, buildBatchedKitchenWaves } from "./batch-waves.js";
 
 /* =====================================================================
    PREP DAY & PORTION GUIDE
@@ -276,6 +276,8 @@ function renderPerRecipeView(batches, scopeKey) {
       </div>
     `;
   }).join("");
+
+  return `${rollupHtml}${wavesHtml}`;
 }
 
 /* =====================================================================
@@ -284,7 +286,7 @@ function renderPerRecipeView(batches, scopeKey) {
 function renderBatchedView(batches, scopeKey) {
   const checkedStages = ensurePrepPrefs().checkedByScope[scopeKey] || {};
   const checkedLabels = ensurePrepPrefs().checkedLabelsByScope[scopeKey] || {};
-  const waves = buildBatchedKitchenWaves(batches, buildBatchStagesWithPortionLabel);
+  const { waves, summary } = buildBatchedKitchenPlan(batches, buildBatchStagesWithPortionLabel);
 
   if (!waves.length) {
     return `
@@ -294,7 +296,29 @@ function renderBatchedView(batches, scopeKey) {
     `;
   }
 
-  return waves.map(wave => {
+  const allKeys = waves.flatMap(w => w.groups.flatMap(g => g.entries.map(e => e.masterKey)));
+  const totalDone = allKeys.filter(k => Boolean(checkedStages[k])).length;
+  const allComplete = allKeys.length > 0 && totalDone === allKeys.length;
+
+  const rollupHtml = `
+    <div class="ios-card prep-wave-rollup no-print">
+      <div class="prep-wave-rollup-main">
+        <div class="prep-wave-rollup-kicker">PREDICTED KITCHEN TIME</div>
+        <div class="prep-wave-rollup-time num">
+          <span>⏱ ~${formatDurationMin(summary.totalKitchenMin)}</span>
+          ${summary.slowCookerMin > 0 ? `<span class="prep-wave-rollup-slow">+ 🍲 ${formatDurationMin(summary.slowCookerMin)} slow cooker</span>` : ""}
+        </div>
+      </div>
+      <div class="prep-wave-rollup-pills">
+        <span class="cat-pill num">${summary.waveCount} wave${summary.waveCount === 1 ? "" : "s"}</span>
+        <span class="cat-pill num">${summary.recipeCount} recipe${summary.recipeCount === 1 ? "" : "s"}</span>
+        ${summary.timeSavedMin >= 5 ? `<span class="cat-pill num prep-wave-saved-pill">⚡ Saves ~${formatDurationMin(summary.timeSavedMin)}</span>` : ""}
+        <span class="cat-pill num ${allComplete ? "prep-done-pill" : ""}">${totalDone}/${allKeys.length} done</span>
+      </div>
+    </div>
+  `;
+
+  const wavesHtml = waves.map(wave => {
     const waveKeys = wave.groups.flatMap(g => g.entries.map(e => e.masterKey));
     const waveDone = waveKeys.filter(k => Boolean(checkedStages[k])).length;
     const waveAllDone = waveKeys.length > 0 && waveDone === waveKeys.length;
@@ -361,6 +385,8 @@ function renderBatchedView(batches, scopeKey) {
       </div>
     `;
   }).join("");
+
+  return `${rollupHtml}${wavesHtml}`;
 }
 
 /* =====================================================================

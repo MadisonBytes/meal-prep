@@ -7,7 +7,10 @@ import { computeStageSchedule, formatDurationMin, getPrepStageMeta } from "./sta
    - Wave 2: Cutting Board & Prep (Produce -> Raw Proteins -> Marinades/Sauces)
    - Wave 3+: Cooking Rounds (max 2 active burners + 1 passive burner,
               oven grouped by temp band, shared equipment grouped)
-   - Final Wave: Weigh, Portion & Label
+   - Clean-As-You-Go: Portion & Label each meal as soon as all its steps finish
+     so counters stay clear; slow-cooker meals portion when ready at the end.
+   - Rollup: Total predicted kitchen time across all waves (accounting for
+     Wave 1 running in parallel with Wave 2, plus separate slow-cooker note).
    ===================================================================== */
 
 export const MAX_ACTIVE_BURNERS = 2;
@@ -356,8 +359,14 @@ function buildTaskUnits(allEntries) {
 /* =====================================================================
    MAIN GUIDED WAVES BUILDER
    ===================================================================== */
-function compareByPriority(a, b) {
+function compareByPriority(a, b, remainingWorkByRecipe = null) {
   if (a.isMergedBatch !== b.isMergedBatch) return a.isMergedBatch ? -1 : 1;
+  // Favor finishing recipes that only have 1 work step left (clear counters sooner)
+  if (remainingWorkByRecipe) {
+    const aFinishes = a.entries.some(e => (remainingWorkByRecipe.get(e.recipeId) || 99) === 1);
+    const bFinishes = b.entries.some(e => (remainingWorkByRecipe.get(e.recipeId) || 99) === 1);
+    if (aFinishes !== bFinishes) return aFinishes ? -1 : 1;
+  }
   if (b.criticalPathMin !== a.criticalPathMin) return b.criticalPathMin - a.criticalPathMin;
   if (b.downstreamMin !== a.downstreamMin) return b.downstreamMin - a.downstreamMin;
   if (b.durationMin !== a.durationMin) return b.durationMin - a.durationMin;
@@ -379,7 +388,7 @@ function makeGroupCard({ id, title, subtitle = "", meta, badgeTexts = [], units 
   };
 }
 
-export function buildBatchedKitchenWaves(batches, buildStagesFn) {
+export function buildBatchedKitchenPlan(batches, buildStagesFn) {
   const allEntries = [];
 
   batches.forEach(b => {
@@ -415,7 +424,32 @@ export function buildBatchedKitchenWaves(batches, buildStagesFn) {
   const portionUnits = units.filter(u => u.station === "portion_label");
   const workUnits = units.filter(u => u.station !== "portion_label");
 
+  // Track which recipes have a slow_cooker step (they finish much later, so portion at the end)
+  const slowCookerRecipeIds = new Set();
+  workUnits.forEach(u => {
+    if (u.station === "slow_cooker") {
+      u.entries.forEach(e => slowCookerRecipeIds.add(e.recipeId));
+    }
+  });
+
+  // Track work units per recipe so we know the exact wave when a recipe finishes
+  const recipeWorkUnitIds = new Map();
+  workUnits.forEach(u => {
+    u.entries.forEach(e => {
+      if (!recipeWorkUnitIds.has(e.recipeId)) recipeWorkUnitIds.set(e.recipeId, new Set());
+      recipeWorkUnitIds.get(e.recipeId).add(u.unitId);
+    });
+  });
+
+  const portionUnitByRecipeId = new Map();
+  portionUnits.forEach(u => {
+    const rid = u.entries[0]?.recipeId;
+    if (rid) portionUnitByRecipeId.set(rid, u);
+  });
+
   const scheduled = new Set();
+  const portionedRecipes = new Set();
+
   const isReady = (u) => {
     for (const d of u.depUnitIds) {
       if (!scheduled.has(d)) return false;
@@ -423,7 +457,54 @@ export function buildBatchedKitchenWaves(batches, buildStagesFn) {
     return true;
   };
 
+  const getRemainingWorkByRecipe = () => {
+    const map = new Map();
+    recipeWorkUnitIds.forEach((uSet, rid) => {
+      let rem = 0;
+      uSet.forEach(uid => { if (!scheduled.has(uid)) rem++; });
+      map.set(rid, rem);
+    });
+    return map;
+  };
+
+  // Collect portion cards for recipes whose work steps are now 100% scheduled
+  const collectNewlyFinishedPortions = ({ allowSlowCooker = false } = {}) => {
+    const readyPortions = [];
+    portionUnitByRecipeId.forEach((pUnit, rid) => {
+      if (portionedRecipes.has(rid)) return;
+      if (!allowSlowCooker && slowCookerRecipeIds.has(rid)) return;
+      const reqUnits = recipeWorkUnitIds.get(rid);
+      if (!reqUnits || reqUnits.size === 0) return; // 0-work-step recipes go in final wave
+      let allDone = true;
+      reqUnits.forEach(uid => { if (!scheduled.has(uid)) allDone = false; });
+      if (allDone) {
+        portionedRecipes.add(rid);
+        readyPortions.push(pUnit);
+      }
+    });
+    return readyPortions;
+  };
+
+  const makePortionGroupCard = (pUnits, id, title = "Portion & Clear Counter") => {
+    const entries = pUnits.flatMap(u => u.entries);
+    const totalContainers = entries.reduce((sum, e) => sum + (e.item.portionLabels?.length || 0), 0);
+    return {
+      card: makeGroupCard({
+        id,
+        title,
+        subtitle: `${pUnits.length} meal${pUnits.length === 1 ? "" : "s"} finished — weigh, pack & clear pans now.`,
+        meta: getPrepStageMeta("portion_label"),
+        entries
+      }),
+      totalContainers,
+      portionMin: entries.reduce((sum, e) => sum + (e.item.durationMin || 0), 0)
+    };
+  };
+
   const waves = [];
+  let wave1NonSlowMin = 0;
+  let wave1SlowCookerMin = 0;
+  let wave2EstMin = 0;
 
   /* -----------------------------------------------------------------
      WAVE 1: START FIRST (PASSIVE / LONG NO-DEP COOKS)
@@ -436,7 +517,7 @@ export function buildBatchedKitchenWaves(batches, buildStagesFn) {
       (u.station === "stove" && u.isPassiveStove) ||
       (u.station === "oven" && u.durationMin >= 15)
     )
-  ).sort(compareByPriority);
+  ).sort((a, b) => compareByPriority(a, b));
 
   const wave1Picked = [];
   let w1PassiveBurners = 0;
@@ -469,12 +550,18 @@ export function buildBatchedKitchenWaves(batches, buildStagesFn) {
     if (w1OvenTrays > 0) badges.push(`♨️ Oven${w1OvenTemp ? ` ${w1OvenTemp}°F` : ""}`);
     if (wave1Picked.some(u => u.station === "slow_cooker")) badges.push("🍲 Slow Cooker");
 
+    const nonSlow = wave1Picked.filter(u => u.station !== "slow_cooker");
+    const slowOnly = wave1Picked.filter(u => u.station === "slow_cooker");
+    wave1NonSlowMin = nonSlow.length ? Math.max(...nonSlow.map(u => u.durationMin)) : 0;
+    wave1SlowCookerMin = slowOnly.length ? Math.max(...slowOnly.map(u => u.durationMin)) : 0;
+
     waves.push({
       id: "wave_start_first",
       phaseTitle: "Start First — Passive & Long Cooks",
       subtitle: "Kick these off first so they cook in the background while you prep.",
       badges,
-      estMin: Math.max(...wave1Picked.map(u => u.durationMin), 0),
+      estMin: wave1NonSlowMin || wave1SlowCookerMin,
+      isPassiveWave: true,
       groups
     });
   }
@@ -484,11 +571,12 @@ export function buildBatchedKitchenWaves(batches, buildStagesFn) {
      1. Cut: Produce & Clean Board (sorted by downstream cooking time)
      2. Cut: Raw Proteins (all Meat & Poultry together before washing board)
      3. Prep Sauces, Marinades & Blender steps ready before cooking
+     4. Portion any no-cook / Wave-1-only meals that are now finished
      ----------------------------------------------------------------- */
   const readyForPrep = workUnits.filter(u => !scheduled.has(u.unitId) && isReady(u));
-  const produceCuts = readyForPrep.filter(u => u.station === "cut" && u.cutKind !== "protein").sort(compareByPriority);
-  const proteinCuts = readyForPrep.filter(u => u.station === "cut" && u.cutKind === "protein").sort(compareByPriority);
-  const prepMixes = readyForPrep.filter(u => (u.station === "mix" || u.station === "blend") && (u.isPrepSauce || u.unblocksCook)).sort(compareByPriority);
+  const produceCuts = readyForPrep.filter(u => u.station === "cut" && u.cutKind !== "protein").sort((a, b) => compareByPriority(a, b));
+  const proteinCuts = readyForPrep.filter(u => u.station === "cut" && u.cutKind === "protein").sort((a, b) => compareByPriority(a, b));
+  const prepMixes = readyForPrep.filter(u => (u.station === "mix" || u.station === "blend") && (u.isPrepSauce || u.unblocksCook)).sort((a, b) => compareByPriority(a, b));
 
   const wave2Picked = [...produceCuts, ...proteinCuts, ...prepMixes];
   if (wave2Picked.length) {
@@ -549,28 +637,52 @@ export function buildBatchedKitchenWaves(batches, buildStagesFn) {
     if (proteinCuts.length) prepBadges.push(`🥩 ${proteinCuts.length} protein`);
     if (prepMixes.length) prepBadges.push(`🥣 ${prepMixes.length} sauce/mix`);
 
+    // Portion any no-cook (or Wave-1-only non-slow-cooker) meals now finished
+    let portionExtraMin = 0;
+    const finishedAfterPrep = collectNewlyFinishedPortions({ allowSlowCooker: false });
+    if (finishedAfterPrep.length) {
+      const p = makePortionGroupCard(finishedAfterPrep, "w2_portion_clear");
+      groups.push(p.card);
+      portionExtraMin = p.portionMin;
+      prepBadges.push(`🏷️ Clear ${finishedAfterPrep.length} meal${finishedAfterPrep.length === 1 ? "" : "s"}`);
+    }
+
+    wave2EstMin = wave2Picked.reduce((sum, u) => sum + u.durationMin, 0) + portionExtraMin;
+
     waves.push({
       id: "wave_prep",
       phaseTitle: "Cutting Board & Active Prep",
       subtitle: "Produce before raw proteins, prioritizing steps that unblock cooking.",
       badges: prepBadges,
-      estMin: wave2Picked.reduce((sum, u) => sum + u.durationMin, 0),
+      estMin: wave2EstMin,
       groups
     });
+  } else if (wave1Picked.length) {
+    // If there was no Wave 2 prep, check if any Wave 1 non-slow-cooker meals are ready to portion
+    const finishedW1 = collectNewlyFinishedPortions({ allowSlowCooker: false });
+    if (finishedW1.length) {
+      const p = makePortionGroupCard(finishedW1, "w1_portion_clear");
+      waves[waves.length - 1].groups.push(p.card);
+      waves[waves.length - 1].badges.push(`🏷️ Clear ${finishedW1.length} meal${finishedW1.length === 1 ? "" : "s"}`);
+      wave1NonSlowMin += p.portionMin;
+      waves[waves.length - 1].estMin = wave1NonSlowMin || wave1SlowCookerMin;
+    }
   }
 
   /* -----------------------------------------------------------------
      WAVE 3+: COOKING ROUNDS (BURNER & OVEN CONSTRAINED)
-     Max 2 active burners (+ 1 passive burner), 1 oven temp band (<=2 trays)
+     Max 2 active burners (+ 1 passive burner), 1 oven temp band (<=2 trays).
+     As each meal finishes, portion it at the end of that round to clear pans!
      ----------------------------------------------------------------- */
   let cookRoundNum = 0;
+  let cookRoundsTotalMin = 0;
   const maxSafetyRounds = workUnits.length + 5;
 
   while (scheduled.size < workUnits.length && cookRoundNum < maxSafetyRounds) {
-    let ready = workUnits.filter(u => !scheduled.has(u.unitId) && isReady(u)).sort(compareByPriority);
+    const remByRecipe = getRemainingWorkByRecipe();
+    let ready = workUnits.filter(u => !scheduled.has(u.unitId) && isReady(u)).sort((a, b) => compareByPriority(a, b, remByRecipe));
     if (!ready.length) {
-      // Fallback: if anything remains unready due to odd data, pick remaining unscheduled
-      ready = workUnits.filter(u => !scheduled.has(u.unitId)).sort(compareByPriority);
+      ready = workUnits.filter(u => !scheduled.has(u.unitId)).sort((a, b) => compareByPriority(a, b, remByRecipe));
     }
 
     cookRoundNum++;
@@ -615,7 +727,6 @@ export function buildBatchedKitchenWaves(batches, buildStagesFn) {
       }
     }
 
-    // Guarantee forward progress
     if (!roundPicked.length && ready.length) {
       roundPicked.push(ready[0]);
     }
@@ -630,49 +741,94 @@ export function buildBatchedKitchenWaves(batches, buildStagesFn) {
 
     const groups = buildWaveGroups(roundPicked, `cook_${cookRoundNum}`, { ovenTempF });
 
+    // Portion & clear any meals that just finished in this round!
+    let roundPortionMin = 0;
+    const finishedNow = collectNewlyFinishedPortions({ allowSlowCooker: false });
+    if (finishedNow.length) {
+      const p = makePortionGroupCard(finishedNow, `cook_${cookRoundNum}_portion_clear`);
+      groups.push(p.card);
+      roundPortionMin = p.portionMin;
+      badges.push(`🏷️ Portion ${finishedNow.length} meal${finishedNow.length === 1 ? "" : "s"}`);
+    }
+
+    const cookMin = Math.max(...roundPicked.map(u => u.durationMin), 0);
+    const roundEstMin = cookMin + roundPortionMin;
+    cookRoundsTotalMin += roundEstMin;
+
     waves.push({
       id: `wave_cook_${cookRoundNum}`,
       phaseTitle: hasCook ? `Cook Round ${cookRoundNum}` : `Finish & Assembly`,
       subtitle: hasCook
-        ? (cookRoundNum === 1
-          ? "Uses at most 2 active burners so everything stays easy to watch."
-          : "Start once burners or oven space free up from the previous round.")
-        : "Final mixing, blending, or slicing before portioning.",
+        ? (finishedNow.length
+          ? "Max 2 active burners — portion finished meals at the end of this round to clear pans."
+          : (cookRoundNum === 1
+            ? "Uses at most 2 active burners so everything stays easy to watch."
+            : "Start once burners or oven space free up from the previous round."))
+        : "Final mixing, blending, or slicing, then pack finished meals.",
       badges,
-      estMin: Math.max(...roundPicked.map(u => u.durationMin), 0),
+      estMin: roundEstMin,
       groups
     });
   }
 
   /* -----------------------------------------------------------------
-     FINAL WAVE: WEIGH, PORTION & LABEL
+     FINAL WAVE: REMAINING PORTION & LABEL (SLOW COOKER / 0-STEP MEALS)
      ----------------------------------------------------------------- */
-  if (portionUnits.length) {
-    const entries = portionUnits.flatMap(u => u.entries);
-    const totalContainers = entries.reduce((sum, e) => sum + (e.item.portionLabels?.length || 0), 0);
+  const remainingPortions = portionUnits.filter(u => !portionedRecipes.has(u.entries[0]?.recipeId));
+  let finalWaveMin = 0;
+
+  if (remainingPortions.length) {
+    const hasSlow = remainingPortions.some(u => slowCookerRecipeIds.has(u.entries[0]?.recipeId));
+    const p = makePortionGroupCard(
+      remainingPortions,
+      "w_final_portion",
+      hasSlow ? "When Slow Cooker Finishes — Portion & Label" : "Final Portion & Label"
+    );
+    finalWaveMin = p.portionMin;
     waves.push({
       id: "wave_portion",
-      phaseTitle: "Weigh, Portion & Label",
-      subtitle: "Bring out the food scale, containers & labels once and pack everything.",
-      badges: totalContainers > 0 ? [`🏷️ ${totalContainers} container${totalContainers === 1 ? "" : "s"}`] : [],
-      estMin: entries.reduce((sum, e) => sum + (e.item.durationMin || 0), 0),
-      groups: [
-        makeGroupCard({
-          id: "w_final_portion",
-          title: "Scale & Container Station",
-          meta: getPrepStageMeta("portion_label"),
-          entries
-        })
-      ]
+      phaseTitle: hasSlow ? "When Slow Cooker Finishes" : "Final Portion & Label",
+      subtitle: hasSlow
+        ? "Pack slow-cooker meals once they finish cooking."
+        : "Pack remaining containers.",
+      badges: p.totalContainers > 0 ? [`🏷️ ${p.totalContainers} container${p.totalContainers === 1 ? "" : "s"}`] : [],
+      estMin: finalWaveMin,
+      groups: [p.card]
     });
   }
 
-  // Assign sequential Wave 1..N numbering
-  return waves.map((w, idx) => ({
+  // Total predicted kitchen time:
+  // Wave 1 non-slow-cooker passive cooks overlap with Wave 2 active prep.
+  const prepAndStartMin = Math.max(wave1NonSlowMin, wave2EstMin);
+  const totalKitchenMin = prepAndStartMin + cookRoundsTotalMin + finalWaveMin;
+  const sequentialSumMin = allEntries.reduce((sum, e) => sum + (e.item.durationMin || 0), 0);
+  const nonSlowSequentialMin = allEntries
+    .filter(e => e.item.station !== "slow_cooker")
+    .reduce((sum, e) => sum + (e.item.durationMin || 0), 0);
+  const timeSavedMin = Math.max(0, nonSlowSequentialMin - totalKitchenMin);
+
+  const numberedWaves = waves.map((w, idx) => ({
     ...w,
     waveNum: idx + 1,
     totalWaves: waves.length
   }));
+
+  return {
+    waves: numberedWaves,
+    summary: {
+      totalKitchenMin,
+      slowCookerMin: wave1SlowCookerMin,
+      sequentialSumMin,
+      timeSavedMin,
+      waveCount: numberedWaves.length,
+      totalSteps: allEntries.length,
+      recipeCount: batches.length
+    }
+  };
+}
+
+export function buildBatchedKitchenWaves(batches, buildStagesFn) {
+  return buildBatchedKitchenPlan(batches, buildStagesFn).waves;
 }
 
 /* =====================================================================

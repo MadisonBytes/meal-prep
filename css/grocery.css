@@ -737,6 +737,58 @@
   padding-bottom: 6px;
 }
 
+.prep-wave-rollup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+}
+
+.prep-wave-rollup-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.prep-wave-rollup-kicker {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.prep-wave-rollup-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.prep-wave-rollup-slow {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0d9488;
+}
+
+.prep-wave-rollup-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.prep-wave-saved-pill {
+  background: rgba(16, 185, 129, 0.12) !important;
+  color: #047857 !important;
+}
+
 .prep-wave-section.is-wave-done .prep-wave-title {
   color: var(--text-muted);
 }
@@ -871,6 +923,7 @@
   }
 
   #sec-portions .prep-card-header,
+  #sec-portions .prep-wave-rollup,
   #sec-portions .prep-wave-header,
   #sec-portions .prep-batch-group-head,
   #sec-portions .prep-batch-section-title,
