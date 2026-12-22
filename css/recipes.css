@@ -5,17 +5,25 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .recipes-search-row {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .recipes-action-row {
   display: flex;
   gap: 8px;
+  min-width: 0;
+}
+
+.recipes-action-row .btn {
+  min-width: 0;
 }
 
 .recipe-card {
@@ -28,8 +36,14 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 11px;
+  min-width: 0;
+  max-width: 100%;
   cursor: pointer;
   transition: transform 0.12s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.recipe-card > div {
+  min-width: 0;
 }
 
 .recipe-card:active {
@@ -52,6 +66,7 @@
   font-weight: 800;
   letter-spacing: -0.015em;
   line-height: 1.25;
+  overflow-wrap: break-word;
 }
 
 .recipe-card-ings {
@@ -61,6 +76,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .recipe-card-actions {
@@ -86,7 +102,7 @@
 
 .portion-strip {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   background: var(--bg-grouped);
   border-radius: var(--r-md);
@@ -267,7 +283,7 @@
 
 .editor-two-col {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -378,7 +394,7 @@
 
 .ing-measure-row {
   display: grid;
-  grid-template-columns: 0.8fr 0.95fr 1.35fr;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 0.95fr) minmax(0, 1.35fr);
   gap: 6px;
 }
 
