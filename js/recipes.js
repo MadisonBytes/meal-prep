@@ -1,6 +1,6 @@
-import { AISLES, APPROX_GRAMS_PER_UNIT, CUSTOM_STAGE_ICONS, CUSTOM_STAGE_PALETTE, MEASURE_UNITS, RECIPE_CATEGORIES } from "./config.js";
+import { AISLES, APPROX_GRAMS_PER_UNIT, CUSTOM_STAGE_ICONS, CUSTOM_STAGE_PALETTE, MEAL_SLOTS, MEASURE_UNITS, RECIPE_CATEGORIES } from "./config.js";
 import { confirmAction, esc, openSheet, renderMiniMacroBarHtml, renderPersonDotsBadge, sanitizeImageUrl, sanitizeUrl, toast } from "./utils.js";
-import { hydrateRecipe } from "./models.js";
+import { getPersonSlotList, hydrateRecipe, isMultiSlot } from "./models.js";
 import { app, getGeminiKey, persist } from "./state.js";
 import { updateRecipeBadge } from "./navigation.js";
 import { displayPersonName } from "./calendar.js";
@@ -1770,6 +1770,52 @@ window.saveRecipeForm = function() {
   toast(`Saved "${name}"`);
 };
 
+function removeRecipeFromAllPlans(recipeId) {
+  (app.sessions || []).forEach(sess => {
+    const days = sess?.days;
+    if (!days || typeof days !== "object") return;
+    Object.values(days).forEach(rec => {
+      if (!rec || typeof rec !== "object") return;
+      MEAL_SLOTS.forEach(slot => {
+        const cell = rec[slot];
+        if (!cell) return;
+        ["p1", "p2"].forEach(pk => {
+          if (isMultiSlot(slot)) {
+            const arr = getPersonSlotList(cell, pk, slot)
+              .filter(e => e?.recipeId && e.recipeId !== recipeId)
+              .map(e => ({
+                ...e,
+                sides: Array.isArray(e.sides) ? e.sides.filter(s => s?.recipeId !== recipeId) : []
+              }));
+            cell[pk] = arr.length ? arr : [null];
+          } else {
+            const e = cell[pk];
+            if (!e?.recipeId) return;
+            if (e.recipeId === recipeId) {
+              cell[pk] = null;
+            } else if (Array.isArray(e.sides) && e.sides.some(s => s?.recipeId === recipeId)) {
+              e.sides = e.sides.filter(s => s?.recipeId !== recipeId);
+            }
+          }
+        });
+      });
+    });
+  });
+
+  Object.values(app.prepPrefs?.checkedByScope || {}).forEach(map => {
+    if (!map || typeof map !== "object") return;
+    Object.keys(map).forEach(k => {
+      if (k.startsWith(`${recipeId}::`)) delete map[k];
+    });
+  });
+  Object.values(app.prepPrefs?.checkedLabelsByScope || {}).forEach(map => {
+    if (!map || typeof map !== "object") return;
+    Object.keys(map).forEach(k => {
+      if (k.startsWith(`${recipeId}__`)) delete map[k];
+    });
+  });
+}
+
 window.deleteRecipe = function(e, id) {
   if (e) e.stopPropagation();
   const r = app.recipes.find(x => x && x.id === id);
@@ -1781,6 +1827,7 @@ window.deleteRecipe = function(e, id) {
       }
       return x;
     });
+    removeRecipeFromAllPlans(id);
     persist();
     renderRecipes();
     toast("Deleted recipe");

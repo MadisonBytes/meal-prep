@@ -2,7 +2,7 @@ import { DAY_NAMES, MEAL_SLOTS, SLOT_CALORIE_WEIGHTS } from "./config.js";
 import { closeSheet, confirmAction, esc, openSheet, renderMiniMacroBarHtml, setPersonNameResolver, toast } from "./utils.js";
 import { addDaysIso, addMonthsYm, currentMondayIso, formatHumanDate, formatMonthLabel, formatSessionDurationBadge, formatSessionRange, getDowIndex, getMondayIso, getSessionDates, getWeekDates, parseIsoDate, toYearMonth, todayIso } from "./dates.js";
 import { emptyDayRecord, getPersonSlotList, hydrateRecipe, isMultiSlot } from "./models.js";
-import { app, createSessionRecord, getActiveSession, getActiveSessionDates, persist } from "./state.js";
+import { app, cleanupSessionScopedData, createSessionRecord, getActiveSession, getActiveSessionDates, getActiveSessionDays, getSessionDays, persist } from "./state.js";
 import { renderCurrentTab } from "./navigation.js";
 
 /* =====================================================================
@@ -40,8 +40,8 @@ function macrosForEntryWithSides(entry) {
   return m;
 }
 
-export function dayTotals(iso) {
-  const rec = app.days?.[iso] || {};
+export function dayTotals(iso, daysMap = getActiveSessionDays()) {
+  const rec = daysMap?.[iso] || {};
   const out = { p1: { calories: 0, protein: 0, carbs: 0, fat: 0 }, p2: { calories: 0, protein: 0, carbs: 0, fat: 0 } };
   MEAL_SLOTS.forEach(s => {
     ["p1", "p2"].forEach(pk => {
@@ -59,10 +59,13 @@ export function dayTotals(iso) {
   return out;
 }
 
-function countSessionMeals(dates) {
+function countSessionMeals(session) {
+  if (!session) return 0;
+  const dates = getSessionDates(session.startDate, session.endDate);
+  const daysMap = getSessionDays(session);
   let count = 0;
   dates.forEach(iso => {
-    const rec = app.days?.[iso];
+    const rec = daysMap?.[iso];
     if (!rec) return;
     MEAL_SLOTS.forEach(s => {
       ["p1", "p2"].forEach(pk => {
@@ -84,9 +87,10 @@ function formatPortionShort(val) {
    SESSION BAR & CALORIE SUMMARY
    ===================================================================== */
 function countLockedInSession(dates) {
+  const days = getActiveSessionDays();
   let count = 0;
   dates.forEach(iso => {
-    const rec = app.days?.[iso];
+    const rec = days?.[iso];
     if (!rec) return;
     MEAL_SLOTS.forEach(s => {
       ["p1", "p2"].forEach(pk => {
@@ -246,7 +250,7 @@ function baseMacrosForEntryWithSides(entry) {
 }
 
 function buildDayMealRows(iso) {
-  const rec = app.days?.[iso] || {};
+  const rec = getActiveSessionDays()?.[iso] || {};
   const rows = [];
 
   MEAL_SLOTS.forEach(slot => {
@@ -563,8 +567,7 @@ function renderSessionManagerBody() {
     <div class="stack" style="gap:8px;">
       ${sorted.map(s => {
         const isActive = s.id === active.id;
-        const dates = getSessionDates(s.startDate, s.endDate);
-        const mealCount = countSessionMeals(dates);
+        const mealCount = countSessionMeals(s);
         const range = formatSessionRange(s.startDate, s.endDate, true);
         const durBadge = formatSessionDurationBadge(s.startDate, s.endDate);
         return `
@@ -731,9 +734,11 @@ window.deleteSession = function(sessionId) {
   if (!target) return;
   confirmAction(
     "Delete Meal Plan?",
-    `Remove "${target.name}" from your plans list? Your scheduled meals on those dates will stay saved.`,
+    `Delete "${target.name}" along with its scheduled meals, grocery progress, and prep progress? Other meal plans won't be affected.`,
     () => {
       app.sessions = app.sessions.filter(s => s.id !== sessionId);
+      cleanupSessionScopedData(sessionId);
+      if (sessionFormMode?.id === sessionId) sessionFormMode = null;
       if (app.activeSessionId === sessionId) {
         const next = app.sessions[0];
         app.activeSessionId = next.id;
@@ -745,7 +750,7 @@ window.deleteSession = function(sessionId) {
       persist();
       renderSessionManagerBody();
       renderCurrentTab();
-      toast("Plan removed");
+      toast("Plan deleted");
     }
   );
 };
@@ -774,8 +779,9 @@ export function balancePortionsForDates(dates) {
     byRecipe.get(recipeId).push(occ);
   };
 
+  const days = getActiveSessionDays();
   dates.forEach(iso => {
-    const dayRec = app.days?.[iso];
+    const dayRec = days?.[iso];
     if (!dayRec) return;
 
     ["p1", "p2"].forEach(pk => {
@@ -1013,7 +1019,7 @@ window.toggleMealRowLock = function(e, iso, slot, items) {
   if (e) e.stopPropagation();
   const list = Array.isArray(items) ? items : [];
   if (!list.length) return;
-  const rec = app.days?.[iso]?.[slot];
+  const rec = getActiveSessionDays()?.[iso]?.[slot];
   if (!rec) return;
 
   const entries = list.map(({ pk, idx }) => {
@@ -1033,9 +1039,10 @@ window.toggleMealRowLock = function(e, iso, slot, items) {
 
 window.unlockAllSessionMeals = function() {
   const dates = getActiveSessionDates();
+  const days = getActiveSessionDays();
   let unlocked = 0;
   dates.forEach(iso => {
-    const rec = app.days?.[iso];
+    const rec = days?.[iso];
     if (!rec) return;
     MEAL_SLOTS.forEach(s => {
       ["p1", "p2"].forEach(pk => {
@@ -1058,10 +1065,11 @@ window.unlockAllSessionMeals = function() {
    SIDE ATTACHMENT & PORTION CONTROLS ON CALENDAR
    ===================================================================== */
 window.attachSideToSlot = function(iso, slot, pk, idx, sideRecipeId) {
-  if (!app.days[iso]) app.days[iso] = emptyDayRecord();
+  const days = getActiveSessionDays();
+  if (!days[iso]) days[iso] = emptyDayRecord();
   const entry = isMultiSlot(slot)
-    ? getPersonSlotList(app.days[iso][slot], pk, slot)[idx]
-    : app.days[iso][slot][pk];
+    ? getPersonSlotList(days[iso][slot], pk, slot)[idx]
+    : days[iso][slot][pk];
   if (!entry?.recipeId) return;
   if (!Array.isArray(entry.sides)) entry.sides = [];
   entry.sides.push({ recipeId: sideRecipeId, portions: 1 });
@@ -1071,9 +1079,10 @@ window.attachSideToSlot = function(iso, slot, pk, idx, sideRecipeId) {
 };
 
 window.removeSideFromSlot = function(iso, slot, pk, idx, sideIdx) {
+  const days = getActiveSessionDays();
   const entry = isMultiSlot(slot)
-    ? getPersonSlotList(app.days?.[iso]?.[slot], pk, slot)[idx]
-    : app.days?.[iso]?.[slot]?.[pk];
+    ? getPersonSlotList(days?.[iso]?.[slot], pk, slot)[idx]
+    : days?.[iso]?.[slot]?.[pk];
   if (!entry?.sides) return;
   entry.sides.splice(sideIdx, 1);
   if (app.autoFit) balanceWeekForIso(iso);
@@ -1082,9 +1091,10 @@ window.removeSideFromSlot = function(iso, slot, pk, idx, sideIdx) {
 };
 
 window.stepSidePortions = function(iso, slot, pk, idx, sideIdx, delta) {
+  const days = getActiveSessionDays();
   const entry = isMultiSlot(slot)
-    ? getPersonSlotList(app.days?.[iso]?.[slot], pk, slot)[idx]
-    : app.days?.[iso]?.[slot]?.[pk];
+    ? getPersonSlotList(days?.[iso]?.[slot], pk, slot)[idx]
+    : days?.[iso]?.[slot]?.[pk];
   const side = entry?.sides?.[sideIdx];
   if (!side) return;
   side.portions = Math.max(0.25, Math.min(20, Math.round(((Number(side.portions) || 1) + delta) * 4) / 4));
@@ -1093,9 +1103,10 @@ window.stepSidePortions = function(iso, slot, pk, idx, sideIdx, delta) {
 };
 
 window.setSidePortions = function(iso, slot, pk, idx, sideIdx, val) {
+  const days = getActiveSessionDays();
   const entry = isMultiSlot(slot)
-    ? getPersonSlotList(app.days?.[iso]?.[slot], pk, slot)[idx]
-    : app.days?.[iso]?.[slot]?.[pk];
+    ? getPersonSlotList(days?.[iso]?.[slot], pk, slot)[idx]
+    : days?.[iso]?.[slot]?.[pk];
   const side = entry?.sides?.[sideIdx];
   if (!side) return;
   side.portions = (Number(val) > 0) ? Number(val) : 1;

@@ -2,7 +2,7 @@ import { DAY_NAMES, MEAL_SLOTS } from "./config.js";
 import { esc, openSheet, toast } from "./utils.js";
 import { addDaysIso, addMonthsYm, currentMondayIso, formatHumanDate, formatMonthLabel, getMondayIso, getMonthDates, getWeekDates, toYearMonth, todayIso } from "./dates.js";
 import { emptyDayRecord, getPersonSlotList } from "./models.js";
-import { app, persist } from "./state.js";
+import { app, getActiveSessionDays, persist } from "./state.js";
 import { displayPersonName, renderPlanner } from "./calendar.js";
 
 /* =====================================================================
@@ -46,7 +46,7 @@ window.setCopyMode = function(m) {
 };
 
 function formatDayMealsList(iso) {
-  const rec = app.days?.[iso] || {};
+  const rec = getActiveSessionDays()?.[iso] || {};
   const p1n = displayPersonName("p1"), p2n = displayPersonName("p2");
   const lines = [];
   MEAL_SLOTS.forEach(s => {
@@ -142,12 +142,13 @@ window.renderCopyDialog = function() {
 };
 
 window.executeCopyDialog = function() {
+  const days = getActiveSessionDays();
   if (copyCtx.mode === "day") {
     if (!copyCtx.fromDay || !copyCtx.toDay) return toast("Pick both From and To days", true);
-    if (!app.days[copyCtx.fromDay]) app.days[copyCtx.fromDay] = emptyDayRecord();
-    if (!app.days[copyCtx.toDay]) app.days[copyCtx.toDay] = emptyDayRecord();
+    if (!days[copyCtx.fromDay]) days[copyCtx.fromDay] = emptyDayRecord();
+    if (!days[copyCtx.toDay]) days[copyCtx.toDay] = emptyDayRecord();
     MEAL_SLOTS.forEach(s => {
-      app.days[copyCtx.toDay][s] = JSON.parse(JSON.stringify(app.days[copyCtx.fromDay][s]));
+      days[copyCtx.toDay][s] = JSON.parse(JSON.stringify(days[copyCtx.fromDay][s]));
     });
     app.activeWeekStart = getMondayIso(copyCtx.toDay);
     app.selectedDayIso = copyCtx.toDay;
@@ -163,10 +164,10 @@ window.executeCopyDialog = function() {
     const dstDates = getWeekDates(getMondayIso(copyCtx.toWeek));
     srcDates.forEach((sIso, idx) => {
       const dIso = dstDates[idx];
-      if (!app.days[sIso]) app.days[sIso] = emptyDayRecord();
-      if (!app.days[dIso]) app.days[dIso] = emptyDayRecord();
+      if (!days[sIso]) days[sIso] = emptyDayRecord();
+      if (!days[dIso]) days[dIso] = emptyDayRecord();
       MEAL_SLOTS.forEach(s => {
-        app.days[dIso][s] = JSON.parse(JSON.stringify(app.days[sIso][s]));
+        days[dIso][s] = JSON.parse(JSON.stringify(days[sIso][s]));
       });
     });
     app.activeWeekStart = dstDates[0];
@@ -184,10 +185,10 @@ window.executeCopyDialog = function() {
   for (let i = 0; i < count; i++) {
     const sIso = srcDates[i];
     const dIso = dstDates[i];
-    if (!app.days[sIso]) continue;
-    if (!app.days[dIso]) app.days[dIso] = emptyDayRecord();
+    if (!days[sIso]) continue;
+    if (!days[dIso]) days[dIso] = emptyDayRecord();
     MEAL_SLOTS.forEach(s => {
-      app.days[dIso][s] = JSON.parse(JSON.stringify(app.days[sIso][s]));
+      days[dIso][s] = JSON.parse(JSON.stringify(days[sIso][s]));
     });
   }
   app.activeWeekStart = getMondayIso(dstDates[0]);

@@ -17,7 +17,17 @@ let cloudConnected = false;
 let hasPendingLocalSave = false;
 let lastSyncError = "";
 
-export function createSessionRecord({ id, name, startDate, endDate, weeks = 1 } = {}) {
+function sanitizeDaysMap(rawDays) {
+  const out = {};
+  if (rawDays && typeof rawDays === "object") {
+    Object.entries(rawDays).forEach(([iso, rec]) => {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) out[iso] = sanitizeDayRecord(rec);
+    });
+  }
+  return out;
+}
+
+export function createSessionRecord({ id, name, startDate, endDate, weeks = 1, days } = {}) {
   const s = /^\d{4}-\d{2}-\d{2}$/.test(String(startDate || "")) ? String(startDate) : currentMondayIso;
   let e = /^\d{4}-\d{2}-\d{2}$/.test(String(endDate || "")) ? String(endDate) : "";
   if (!e) {
@@ -33,22 +43,54 @@ export function createSessionRecord({ id, name, startDate, endDate, weeks = 1 } 
     name: cleanName,
     startDate: s,
     endDate: e,
-    weeks: derivedWeeks
+    weeks: derivedWeeks,
+    days: sanitizeDaysMap(days)
   };
 }
 
-function defaultSessions(fallbackMon = currentMondayIso) {
-  const mon = getMondayIso(fallbackMon || currentMondayIso);
-  return [createSessionRecord({ id: `sess_default_${mon}`, startDate: mon, endDate: addDaysIso(mon, 6) })];
+function pickLegacyDaysForSession(session, legacyDays) {
+  if (!legacyDays || !Object.keys(legacyDays).length) return {};
+  const picked = {};
+  getSessionDates(session.startDate, session.endDate).forEach(iso => {
+    if (legacyDays[iso]) picked[iso] = sanitizeDayRecord(legacyDays[iso]);
+  });
+  return picked;
 }
 
-function normalizeSessions(raw, fallbackMon = currentMondayIso) {
+function defaultSessions(fallbackMon = currentMondayIso, legacyDays = null) {
+  const mon = getMondayIso(fallbackMon || currentMondayIso);
+  const rec = createSessionRecord({ id: `sess_default_${mon}`, startDate: mon, endDate: addDaysIso(mon, 6) });
+  if (legacyDays) rec.days = pickLegacyDaysForSession(rec, legacyDays);
+  return [rec];
+}
+
+function normalizeSessions(raw, fallbackMon = currentMondayIso, legacyDays = null) {
   const list = Array.isArray(raw) ? raw : [];
   const valid = list
     .filter(s => s && typeof s === "object" && s.startDate)
-    .map(s => createSessionRecord(s));
+    .map(s => {
+      const hasOwnDays = Boolean(s.days && typeof s.days === "object");
+      const rec = createSessionRecord(s);
+      if (!hasOwnDays && legacyDays) {
+        rec.days = pickLegacyDaysForSession(rec, legacyDays);
+      }
+      return rec;
+    });
   if (valid.length) return valid;
-  return defaultSessions(fallbackMon);
+  return defaultSessions(fallbackMon, legacyDays);
+}
+
+function pruneScopeMap(rawMap, validSessionIds) {
+  const out = {};
+  if (!rawMap || typeof rawMap !== "object") return out;
+  Object.entries(rawMap).forEach(([k, v]) => {
+    if (k.startsWith("sess_")) {
+      const belongs = validSessionIds.some(sid => k === sid || k.startsWith(`sess_${sid}_`));
+      if (!belongs) return;
+    }
+    out[k] = v;
+  });
+  return out;
 }
 
 const initialSessions = defaultSessions(currentMondayIso);
@@ -79,7 +121,6 @@ export let app = {
   autofillRules: defaultAutofillRules(),
   recipes: sampleRecipes(),
   customStages: [],
-  days: {},
   onHandByScope: {},
   checkedByScope: {},
   extraItemsByScope: {},
@@ -100,12 +141,7 @@ export let app = {
 export function normalizeState(cand) {
   const d = (cand && typeof cand === "object") ? cand : {};
   const validTab = ["planner", "grocery", "portions", "recipes", "profile"].includes(d.tab) ? d.tab : "planner";
-  const rawDays = {};
-  if (d.days && typeof d.days === "object") {
-    Object.entries(d.days).forEach(([iso, rec]) => {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) rawDays[iso] = sanitizeDayRecord(rec);
-    });
-  }
+  const legacyDays = sanitizeDaysMap(d.days);
   const p1Raw = { ...app.people.p1, ...(d.people?.p1 || {}) };
   const p2Raw = { ...app.people.p2, ...(d.people?.p2 || {}) };
   p1Raw.color = normalizePersonHex(p1Raw.color, DEFAULT_PERSON_COLORS.p1);
@@ -123,7 +159,8 @@ export function normalizeState(cand) {
     : sampleRecipes();
 
   const fallbackMon = getMondayIso(d.activeWeekStart || currentMondayIso);
-  const sessions = normalizeSessions(d.sessions, fallbackMon);
+  const sessions = normalizeSessions(d.sessions, fallbackMon, legacyDays);
+  const validSessionIds = sessions.map(s => s.id);
   const activeSession = sessions.find(s => s.id === d.activeSessionId) || sessions[0];
   const sessionDates = getSessionDates(activeSession.startDate, activeSession.endDate);
   const rawSelDay = /^\d{4}-\d{2}-\d{2}$/.test(String(d.selectedDayIso || "")) ? String(d.selectedDayIso) : "";
@@ -148,10 +185,9 @@ export function normalizeState(cand) {
     autofillRules: normalizeAutofillRules(d.autofillRules),
     recipes,
     customStages: normalizeCustomStages(d.customStages),
-    days: rawDays,
-    onHandByScope: (d.onHandByScope && typeof d.onHandByScope === "object") ? d.onHandByScope : {},
-    checkedByScope: (d.checkedByScope && typeof d.checkedByScope === "object") ? d.checkedByScope : {},
-    extraItemsByScope: (d.extraItemsByScope && typeof d.extraItemsByScope === "object") ? d.extraItemsByScope : {},
+    onHandByScope: pruneScopeMap(d.onHandByScope, validSessionIds),
+    checkedByScope: pruneScopeMap(d.checkedByScope, validSessionIds),
+    extraItemsByScope: pruneScopeMap(d.extraItemsByScope, validSessionIds),
     groceryPrefs: {
       mergedGroups: (d.groceryPrefs?.mergedGroups && typeof d.groceryPrefs.mergedGroups === "object") ? d.groceryPrefs.mergedGroups : {},
       customGroups: (d.groceryPrefs?.customGroups && typeof d.groceryPrefs.customGroups === "object") ? d.groceryPrefs.customGroups : {},
@@ -160,9 +196,9 @@ export function normalizeState(cand) {
     prepPrefs: {
       viewMode: d.prepPrefs?.viewMode === "batched" ? "batched" : "per_recipe",
       showRecipeStickyNotes: Boolean(d.prepPrefs?.showRecipeStickyNotes),
-      checkedByScope: (d.prepPrefs?.checkedByScope && typeof d.prepPrefs.checkedByScope === "object") ? d.prepPrefs.checkedByScope : {},
-      checkedLabelsByScope: (d.prepPrefs?.checkedLabelsByScope && typeof d.prepPrefs.checkedLabelsByScope === "object") ? d.prepPrefs.checkedLabelsByScope : {},
-      customWavesByScope: (d.prepPrefs?.customWavesByScope && typeof d.prepPrefs.customWavesByScope === "object") ? d.prepPrefs.customWavesByScope : {}
+      checkedByScope: pruneScopeMap(d.prepPrefs?.checkedByScope, validSessionIds),
+      checkedLabelsByScope: pruneScopeMap(d.prepPrefs?.checkedLabelsByScope, validSessionIds),
+      customWavesByScope: pruneScopeMap(d.prepPrefs?.customWavesByScope, validSessionIds)
     }
   };
 }
@@ -175,6 +211,35 @@ export function getActiveSession() {
   if (found) return found;
   app.activeSessionId = app.sessions[0].id;
   return app.sessions[0];
+}
+
+export function getSessionDays(session = getActiveSession()) {
+  if (!session || typeof session !== "object") return {};
+  if (!session.days || typeof session.days !== "object") session.days = {};
+  return session.days;
+}
+
+export function getActiveSessionDays() {
+  return getSessionDays(getActiveSession());
+}
+
+export function cleanupSessionScopedData(sessionId) {
+  if (!sessionId) return;
+  const matches = (k) => k === sessionId || k.startsWith(`sess_${sessionId}_`);
+  const maps = [
+    app.onHandByScope,
+    app.checkedByScope,
+    app.extraItemsByScope,
+    app.prepPrefs?.checkedByScope,
+    app.prepPrefs?.checkedLabelsByScope,
+    app.prepPrefs?.customWavesByScope
+  ];
+  maps.forEach(m => {
+    if (!m || typeof m !== "object") return;
+    Object.keys(m).forEach(k => {
+      if (matches(k)) delete m[k];
+    });
+  });
 }
 
 export function getActiveSessionDates() {
@@ -261,7 +326,6 @@ async function pushCloud() {
         autofillRules: app.autofillRules,
         recipes: app.recipes,
         customStages: app.customStages,
-        days: app.days,
         onHandByScope: app.onHandByScope,
         checkedByScope: app.checkedByScope,
         extraItemsByScope: app.extraItemsByScope,
@@ -269,7 +333,7 @@ async function pushCloud() {
         prepPrefs: app.prepPrefs
       }
     }));
-    await setDoc(getSharedDocRef(), clean, { merge: true });
+    await setDoc(getSharedDocRef(), clean);
     hasPendingLocalSave = false;
     reconnectAttempts = 0;
     setSyncStatus("live", "Synced");
@@ -496,16 +560,19 @@ export function applyGateVisibility() {
 
 export function seedPreviewDaysIfEmpty() {
   if (!isLocalPreviewMode()) return;
-  const hasAnyMeals = Object.values(app.days || {}).some(day =>
-    day && Object.values(day).some(slot => {
-      if (!slot) return false;
-      const check = v => Array.isArray(v) ? v.some(Boolean) : Boolean(v);
-      return check(slot.p1) || check(slot.p2);
-    })
+  const hasAnyMeals = (app.sessions || []).some(sess =>
+    Object.values(sess?.days || {}).some(day =>
+      day && Object.values(day).some(slot => {
+        if (!slot) return false;
+        const check = v => Array.isArray(v) ? v.some(Boolean) : Boolean(v);
+        return check(slot.p1) || check(slot.p2);
+      })
+    )
   );
   if (hasAnyMeals) return;
   const dates = getActiveSessionDates();
   if (!dates.length) return;
+  const days = getActiveSessionDays();
   dates.slice(0, 4).forEach((iso, idx) => {
     const rec = sanitizeDayRecord({});
     rec.Breakfast = {
@@ -524,7 +591,7 @@ export function seedPreviewDaysIfEmpty() {
       p1: [{ recipeId: "r_cottage_snack", portions: 1, sides: [] }],
       p2: [{ recipeId: "r_cottage_snack", portions: 1, sides: [] }]
     };
-    app.days[iso] = rec;
+    days[iso] = rec;
   });
 }
 

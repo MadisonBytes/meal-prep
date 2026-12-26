@@ -1,7 +1,7 @@
 import { MEAL_SLOTS, SLOT_CALORIE_WEIGHTS } from "./config.js";
 import { getDowIndex } from "./dates.js";
 import { TEMPLATE_SLOTS, emptyDayRecord, getPersonSlotList, hydrateRecipe, isMultiSlot, normalizeAutofillRules, normalizePersonTemplate } from "./models.js";
-import { app, getActiveSessionDates, persist } from "./state.js";
+import { app, getActiveSessionDates, getActiveSessionDays, persist } from "./state.js";
 import { toast } from "./utils.js";
 import { renderPlanner } from "./calendar.js";
 
@@ -162,9 +162,10 @@ function chunkIntoBlocks(items, maxLen) {
 }
 
 function countLockedEntries(dates) {
+  const days = getActiveSessionDays();
   let locked = 0;
   dates.forEach(iso => {
-    const rec = app.days?.[iso];
+    const rec = days?.[iso];
     if (!rec) return;
     TEMPLATE_SLOTS.forEach(slot => {
       ["p1", "p2"].forEach(pk => {
@@ -178,9 +179,10 @@ function countLockedEntries(dates) {
 }
 
 function clearUnlockedForDates(dates) {
+  const days = getActiveSessionDays();
   dates.forEach(iso => {
-    if (!app.days[iso]) app.days[iso] = emptyDayRecord();
-    const rec = app.days[iso];
+    if (!days[iso]) days[iso] = emptyDayRecord();
+    const rec = days[iso];
     TEMPLATE_SLOTS.forEach(slot => {
       ["p1", "p2"].forEach(pk => {
         if (isMultiSlot(slot)) {
@@ -198,29 +200,31 @@ function clearUnlockedForDates(dates) {
 }
 
 function setEntry(iso, slot, pk, recipeId, multiIdx = null) {
-  if (!app.days[iso]) app.days[iso] = emptyDayRecord();
+  const days = getActiveSessionDays();
+  if (!days[iso]) days[iso] = emptyDayRecord();
   const entry = { recipeId, portions: 1, sides: [], locked: false };
   if (isMultiSlot(slot)) {
-    const arr = getPersonSlotList(app.days[iso][slot], pk, slot).filter(e => e?.recipeId);
+    const arr = getPersonSlotList(days[iso][slot], pk, slot).filter(e => e?.recipeId);
     if (multiIdx !== null && multiIdx < arr.length) {
       arr.splice(multiIdx, 0, entry);
     } else {
       arr.push(entry);
     }
-    app.days[iso][slot][pk] = arr.length ? arr : [null];
+    days[iso][slot][pk] = arr.length ? arr : [null];
   } else {
-    app.days[iso][slot][pk] = entry;
+    days[iso][slot][pk] = entry;
   }
 }
 
 function addSuggestedSidesForDates(dates, allRecipes, minimizeLeftovers = false) {
+  const days = getActiveSessionDays();
   const recipeMap = new Map(allRecipes.map(r => [r.id, r]));
   const sideUseCounts = new Map();
   let sidesAdded = 0;
 
   if (minimizeLeftovers) {
     dates.forEach(iso => {
-      const rec = app.days?.[iso];
+      const rec = days?.[iso];
       if (!rec) return;
       MEAL_SLOTS.forEach(slot => {
         ["p1", "p2"].forEach(pk => {
@@ -237,7 +241,7 @@ function addSuggestedSidesForDates(dates, allRecipes, minimizeLeftovers = false)
   }
 
   dates.forEach(iso => {
-    const rec = app.days?.[iso];
+    const rec = days?.[iso];
     if (!rec) return;
 
     ["p1", "p2"].forEach(pk => {
@@ -391,8 +395,9 @@ function ensureProteinTargetsForDates(dates, allRecipes) {
     return total;
   };
 
+  const days = getActiveSessionDays();
   dates.forEach(iso => {
-    const rec = app.days?.[iso];
+    const rec = days?.[iso];
     if (!rec) return;
 
     ["p1", "p2"].forEach(pk => {
@@ -488,6 +493,7 @@ export function autofillActiveSession() {
 
   const dates = getActiveSessionDates();
   if (!dates.length) return;
+  const days = getActiveSessionDays();
 
   const tplByPerson = {
     p1: normalizePersonTemplate(app.people?.p1?.template, "p1"),
@@ -545,7 +551,7 @@ export function autofillActiveSession() {
         // Count any already-locked recipes in this week/slot
         wkDates.forEach(iso => {
           ["p1", "p2"].forEach(pk => {
-            const lockedEntry = app.days?.[iso]?.[slot]?.[pk];
+            const lockedEntry = days?.[iso]?.[slot]?.[pk];
             if (lockedEntry?.recipeId && lockedEntry.locked) {
               usedThisWeek.set(lockedEntry.recipeId, (usedThisWeek.get(lockedEntry.recipeId) || 0) + 1);
             }
@@ -560,7 +566,7 @@ export function autofillActiveSession() {
           ["p1", "p2"].forEach(pk => {
             const dayCfg = tplByPerson[pk].days[dow];
             const wants = dayCfg?.enabled && (Number(dayCfg.slots?.[slot]) || 0) > 0;
-            const isLocked = Boolean(app.days?.[iso]?.[slot]?.[pk]?.locked);
+            const isLocked = Boolean(days?.[iso]?.[slot]?.[pk]?.locked);
             if (wants && !isLocked) peopleNeeded.push(pk);
           });
           if (peopleNeeded.length) {
@@ -620,7 +626,7 @@ export function autofillActiveSession() {
             ["p1", "p2"].forEach(pk => {
               const dayCfg = tplByPerson[pk].days[dow];
               const targetCnt = dayCfg?.enabled ? (Number(dayCfg.slots?.[slot]) || 0) : 0;
-              const existingCnt = getPersonSlotList(app.days?.[iso]?.[slot], pk, slot).filter(e => e?.recipeId).length;
+              const existingCnt = getPersonSlotList(days?.[iso]?.[slot], pk, slot).filter(e => e?.recipeId).length;
               if (existingCnt < targetCnt && sIdx < targetCnt) peopleNeeded.push(pk);
             });
             if (peopleNeeded.length) needingDays.push({ iso, peopleNeeded });
@@ -662,7 +668,7 @@ export function autofillActiveSession() {
           const chosenThisRun = new Set();
 
           wkDates.forEach(iso => {
-            getPersonSlotList(app.days?.[iso]?.[slot], pk, slot).forEach(e => {
+            getPersonSlotList(days?.[iso]?.[slot], pk, slot).forEach(e => {
               if (e?.recipeId && e.locked) {
                 usedThisWeek.set(e.recipeId, (usedThisWeek.get(e.recipeId) || 0) + 1);
               }
@@ -683,7 +689,7 @@ export function autofillActiveSession() {
                 const dow = getDowIndex(iso);
                 const dayCfg = tplByPerson[pk].days[dow];
                 const targetCnt = dayCfg?.enabled ? (Number(dayCfg.slots?.[slot]) || 0) : 0;
-                const existingCnt = getPersonSlotList(app.days?.[iso]?.[slot], pk, slot).filter(e => e?.recipeId).length;
+                const existingCnt = getPersonSlotList(days?.[iso]?.[slot], pk, slot).filter(e => e?.recipeId).length;
                 if (existingCnt < targetCnt && sIdx < targetCnt) needingDays.push(iso);
               });
 
@@ -712,7 +718,7 @@ export function autofillActiveSession() {
               const dow = getDowIndex(iso);
               const dayCfg = tplByPerson[pk].days[dow];
               const wants = dayCfg?.enabled && (Number(dayCfg.slots?.[slot]) || 0) > 0;
-              const isLocked = Boolean(app.days?.[iso]?.[slot]?.[pk]?.locked);
+              const isLocked = Boolean(days?.[iso]?.[slot]?.[pk]?.locked);
               if (wants && !isLocked) needingDays.push(iso);
             });
 

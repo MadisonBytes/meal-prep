@@ -2,7 +2,7 @@ import { AISLES, GROCERY_FILLER_WORDS, LIQUID_KEYWORDS, MEAL_SLOTS, MEASURE_UNIT
 import { esc, openSheet, toast } from "./utils.js";
 import { getDatesInRange } from "./dates.js";
 import { getPersonSlotList, hydrateRecipe } from "./models.js";
-import { app, persist } from "./state.js";
+import { app, getActiveSessionDays, persist } from "./state.js";
 import { getActiveBatchRange, renderScopeBar } from "./navigation.js";
 
 /* =====================================================================
@@ -34,8 +34,9 @@ export function batchDemandForScope() {
     }
   };
 
+  const days = getActiveSessionDays();
   scopeDates.forEach(iso => {
-    const dayRec = app.days?.[iso];
+    const dayRec = days?.[iso];
     if (!dayRec) return;
     MEAL_SLOTS.forEach(s => {
       ["p1", "p2"].forEach(pk => {
