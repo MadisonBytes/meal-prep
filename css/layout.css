@@ -734,3 +734,23 @@ select.control.rule-select.rule-select-compact {
   max-width: 112px;
   padding: 0 26px 0 10px;
 }
+
+.device-user-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.device-user-seg {
+  min-width: 240px;
+  flex-shrink: 0;
+}
+
+.device-user-seg .ios-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}

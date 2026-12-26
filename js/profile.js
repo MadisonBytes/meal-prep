@@ -1,6 +1,6 @@
 import { DAY_NAMES, DEFAULT_PERSON_COLORS, PERSON_COLOR_PALETTE } from "./config.js";
 import { esc, toast } from "./utils.js";
-import { applyPersonColorTheme, getActiveSessionDates, app, normalizePersonHex, persist } from "./state.js";
+import { applyPersonColorTheme, getActiveSessionDates, getCurrentDevicePerson, app, normalizePersonHex, persist, setCurrentDevicePerson } from "./state.js";
 import { TEMPLATE_SLOTS, normalizeAutofillRules, normalizePersonTemplate, normalizePrepBatchingRules } from "./models.js";
 import { getCustomStages } from "./stages.js";
 import { balancePortionsForDates, displayPersonName } from "./calendar.js";
@@ -48,7 +48,45 @@ function isPresetMatch(tpl, preset) {
   return true;
 }
 
+function renderDeviceUserCard() {
+  const wrap = document.getElementById("device-user-card");
+  if (!wrap) return;
+  const cur = getCurrentDevicePerson();
+  const p1Name = displayPersonName("p1");
+  const p2Name = displayPersonName("p2");
+
+  wrap.innerHTML = `
+    <div class="device-user-row">
+      <div>
+        <h3 style="margin:0; font-size:16px; font-weight:800;">Who's Cooking on This Device?</h3>
+        <p style="margin:3px 0 0; font-size:12.5px; color:var(--text-muted);">
+          Saved locally on this device so the Prep Timer &amp; Retro track who checked off each sticky note.
+        </p>
+      </div>
+      <div class="ios-segmented device-user-seg" role="group" aria-label="Active cook on this device">
+        <button type="button" class="ios-seg-btn ${cur === "p1" ? "active" : ""}" onclick="selectDevicePerson('p1')">
+          <span class="p-dot p1"></span><span>${esc(p1Name)}</span>
+        </button>
+        <button type="button" class="ios-seg-btn ${cur === "p2" ? "active" : ""}" onclick="selectDevicePerson('p2')">
+          <span class="p-dot p2"></span><span>${esc(p2Name)}</span>
+        </button>
+        <button type="button" class="ios-seg-btn ${cur === "" ? "active" : ""}" onclick="selectDevicePerson('')">
+          <span>Not Set</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+window.selectDevicePerson = function(pk) {
+  const next = setCurrentDevicePerson(pk);
+  renderDeviceUserCard();
+  if (typeof window.refreshPrepTimerBar === "function") window.refreshPrepTimerBar();
+  toast(next ? `Cooking as ${displayPersonName(next)} on this device` : "Cleared device cook selection");
+};
+
 export function renderProfiles() {
+  renderDeviceUserCard();
   const wrap = document.getElementById("profiles-grid");
   if (!wrap) return;
 
@@ -319,9 +357,9 @@ function renderAutofillRulesCard() {
 
     <div class="rules-subsection">
       <div>
-        <h4 class="rules-subhead">Prep Guide Sticky-Note Waves</h4>
+        <h4 class="rules-subhead">Prep Guide Batched Sections</h4>
         <p class="rules-subcopy">
-          Configure kitchen equipment capacity, cook count, and wave strategy for auto-sectioning sticky notes on the Prep Guide.
+          Configure kitchen equipment capacity, cook count, and grouping strategy for auto-sectioning sticky notes on the Prep Guide.
         </p>
       </div>
 
@@ -342,10 +380,10 @@ function renderAutofillRulesCard() {
         <div class="rule-row">
           <div class="rule-slot-col">
             <span class="rule-icon-tag" aria-hidden="true">⏱️</span>
-            <span class="rule-slot-name">Start-First Wave</span>
+            <span class="rule-slot-name">Start-First Section</span>
           </div>
           <div class="rule-controls">
-            <select class="control rule-select rule-select-wide" aria-label="Start-first wave behavior" onchange="setPrepBatchingRule('startFirstMode', this.value)">
+            <select class="control rule-select rule-select-wide" aria-label="Start-first section behavior" onchange="setPrepBatchingRule('startFirstMode', this.value)">
               <option value="all" ${prep.startFirstMode === "all" ? "selected" : ""}>Slow cooker + passive + roasts</option>
               <option value="slow_cooker_only" ${prep.startFirstMode === "slow_cooker_only" ? "selected" : ""}>Slow cooker only</option>
               <option value="off" ${prep.startFirstMode === "off" ? "selected" : ""}>Off (prep all first)</option>
@@ -356,10 +394,10 @@ function renderAutofillRulesCard() {
         <div class="rule-row">
           <div class="rule-slot-col">
             <span class="rule-icon-tag" aria-hidden="true">🧭</span>
-            <span class="rule-slot-name">Wave Priority</span>
+            <span class="rule-slot-name">Section Priority</span>
           </div>
           <div class="rule-controls">
-            <select class="control rule-select rule-select-wide" aria-label="Wave ordering priority" onchange="setPrepBatchingRule('wavePriority', this.value)">
+            <select class="control rule-select rule-select-wide" aria-label="Section ordering priority" onchange="setPrepBatchingRule('wavePriority', this.value)">
               <option value="fastest" ${prep.wavePriority === "fastest" ? "selected" : ""}>Fastest total time</option>
               <option value="clear_counters" ${prep.wavePriority === "clear_counters" ? "selected" : ""}>Clear counters fastest</option>
               <option value="minimize_dishes" ${prep.wavePriority === "minimize_dishes" ? "selected" : ""}>Minimize dishwashing</option>

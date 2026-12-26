@@ -599,6 +599,20 @@ window.openRecipeDetail = function(id, opts = {}) {
   activeDetailState = { id, fromPrepGuide: Boolean(opts?.fromPrepGuide) };
   if (!renderRecipeDetailContent(id, opts)) return;
   openSheet("recipe-detail-backdrop");
+  const targetStageId = opts?.focusStageId ? String(opts.focusStageId) : "";
+  if (targetStageId) {
+    requestAnimationFrame(() => {
+      const body = document.getElementById("recipe-detail-body");
+      if (!body) return;
+      const rows = body.querySelectorAll(".stage-timeline-row[data-stage-id]");
+      const targetEl = Array.from(rows).find(el => el.dataset.stageId === targetStageId);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        targetEl.classList.add("is-highlight-pulse");
+        setTimeout(() => targetEl.classList.remove("is-highlight-pulse"), 1300);
+      }
+    });
+  }
 };
 
 function getFormIngredientsList() {

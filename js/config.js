@@ -14,6 +14,7 @@ const firebaseConfig = {
 export const SHARED_DOC_ID = "shared_couple_v1";
 export const GEMINI_KEY_STORAGE = "meal_prep_gemini_api_key_v1";
 export const PASSWORD_UNLOCKED_KEY = "meal_prep_password_unlocked_v1";
+export const CURRENT_USER_STORAGE = "meal_prep_current_user_v1";
 
 const firebaseApp = initializeApp(firebaseConfig);
 export const auth = getAuth(firebaseApp);

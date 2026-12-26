@@ -210,11 +210,9 @@ function renderIngredientChipsHtml(ingredientIds, ingMap, scale) {
   `;
 }
 
-export function renderPortionLabelsHtml(portionLabels, scopeKey = "", recipeId = "") {
-  if (!Array.isArray(portionLabels) || !portionLabels.length) return "";
-  const checkedMap = (scopeKey && app?.prepPrefs?.checkedLabelsByScope?.[scopeKey]) || {};
+function groupPortionLabels(portionLabels, { groupBySlot = false } = {}) {
+  if (!Array.isArray(portionLabels) || !portionLabels.length) return [];
 
-  // Sort by weight descending (falling back to portions), then person, then date
   const sorted = [...portionLabels].sort((a, b) => {
     const wa = Number(a.weightGrams) || 0;
     const wb = Number(b.weightGrams) || 0;
@@ -223,71 +221,74 @@ export function renderPortionLabelsHtml(portionLabels, scopeKey = "", recipeId =
     const pb = Number(b.portions) || 0;
     if (Math.abs(pa - pb) > 0.005) return pb - pa;
     if ((a.pk || "") !== (b.pk || "")) return String(a.pk || "").localeCompare(String(b.pk || ""));
+    if (groupBySlot) {
+      const sa = `${a.slot || ""}${a.isSide ? "|side" : ""}`;
+      const sb = `${b.slot || ""}${b.isSide ? "|side" : ""}`;
+      if (sa !== sb) return sa.localeCompare(sb);
+    }
     return String(a.dateIso || "").localeCompare(String(b.dateIso || ""));
   });
 
-  // Group containers by identical weight / portion size
-  const weightGroups = [];
-  const groupByKey = new Map();
+  const groups = [];
+  const byKey = new Map();
   sorted.forEach(lbl => {
     const g = Number(lbl.weightGrams) || 0;
+    const oz = Number(lbl.weightOz) || 0;
     const p = Number(lbl.portions) || 0;
-    const key = g > 0 ? `g:${g}` : `srv:${p.toFixed(2)}`;
-    if (!groupByKey.has(key)) {
-      const grp = {
-        key,
-        weightGrams: g,
-        weightOz: Number(lbl.weightOz) || 0,
-        portions: p,
-        items: []
-      };
-      groupByKey.set(key, grp);
-      weightGroups.push(grp);
+    const pk = String(lbl.pk || "");
+    const person = String(lbl.person || "");
+    const slot = String(lbl.slot || "");
+    const isSide = Boolean(lbl.isSide);
+    const sizeKey = g > 0 ? `g:${g}` : `srv:${p.toFixed(2)}`;
+    const slotKey = groupBySlot ? `::${slot}${isSide ? "|side" : ""}` : "";
+    const key = `${sizeKey}::${pk || person}${slotKey}`;
+    if (!byKey.has(key)) {
+      const rec = { key, pk, person, slot, isSide, weightGrams: g, weightOz: oz, portions: p, count: 0, items: [] };
+      byKey.set(key, rec);
+      groups.push(rec);
     }
-    groupByKey.get(key).items.push(lbl);
+    const rec = byKey.get(key);
+    rec.count++;
+    rec.items.push(lbl);
   });
 
-  const uniqueSlots = new Set(sorted.map(l => `${l.slot || ""}${l.isSide ? "|side" : ""}`));
-  const showSlot = uniqueSlots.size > 1 || sorted.some(l => l.isSide);
+  return groups;
+}
+
+export function renderPortionLabelsHtml(portionLabels, scopeKey = "", recipeId = "") {
+  if (!Array.isArray(portionLabels) || !portionLabels.length) return "";
+  const checkedMap = (scopeKey && app?.prepPrefs?.checkedLabelsByScope?.[scopeKey]) || {};
+
+  const uniqueSlots = new Set(portionLabels.map(l => `${l.slot || ""}${l.isSide ? "|side" : ""}`));
+  const showSlot = uniqueSlots.size > 1 || portionLabels.some(l => l.isSide);
+  const weightGroups = groupPortionLabels(portionLabels, { groupBySlot: showSlot });
 
   return `
-    <div class="portion-label-groups">
+    <div class="portion-bullet-groups">
       ${weightGroups.map(grp => {
         const total = grp.items.length;
         const doneCount = scopeKey ? grp.items.filter(l => Boolean(checkedMap[l.labelKey])).length : 0;
         const allDone = scopeKey && total > 0 && doneCount === total;
-        const weightMain = grp.weightGrams > 0
-          ? `~${grp.weightGrams} g (${grp.weightOz} oz)`
+        const sizeText = grp.weightGrams > 0
+          ? `~${grp.weightGrams}g (${grp.weightOz} oz)`
           : `${grp.portions} srv`;
-        const weightSub = grp.weightGrams > 0 ? `${grp.portions} srv` : "";
-        const firstItem = grp.items[0];
-        const singlePerson = Boolean(firstItem) && grp.items.every(
-          l => (l.pk || l.person) === (firstItem.pk || firstItem.person)
-        );
+        const slotText = showSlot && grp.slot ? `${grp.slot}${grp.isSide ? " • Side" : ""}` : "";
 
         return `
-          <div class="portion-weight-group ${allDone ? "is-group-done" : ""}">
-            <div class="portion-weight-head">
-              <div class="portion-weight-title num">
-                <strong class="portion-weight-main">${esc(weightMain)}</strong>
-                ${weightSub ? `<span class="portion-weight-srv">${esc(weightSub)}</span>` : ""}
-                ${singlePerson ? `<span class="portion-weight-person"><span class="p-dot ${esc(firstItem.pk)}"></span><span>${esc(firstItem.person)}</span></span>` : ""}
-              </div>
-              <span class="portion-weight-count num ${allDone ? "is-done" : ""}">
-                ${scopeKey && doneCount > 0 ? `${doneCount}/${total}` : `${total} container${total === 1 ? "" : "s"}`}
-              </span>
+          <div class="portion-bullet-group ${allDone ? "is-group-done" : ""}">
+            <div class="portion-bullet-row num">
+              ${grp.pk ? `<span class="p-dot ${esc(grp.pk)}" aria-hidden="true"></span>` : `<span class="p-dot is-empty" aria-hidden="true"></span>`}
+              <span class="portion-bullet-text"><strong>${total}×</strong> ${esc(sizeText)}${grp.person ? ` · ${esc(grp.person)}` : ""}${slotText ? ` · <span class="portion-bullet-slot">${esc(slotText)}</span>` : ""}</span>
+              ${scopeKey && doneCount > 0 ? `<span class="portion-weight-count num ${allDone ? "is-done" : ""}">${allDone ? "✓ " : ""}${doneCount}/${total}</span>` : ""}
             </div>
-            <div class="portion-date-chips">
+            <div class="portion-check-list">
               ${grp.items.map(lbl => {
                 const isDone = Boolean(scopeKey && checkedMap[lbl.labelKey]);
-                const slotText = showSlot && lbl.slot ? `${lbl.slot}${lbl.isSide ? " • Side" : ""}` : "";
                 return `
-                  <div class="portion-date-chip ${esc(lbl.pk)} ${isDone ? "is-done" : ""}" ${scopeKey ? `onclick="event.stopPropagation(); togglePortionLabelCheck('${esc(scopeKey)}', '${esc(lbl.labelKey)}', '${esc(recipeId)}')"` : ""}>
+                  <label class="portion-check-item ${isDone ? "is-done" : ""}" ${scopeKey ? `onclick="event.stopPropagation(); togglePortionLabelCheck('${esc(scopeKey)}', '${esc(lbl.labelKey)}', '${esc(recipeId)}')"` : ""}>
                     ${scopeKey ? `<span class="portion-label-check" aria-hidden="true">${isDone ? "✓" : ""}</span>` : ""}
-                    ${!singlePerson ? `<span class="p-dot ${esc(lbl.pk)}"></span><span class="portion-chip-person">${esc(lbl.person)}</span>` : ""}
                     <span class="portion-label-date num">${esc(lbl.dateLabel)}</span>
-                    ${slotText ? `<span class="portion-label-slot">${esc(slotText)}</span>` : ""}
-                  </div>
+                  </label>
                 `;
               }).join("")}
             </div>
@@ -301,42 +302,8 @@ export function renderPortionLabelsHtml(portionLabels, scopeKey = "", recipeId =
 /* =====================================================================
    STICKY NOTES VIEW (FULL STICKY NOTE FOR RECIPES & BATCHED TABS)
    ===================================================================== */
-function groupPortionLabelsForStickyNote(portionLabels) {
-  if (!Array.isArray(portionLabels) || !portionLabels.length) return [];
-
-  const sorted = [...portionLabels].sort((a, b) => {
-    const wa = Number(a.weightGrams) || 0;
-    const wb = Number(b.weightGrams) || 0;
-    if (wa !== wb) return wb - wa;
-    const pa = Number(a.portions) || 0;
-    const pb = Number(b.portions) || 0;
-    if (Math.abs(pa - pb) > 0.005) return pb - pa;
-    return String(a.pk || "").localeCompare(String(b.pk || ""));
-  });
-
-  const groups = [];
-  const byKey = new Map();
-  sorted.forEach(lbl => {
-    const g = Number(lbl.weightGrams) || 0;
-    const oz = Number(lbl.weightOz) || 0;
-    const p = Number(lbl.portions) || 0;
-    const pk = String(lbl.pk || "");
-    const person = String(lbl.person || "");
-    const sizeKey = g > 0 ? `g:${g}` : `srv:${p.toFixed(2)}`;
-    const key = `${sizeKey}::${pk || person}`;
-    if (!byKey.has(key)) {
-      const rec = { pk, person, weightGrams: g, weightOz: oz, portions: p, count: 0 };
-      byKey.set(key, rec);
-      groups.push(rec);
-    }
-    byKey.get(key).count++;
-  });
-
-  return groups;
-}
-
 export function formatPortionWeightSummaryLines(portionLabels) {
-  return groupPortionLabelsForStickyNote(portionLabels).map(grp => {
+  return groupPortionLabels(portionLabels).map(grp => {
     const sizeText = grp.weightGrams > 0
       ? `~${grp.weightGrams}g (${grp.weightOz} oz)`
       : `${grp.portions} srv`;
@@ -361,7 +328,7 @@ function buildStickyNoteParts(item, ingMap, mult, checkedLabelsMap) {
     const done = labels.filter(l => Boolean(checkedLabelsMap[l.labelKey])).length;
     const baseText = `Weigh & label ${total} container${total === 1 ? "" : "s"}`;
     const bodyText = done > 0 && done < total ? `${baseText} (${done}/${total} done)` : baseText;
-    const weightGroups = groupPortionLabelsForStickyNote(labels);
+    const weightGroups = groupPortionLabels(labels);
     return { bodyText, ingredientsText: "", weightGroups };
   }
 
@@ -437,12 +404,20 @@ export function renderSingleStickyNoteHtml({
     </div>
   ` : "";
 
+  const recipeFooterHtml = recipeName
+    ? (showRecipeName && recipeId && !editable
+      ? `<button type="button" class="sticky-note-recipe sticky-note-recipe-link" onclick="event.stopPropagation(); openRecipeDetail('${esc(recipeId)}', { fromPrepGuide: true, focusStageId: '${esc(item.id)}' })" title="Open ${esc(recipeName)} at this step">${esc(recipeName)} ›</button>`
+      : `<span class="sticky-note-recipe ${showRecipeName ? "" : "print-only"}">${esc(recipeName)}</span>`)
+    : `<span></span>`;
+
   return `
-    <button
-      type="button"
+    <div
+      role="button"
+      tabindex="0"
       class="${classes}"
       style="--sn-bg:${meta.bg}; --sn-color:${meta.color}; --sn-text:${meta.text};"
       ${editAttrs}
+      onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();this.click();}"
       aria-pressed="${editable ? (isSelected ? "true" : "false") : (isDone ? "true" : "false")}"
       title="${esc(item.instruction || meta.label)}"
     >
@@ -462,10 +437,10 @@ export function renderSingleStickyNoteHtml({
         ${ingredientsText ? `<div class="sticky-note-ings">${esc(ingredientsText)}</div>` : ""}
       </div>
       <div class="sticky-note-foot">
-        ${recipeName ? `<span class="sticky-note-recipe ${showRecipeName ? "" : "print-only"}">${esc(recipeName)}</span>` : `<span></span>`}
+        ${recipeFooterHtml}
         <span class="sticky-note-dur num">${formatDurationMin(item.durationMin)}</span>
       </div>
-    </button>
+    </div>
   `;
 }
 
@@ -518,7 +493,7 @@ export function renderStagesViewHtml({ stages, ingredients = [], mult = 1, scope
           return d ? `#${d.stepNum} ${d.meta.icon}` : "";
         }).filter(Boolean);
         return `
-          <div class="stage-timeline-row ${isDone ? "is-done" : ""}">
+          <div class="stage-timeline-row ${isDone ? "is-done" : ""}" data-stage-id="${esc(item.id)}">
             ${checkable
               ? `<button type="button" class="stage-check-btn ${isDone ? "checked" : ""}" onclick="toggleMasterStageCheck(event, '${esc(masterKey)}')" aria-label="${isDone ? "Uncheck" : "Check off"} step ${item.stepNum}">${isDone ? "✓" : ""}</button>`
               : `<span class="stage-step-num num">${item.stepNum}</span>`}

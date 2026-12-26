@@ -1,6 +1,6 @@
 import { signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { DEFAULT_PERSON_COLORS, DEVICE_ID, GEMINI_KEY_STORAGE, KEY, PASSWORD_UNLOCKED_KEY, SHARED_DOC_ID, auth, db } from "./config.js";
+import { CURRENT_USER_STORAGE, DEFAULT_PERSON_COLORS, DEVICE_ID, GEMINI_KEY_STORAGE, KEY, PASSWORD_UNLOCKED_KEY, SHARED_DOC_ID, auth, db } from "./config.js";
 import { toast } from "./utils.js";
 import { addDaysIso, currentMondayIso, formatSessionRange, getMondayIso, getSessionDates, todayIso } from "./dates.js";
 import { defaultAutofillRules, defaultPersonTemplate, hydrateRecipe, normalizeAutofillRules, normalizeCustomStages, normalizePersonTemplate, sampleRecipes, sanitizeDayRecord } from "./models.js";
@@ -134,7 +134,8 @@ export let app = {
     showRecipeStickyNotes: false,
     checkedByScope: {},     // scopeKey -> { [masterStageKey]: boolean }
     checkedLabelsByScope: {}, // scopeKey -> { [labelKey]: boolean }
-    customWavesByScope: {}  // scopeKey -> { waves: [{ id, sections: [{ id, stationKey, entryKeys }] }] }
+    customWavesByScope: {}, // scopeKey -> { waves: [{ id, waveType, sections: [{ id, stationKey, entryKeys }] }] }
+    timerByScope: {}        // scopeKey -> { status, startedAt, lastResumedAt, accumulatedMs, stoppedAt, events, history }
   }
 };
 
@@ -194,11 +195,12 @@ export function normalizeState(cand) {
       viewMode: d.groceryPrefs?.viewMode === "compact" ? "compact" : "detailed"
     },
     prepPrefs: {
-      viewMode: d.prepPrefs?.viewMode === "batched" ? "batched" : "per_recipe",
+      viewMode: ["per_recipe", "batched", "history"].includes(d.prepPrefs?.viewMode) ? d.prepPrefs.viewMode : "per_recipe",
       showRecipeStickyNotes: Boolean(d.prepPrefs?.showRecipeStickyNotes),
       checkedByScope: pruneScopeMap(d.prepPrefs?.checkedByScope, validSessionIds),
       checkedLabelsByScope: pruneScopeMap(d.prepPrefs?.checkedLabelsByScope, validSessionIds),
-      customWavesByScope: pruneScopeMap(d.prepPrefs?.customWavesByScope, validSessionIds)
+      customWavesByScope: pruneScopeMap(d.prepPrefs?.customWavesByScope, validSessionIds),
+      timerByScope: pruneScopeMap(d.prepPrefs?.timerByScope, validSessionIds)
     }
   };
 }
@@ -232,7 +234,8 @@ export function cleanupSessionScopedData(sessionId) {
     app.extraItemsByScope,
     app.prepPrefs?.checkedByScope,
     app.prepPrefs?.checkedLabelsByScope,
-    app.prepPrefs?.customWavesByScope
+    app.prepPrefs?.customWavesByScope,
+    app.prepPrefs?.timerByScope
   ];
   maps.forEach(m => {
     if (!m || typeof m !== "object") return;
@@ -248,6 +251,18 @@ export function getActiveSessionDates() {
 }
 
 export function getGeminiKey() { return (localStorage.getItem(GEMINI_KEY_STORAGE) || "").trim(); }
+
+export function getCurrentDevicePerson() {
+  const raw = String(localStorage.getItem(CURRENT_USER_STORAGE) || "").trim();
+  return (raw === "p1" || raw === "p2") ? raw : "";
+}
+
+export function setCurrentDevicePerson(pk) {
+  const clean = (pk === "p1" || pk === "p2") ? pk : "";
+  if (clean) localStorage.setItem(CURRENT_USER_STORAGE, clean);
+  else localStorage.removeItem(CURRENT_USER_STORAGE);
+  return clean;
+}
 function getSharedDocRef() { return doc(db, "mealPrepHouseholds", SHARED_DOC_ID); }
 
 function formatSyncError(err) {

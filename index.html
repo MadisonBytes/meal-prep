@@ -130,6 +130,7 @@
           <div class="ios-segmented prep-view-toggle" id="portions-view-seg" role="tablist" aria-label="Prep guide view">
             <button type="button" class="ios-seg-btn active" data-mode="per_recipe" onclick="setPrepViewMode('per_recipe')">Recipes</button>
             <button type="button" class="ios-seg-btn" data-mode="batched" onclick="setPrepViewMode('batched')">Batched</button>
+            <button type="button" class="ios-seg-btn" data-mode="history" onclick="setPrepViewMode('history')">History</button>
           </div>
           <div id="portions-toolbar-actions" style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; flex-shrink:0;">
             <button type="button" class="prep-switch-btn hidden" id="portions-sticky-toggle-btn" role="switch" aria-checked="false" onclick="togglePrepStickyNotes()">
@@ -176,6 +177,8 @@
 
     <!-- 5. PROFILE & SETTINGS -->
     <section id="sec-profile" class="stack hidden">
+      <div id="device-user-card" class="ios-card"></div>
+
       <div id="profiles-grid" class="cols-2"></div>
 
       <!-- Autofill & Batching Rules Card -->
@@ -515,6 +518,22 @@
       <div class="subpage-body cfa-sheet-body" id="picker-step-content"></div>
 
       <div id="picker-footer" class="subpage-footer cfa-sheet-footer hidden"></div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Prep Retrospective Page -->
+  <div id="prep-retro-backdrop" class="page-overlay hidden no-print">
+    <div class="subpage">
+      <header class="subpage-header">
+        <div class="subpage-header-inner">
+          <button type="button" class="subpage-back-btn" onclick="closeSheet('prep-retro-backdrop')">
+            <span aria-hidden="true">‹</span><span>Back</span>
+          </button>
+          <h3 class="subpage-title">Prep Retrospective</h3>
+          <span style="width:52px;" aria-hidden="true"></span>
+        </div>
+      </header>
+      <div id="prep-retro-body" class="subpage-body stack"></div>
     </div>
   </div>
 

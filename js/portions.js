@@ -1,13 +1,14 @@
 import { MEAL_SLOTS } from "./config.js";
 import { esc, toast } from "./utils.js";
-import { app, getActiveSession, persist } from "./state.js";
+import { app, getActiveSession, getCurrentDevicePerson, persist, setCurrentDevicePerson } from "./state.js";
 import { getActiveBatchRange, renderScopeBar } from "./navigation.js";
 import { displayPersonName } from "./calendar.js";
 import { batchDemandForScope } from "./grocery.js";
 import { computeStageSchedule, formatDurationMin, formatPortionWeightSummaryLines, formatRecipeIngredientAmount, getPrepStageMeta, renderSingleStickyNoteHtml, renderStageStickyNotesHtml, renderStagesViewHtml } from "./stages.js";
 import { refreshOpenRecipeDetail } from "./recipes.js";
 import { buildStickyNotesPdfBlob } from "./prep-pdf.js";
-import { resolveBatchedKitchenPlan, serializeWavesToCustomLayout } from "./batch-waves.js";
+import { resolveBatchedKitchenPlan, serializeSectionsToCustomLayout, wouldSectionDepCreateCycle } from "./batch-waves.js";
+import { openPrepRetroPage, renderPrepRetroHtml } from "./prep-retro.js";
 
 /* =====================================================================
    PREP DAY & PORTION GUIDE
@@ -18,6 +19,8 @@ import { resolveBatchedKitchenPlan, serializeWavesToCustomLayout } from "./batch
 let batchedEditMode = false;
 let movingNoteMasterKey = null;
 let draggingNoteMasterKey = null;
+let prepTimerLogOpen = false;
+let prepTimerIntervalId = null;
 
 function formatShortSlashDate(iso) {
   const [y, m, d] = String(iso || "").split("-");
@@ -32,10 +35,11 @@ function ensurePrepPrefs() {
       showRecipeStickyNotes: false,
       checkedByScope: {},
       checkedLabelsByScope: {},
-      customWavesByScope: {}
+      customWavesByScope: {},
+      timerByScope: {}
     };
   }
-  if (!["per_recipe", "batched"].includes(app.prepPrefs.viewMode)) {
+  if (!["per_recipe", "batched", "history"].includes(app.prepPrefs.viewMode)) {
     app.prepPrefs.viewMode = "per_recipe";
   }
   if (typeof app.prepPrefs.showRecipeStickyNotes !== "boolean") {
@@ -44,6 +48,7 @@ function ensurePrepPrefs() {
   if (!app.prepPrefs.checkedByScope) app.prepPrefs.checkedByScope = {};
   if (!app.prepPrefs.checkedLabelsByScope) app.prepPrefs.checkedLabelsByScope = {};
   if (!app.prepPrefs.customWavesByScope) app.prepPrefs.customWavesByScope = {};
+  if (!app.prepPrefs.timerByScope) app.prepPrefs.timerByScope = {};
   return app.prepPrefs;
 }
 
@@ -53,12 +58,13 @@ function getScopeMap(rootObj, scopeKey) {
 }
 
 function getPrepViewMode() {
-  return ensurePrepPrefs().viewMode === "batched" ? "batched" : "per_recipe";
+  const m = ensurePrepPrefs().viewMode;
+  return ["per_recipe", "batched", "history"].includes(m) ? m : "per_recipe";
 }
 
 window.setPrepViewMode = function(mode) {
   const prefs = ensurePrepPrefs();
-  prefs.viewMode = mode === "batched" ? "batched" : "per_recipe";
+  prefs.viewMode = ["per_recipe", "batched", "history"].includes(mode) ? mode : "per_recipe";
   movingNoteMasterKey = null;
   draggingNoteMasterKey = null;
   persist(false);
@@ -198,6 +204,436 @@ export function getPrepContextForRecipe(recipeId) {
 }
 
 /* =====================================================================
+   PREP SESSION TIMER & CHECK-OFF HISTORY LOG
+   ===================================================================== */
+function createEmptyTimerState() {
+  return {
+    status: "idle", // "idle" | "running" | "paused" | "stopped"
+    startedAt: null,
+    lastResumedAt: null,
+    accumulatedMs: 0,
+    stoppedAt: null,
+    events: [],
+    history: []
+  };
+}
+
+function ensureScopeTimer(scopeKey) {
+  const prefs = ensurePrepPrefs();
+  const raw = prefs.timerByScope[scopeKey];
+  if (!raw || typeof raw !== "object") {
+    prefs.timerByScope[scopeKey] = createEmptyTimerState();
+    return prefs.timerByScope[scopeKey];
+  }
+  if (!["idle", "running", "paused", "stopped"].includes(raw.status)) raw.status = "idle";
+  if (!Number.isFinite(Number(raw.accumulatedMs))) raw.accumulatedMs = 0;
+  if (!Array.isArray(raw.events)) raw.events = [];
+  if (!Array.isArray(raw.history)) raw.history = [];
+  return raw;
+}
+
+function getTimerElapsedMs(timer, now = Date.now()) {
+  if (!timer) return 0;
+  const base = Math.max(0, Number(timer.accumulatedMs) || 0);
+  if (timer.status === "running" && Number(timer.lastResumedAt) > 0) {
+    return base + Math.max(0, now - Number(timer.lastResumedAt));
+  }
+  return base;
+}
+
+function formatTimerClock(ms) {
+  const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+function formatTimerShortElapsed(ms) {
+  const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+function formatClockTimestamp(epochMs) {
+  if (!epochMs) return "";
+  try {
+    return new Date(epochMs).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  } catch (_) {
+    return "";
+  }
+}
+
+function formatRunDate(epochMs) {
+  if (!epochMs) return "";
+  try {
+    return new Date(epochMs).toLocaleDateString([], { month: "short", day: "numeric" });
+  } catch (_) {
+    return "";
+  }
+}
+
+function buildPlannedSnapshotForScope(scopeKey) {
+  const batches = batchDemandForScope();
+  if (!batches.length) {
+    return { summary: { totalKitchenMin: 0, backgroundMin: 0, totalSteps: 0 }, plannedSteps: [], sectionNumByKey: new Map() };
+  }
+  const customLayout = ensurePrepPrefs().customWavesByScope[scopeKey] || null;
+  const resolved = resolveBatchedKitchenPlan(
+    batches,
+    buildBatchStagesWithPortionLabel,
+    customLayout,
+    app.autofillRules?.prepBatching
+  );
+  const sectionNumByKey = new Map();
+  const plannedSteps = [];
+  (resolved.sections || []).forEach(sec => {
+    (sec.entries || []).forEach(e => {
+      sectionNumByKey.set(e.masterKey, sec.sectionNum);
+      const meta = e.item.meta || getPrepStageMeta(e.item.station);
+      plannedSteps.push({
+        masterKey: e.masterKey,
+        recipeId: e.recipeId,
+        recipeName: e.recipeName,
+        stageId: e.item.id,
+        stepNum: e.item.stepNum,
+        station: e.item.station,
+        stationLabel: meta.label,
+        durationMin: Number(e.item.durationMin) || 0,
+        sectionNum: sec.sectionNum
+      });
+    });
+  });
+  return { summary: resolved.summary, plannedSteps, sectionNumByKey };
+}
+
+function describeMasterStageKey(masterKey, scopeKey = getActiveBatchRange().key) {
+  const [recipeId, stageId] = String(masterKey || "").split("::");
+  if (!recipeId) return { label: "Prep step", recipeId: "", stageId: "", recipeName: "", station: "", stationLabel: "", plannedMin: 0, sectionNum: 0 };
+  const batches = batchDemandForScope();
+  const batch = batches.find(b => b.recipe.id === recipeId);
+  const recipeName = batch?.recipe?.name || "Recipe";
+  if (!batch) return { label: recipeName, recipeId, stageId, recipeName, station: "", stationLabel: "", plannedMin: 0, sectionNum: 0 };
+
+  const { stages } = buildBatchStagesWithPortionLabel(batch);
+  const sched = computeStageSchedule(stages);
+  const item = sched.items.find(it => it.id === stageId);
+  if (!item) return { label: recipeName, recipeId, stageId, recipeName, station: "", stationLabel: "", plannedMin: 0, sectionNum: 0 };
+
+  const meta = item.meta || getPrepStageMeta(item.station);
+  const rawInstr = String(item.instruction || "").trim().replace(/^\d+[.)]\s*/, "");
+  const shortInstr = rawInstr.length > 52 ? `${rawInstr.slice(0, 51).trim()}…` : rawInstr;
+  const label = shortInstr
+    ? `${recipeName} — ${meta.label}: ${shortInstr}`
+    : `${recipeName} — Step #${item.stepNum} (${meta.label})`;
+  const snap = buildPlannedSnapshotForScope(scopeKey);
+  const sectionNum = snap.sectionNumByKey.get(masterKey) || 0;
+  return {
+    label,
+    recipeId,
+    stageId,
+    stepNum: item.stepNum,
+    recipeName,
+    station: item.station,
+    stationLabel: meta.label,
+    plannedMin: Number(item.durationMin) || 0,
+    sectionNum,
+    icon: meta.icon || ""
+  };
+}
+
+function recordTimerEvent(scopeKey, payload) {
+  const timer = ensureScopeTimer(scopeKey);
+  const now = Date.now();
+  const elapsedMs = getTimerElapsedMs(timer, now);
+  const actorPk = payload.actorPk ?? getCurrentDevicePerson();
+  const actorName = actorPk ? displayPersonName(actorPk) : "";
+  timer.events.push({
+    id: `ev_${now}_${Math.random().toString(36).slice(2, 6)}`,
+    type: payload.type,
+    at: now,
+    elapsedMs,
+    label: String(payload.label || ""),
+    actorPk,
+    actorName,
+    recipeId: payload.recipeId || "",
+    stageId: payload.stageId || "",
+    stepNum: Number(payload.stepNum) || 0,
+    recipeName: payload.recipeName || "",
+    station: payload.station || "",
+    stationLabel: payload.stationLabel || "",
+    plannedMin: Number(payload.plannedMin) || 0,
+    sectionNum: Number(payload.sectionNum) || 0,
+    icon: payload.icon || "",
+    masterKey: payload.masterKey || ""
+  });
+  if (timer.events.length > 400) {
+    timer.events = timer.events.slice(-400);
+  }
+}
+
+function logCheckEventIfTimerActive(scopeKey, isChecked, info) {
+  const timer = ensureScopeTimer(scopeKey);
+  if (timer.status !== "running" && timer.status !== "paused") return;
+  recordTimerEvent(scopeKey, {
+    ...info,
+    type: isChecked ? "check" : "uncheck"
+  });
+}
+
+function syncPrepTimerInterval() {
+  if (prepTimerIntervalId) {
+    clearInterval(prepTimerIntervalId);
+    prepTimerIntervalId = null;
+  }
+  const scopeKey = getActiveBatchRange().key;
+  const timer = ensureScopeTimer(scopeKey);
+  if (timer.status !== "running") return;
+
+  prepTimerIntervalId = setInterval(() => {
+    const clockEl = document.getElementById("prep-timer-clock");
+    if (!clockEl || app.tab !== "portions") {
+      clearInterval(prepTimerIntervalId);
+      prepTimerIntervalId = null;
+      return;
+    }
+    const curTimer = ensureScopeTimer(getActiveBatchRange().key);
+    if (curTimer.status !== "running") {
+      clearInterval(prepTimerIntervalId);
+      prepTimerIntervalId = null;
+      return;
+    }
+    clockEl.textContent = formatTimerClock(getTimerElapsedMs(curTimer));
+  }, 1000);
+}
+
+window.prepTimerStart = function() {
+  const scopeKey = getActiveBatchRange().key;
+  const timer = ensureScopeTimer(scopeKey);
+  const now = Date.now();
+  timer.status = "running";
+  timer.startedAt = now;
+  timer.lastResumedAt = now;
+  timer.accumulatedMs = 0;
+  timer.stoppedAt = null;
+  timer.events = [];
+  recordTimerEvent(scopeKey, { type: "start", label: "Started prep clock", icon: "▶" });
+  persist();
+  renderPortions();
+  toast("Prep clock started");
+};
+
+window.prepTimerPause = function() {
+  const scopeKey = getActiveBatchRange().key;
+  const timer = ensureScopeTimer(scopeKey);
+  if (timer.status !== "running") return;
+  const now = Date.now();
+  timer.accumulatedMs = getTimerElapsedMs(timer, now);
+  timer.lastResumedAt = null;
+  timer.status = "paused";
+  recordTimerEvent(scopeKey, { type: "pause", label: "Paused for a break", icon: "⏸" });
+  persist();
+  renderPortions();
+  toast("Prep clock paused");
+};
+
+window.prepTimerResume = function() {
+  const scopeKey = getActiveBatchRange().key;
+  const timer = ensureScopeTimer(scopeKey);
+  if (timer.status !== "paused" && timer.status !== "stopped") return;
+  const now = Date.now();
+  timer.lastResumedAt = now;
+  timer.stoppedAt = null;
+  timer.status = "running";
+  recordTimerEvent(scopeKey, { type: "resume", label: "Resumed prep clock", icon: "▶" });
+  persist();
+  renderPortions();
+  toast("Prep clock resumed");
+};
+
+window.prepTimerStop = function() {
+  const scopeKey = getActiveBatchRange().key;
+  const timer = ensureScopeTimer(scopeKey);
+  if (timer.status !== "running" && timer.status !== "paused") return;
+  const now = Date.now();
+  const totalElapsedMs = getTimerElapsedMs(timer, now);
+  timer.accumulatedMs = totalElapsedMs;
+  timer.lastResumedAt = null;
+  timer.stoppedAt = now;
+  timer.status = "stopped";
+  recordTimerEvent(scopeKey, { type: "stop", label: "Stopped prep clock", icon: "⏹" });
+
+  // Archive completed run into history with planned snapshot for Retro comparisons
+  const checkedMap = ensurePrepPrefs().checkedByScope[scopeKey] || {};
+  const batches = batchDemandForScope();
+  let totalSteps = 0;
+  let completedSteps = 0;
+  batches.forEach(b => {
+    const { stages } = buildBatchStagesWithPortionLabel(b);
+    totalSteps += stages.length;
+    stages.forEach(st => {
+      if (checkedMap[`${b.recipe.id}::${st.id}`]) completedSteps++;
+    });
+  });
+
+  const snap = buildPlannedSnapshotForScope(scopeKey);
+  timer.history.unshift({
+    id: `run_${now}`,
+    startedAt: timer.startedAt || now,
+    stoppedAt: now,
+    totalElapsedMs,
+    completedSteps,
+    totalSteps,
+    plannedKitchenMin: snap.summary?.totalKitchenMin || 0,
+    plannedBackgroundMin: snap.summary?.backgroundMin || 0,
+    plannedSteps: snap.plannedSteps,
+    events: timer.events.map(ev => ({ ...ev }))
+  });
+  if (timer.history.length > 25) timer.history = timer.history.slice(0, 25);
+
+  persist();
+  renderPortions();
+  toast(`Prep finished in ${formatTimerShortElapsed(totalElapsedMs)}`);
+};
+
+window.prepTimerNewRun = function() {
+  const scopeKey = getActiveBatchRange().key;
+  const prefs = ensurePrepPrefs();
+  const timer = ensureScopeTimer(scopeKey);
+  timer.status = "idle";
+  timer.startedAt = null;
+  timer.lastResumedAt = null;
+  timer.accumulatedMs = 0;
+  timer.stoppedAt = null;
+  timer.events = [];
+  prefs.checkedByScope[scopeKey] = {};
+  prefs.checkedLabelsByScope[scopeKey] = {};
+  persist();
+  renderPortions();
+  refreshOpenRecipeDetail();
+  toast("New run ready — cleared checked sticky notes");
+};
+
+window.prepTimerToggleLog = function() {
+  prepTimerLogOpen = !prepTimerLogOpen;
+  renderPortions();
+};
+
+window.prepTimerClearHistory = function() {
+  const scopeKey = getActiveBatchRange().key;
+  const timer = ensureScopeTimer(scopeKey);
+  timer.history = [];
+  if (timer.status === "idle" || timer.status === "stopped") {
+    timer.events = [];
+  }
+  persist();
+  renderPortions();
+  toast("Cleared prep timer history");
+};
+
+window.prepTimerCycleCook = function() {
+  const cur = getCurrentDevicePerson();
+  const next = cur === "" ? "p1" : (cur === "p1" ? "p2" : "");
+  setCurrentDevicePerson(next);
+  renderPortions();
+  toast(next ? `Cooking as ${displayPersonName(next)}` : "Cook attribution off");
+};
+
+window.refreshPrepTimerBar = function() {
+  if (app.tab === "portions") renderPortions();
+};
+
+window.openPrepRetro = function() {
+  const scopeKey = getActiveBatchRange().key;
+  const timer = ensureScopeTimer(scopeKey);
+  const fallbackPlan = buildPlannedSnapshotForScope(scopeKey);
+  openPrepRetroPage({
+    scopeKey,
+    timer,
+    getElapsedMs: getTimerElapsedMs,
+    fallbackPlan,
+    onRefresh: () => renderPortions()
+  });
+};
+
+function renderEventRowHtml(ev) {
+  const badgeClass = ev.type === "check" ? "is-check"
+    : (ev.type === "uncheck" ? "is-uncheck"
+      : (ev.type === "pause" ? "is-pause"
+        : (ev.type === "stop" ? "is-stop" : "is-start")));
+  const icon = ev.type === "check" ? "✓"
+    : (ev.type === "uncheck" ? "↺"
+      : (ev.type === "pause" ? "⏸"
+        : (ev.type === "stop" ? "⏹" : "▶")));
+  const actorHtml = ev.actorPk
+    ? `<span class="prep-log-actor"><span class="p-dot ${ev.actorPk}"></span>${esc(ev.actorName || displayPersonName(ev.actorPk))}</span>`
+    : "";
+  return `
+    <div class="prep-log-row">
+      <span class="prep-log-badge ${badgeClass}" aria-hidden="true">${icon}</span>
+      <span class="prep-log-label">${esc(ev.label)}</span>
+      ${actorHtml}
+      <span class="prep-log-times num">
+        <span class="prep-log-elapsed">+${formatTimerShortElapsed(ev.elapsedMs)}</span>
+        <span class="prep-log-clock">${esc(formatClockTimestamp(ev.at))}</span>
+      </span>
+    </div>
+  `;
+}
+
+function renderPrepTimerBarHtml(scopeKey) {
+  const timer = ensureScopeTimer(scopeKey);
+  const elapsedMs = getTimerElapsedMs(timer);
+  const statusLabel = timer.status === "running" ? "Running"
+    : (timer.status === "paused" ? "Paused"
+      : (timer.status === "stopped" ? "Finished" : "Ready"));
+  const curCook = getCurrentDevicePerson();
+  const cookPillHtml = `
+    <button type="button" class="prep-cook-chip ${curCook ? `is-${curCook}` : ""}" onclick="prepTimerCycleCook()" title="Tap to switch who is checking off steps on this device (also in Profile)">
+      ${curCook ? `<span class="p-dot ${curCook}"></span><span>${esc(displayPersonName(curCook))}</span>` : `<span>Set Cook</span>`}
+    </button>
+  `;
+
+  const actionBtns = timer.status === "idle"
+    ? `<button type="button" class="btn btn-xs btn-blue btn-pill" onclick="prepTimerStart()">▶ Start Clock</button>`
+    : (timer.status === "running"
+      ? `
+        <button type="button" class="btn btn-xs btn-pill" onclick="prepTimerPause()">⏸ Pause</button>
+        <button type="button" class="btn btn-xs btn-danger-tint btn-pill" onclick="prepTimerStop()">⏹ Stop</button>
+      `
+      : (timer.status === "paused"
+        ? `
+          <button type="button" class="btn btn-xs btn-blue btn-pill" onclick="prepTimerResume()">▶ Resume</button>
+          <button type="button" class="btn btn-xs btn-danger-tint btn-pill" onclick="prepTimerStop()">⏹ Stop</button>
+        `
+        : `
+          <button type="button" class="btn btn-xs btn-pill" onclick="prepTimerResume()">▶ Resume</button>
+          <button type="button" class="btn btn-xs btn-blue btn-pill" onclick="prepTimerNewRun()">↺ New Run</button>
+        `));
+
+  return `
+    <div class="ios-card prep-timer-card no-print is-${timer.status}">
+      <div class="prep-timer-top">
+        <div class="prep-timer-readout">
+          <span class="prep-timer-dot is-${timer.status}" aria-hidden="true"></span>
+          <span id="prep-timer-clock" class="prep-timer-clock num">${formatTimerClock(elapsedMs)}</span>
+          <span class="prep-timer-status-pill is-${timer.status}">${statusLabel}</span>
+          ${cookPillHtml}
+        </div>
+        <div class="prep-timer-actions">
+          ${actionBtns}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* =====================================================================
    INTERACTIVE CHECK HANDLERS (SYNCED BETWEEN PREP GUIDE & FULL DETAILS)
    ===================================================================== */
 window.toggleMasterStageCheck = function(e, masterKey) {
@@ -206,8 +642,12 @@ window.toggleMasterStageCheck = function(e, masterKey) {
   const prefs = ensurePrepPrefs();
   const map = getScopeMap(prefs.checkedByScope, scopeKey);
 
-  if (map[masterKey]) delete map[masterKey];
-  else map[masterKey] = true;
+  const nextChecked = !map[masterKey];
+  if (nextChecked) map[masterKey] = true;
+  else delete map[masterKey];
+
+  const desc = describeMasterStageKey(masterKey);
+  logCheckEventIfTimerActive(scopeKey, nextChecked, { ...desc, masterKey });
 
   persist();
   renderPortions();
@@ -224,6 +664,8 @@ window.toggleBatchGroupCheck = function(keysCsv) {
   keys.forEach(k => {
     if (allDone) delete map[k];
     else map[k] = true;
+    const desc = describeMasterStageKey(k);
+    logCheckEventIfTimerActive(scopeKey, !allDone, { ...desc, masterKey: k });
   });
   persist();
   renderPortions();
@@ -242,6 +684,15 @@ window.togglePortionLabelCheck = function(scopeKey, labelKey, recipeId = "") {
     const batch = batches.find(b => b.recipe.id === recipeId);
     if (batch) {
       const labels = buildBatchPortionLabels(batch);
+      const matchedLabel = labels.find(l => l.labelKey === labelKey);
+      if (matchedLabel) {
+        logCheckEventIfTimerActive(scopeKey, nextChecked, {
+          label: `${batch.recipe.name} — Packed ${matchedLabel.person} (${matchedLabel.dateLabel} ${matchedLabel.slot})`,
+          recipeName: batch.recipe.name,
+          stationLabel: "Portion & Label",
+          icon: "🏷️"
+        });
+      }
       const checkedStages = getScopeMap(prefs.checkedByScope, scopeKey);
       const finalKey = `${recipeId}::__portion_label__`;
       if (labels.length > 0 && labels.every(l => Boolean(map[l.labelKey]))) {
@@ -454,7 +905,7 @@ function renderPerRecipeView(batches, scopeKey) {
 }
 
 /* =====================================================================
-   BATCHED WAVES EDITING HANDLERS (ADD / REMOVE / REORDER / MOVE NOTES)
+   BATCHED SECTIONS EDITING HANDLERS (ADD / REMOVE / REORDER / DEPS / MOVE)
    ===================================================================== */
 function mutateCustomBatchedLayout(mutator) {
   const scopeKey = getActiveBatchRange().key;
@@ -467,7 +918,7 @@ function mutateCustomBatchedLayout(mutator) {
     prefs.customWavesByScope[scopeKey],
     app.autofillRules?.prepBatching
   );
-  const layout = serializeWavesToCustomLayout(resolved.waves);
+  const layout = serializeSectionsToCustomLayout(resolved.sections);
 
   const ok = mutator(layout);
   if (ok === false) return;
@@ -481,109 +932,108 @@ function makeEditId(prefix) {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-window.batchedAddWave = function(insertIndex = null) {
+window.batchedAddSection = function(insertIndex = null) {
   let addedAt = 0;
   mutateCustomBatchedLayout(layout => {
-    const newWave = {
-      id: makeEditId("wave"),
-      sections: [{ id: makeEditId("sec"), stationKey: "mix", entryKeys: [] }]
+    const newSec = {
+      id: makeEditId("sec"),
+      title: "",
+      stationKey: "mix",
+      isBackground: false,
+      hasCustomDeps: false,
+      dependsOnIds: [],
+      entryKeys: []
     };
     const hasIdx = insertIndex !== null && insertIndex !== undefined && Number.isFinite(Number(insertIndex));
     if (hasIdx) {
-      const clamped = Math.max(0, Math.min(layout.waves.length, Math.round(Number(insertIndex))));
-      layout.waves.splice(clamped, 0, newWave);
+      const clamped = Math.max(0, Math.min(layout.sections.length, Math.round(Number(insertIndex))));
+      layout.sections.splice(clamped, 0, newSec);
       addedAt = clamped + 1;
     } else {
-      layout.waves.push(newWave);
-      addedAt = layout.waves.length;
+      layout.sections.push(newSec);
+      addedAt = layout.sections.length;
     }
   });
-  toast(`Added Wave ${addedAt}`);
+  toast(`Added Section ${addedAt}`);
 };
 
-window.batchedRemoveWave = function(waveId) {
-  let movedToNum = 0;
+window.batchedToggleSectionBackground = function(sectionId) {
+  let nextBg = false;
   mutateCustomBatchedLayout(layout => {
-    const idx = layout.waves.findIndex(w => w.id === waveId);
-    if (idx === -1) return false;
-    const wave = layout.waves[idx];
-    const orphanKeys = wave.sections.flatMap(s => s.entryKeys);
+    const sec = layout.sections.find(s => s.id === sectionId);
+    if (!sec) return false;
+    sec.isBackground = !sec.isBackground;
+    nextBg = sec.isBackground;
+    return true;
+  });
+  toast(nextBg ? "Section marked as Background" : "Section marked as Active");
+};
 
-    if (orphanKeys.length > 0) {
-      if (layout.waves.length <= 1) {
-        toast("Can't remove the only wave with sticky notes", true);
-        return false;
-      }
-      const targetIdx = idx > 0 ? idx - 1 : 1;
-      const targetWave = layout.waves[targetIdx];
-      if (!targetWave.sections.length) {
-        targetWave.sections.push({ id: makeEditId("sec"), stationKey: "mix", entryKeys: [] });
-      }
-      targetWave.sections[targetWave.sections.length - 1].entryKeys.push(...orphanKeys);
-      movedToNum = targetIdx > idx ? idx + 1 : targetIdx + 1;
-    } else if (layout.waves.length <= 1) {
-      toast("Keep at least one wave", true);
+window.batchedAddSectionDep = function(sectionId, depSectionId) {
+  if (!sectionId || !depSectionId || sectionId === depSectionId) return;
+  mutateCustomBatchedLayout(layout => {
+    const sec = layout.sections.find(s => s.id === sectionId);
+    if (!sec) return false;
+    if (wouldSectionDepCreateCycle(layout.sections, sectionId, depSectionId)) {
+      toast("Can't add circular dependency", true);
       return false;
     }
-
-    layout.waves.splice(idx, 1);
+    const cur = Array.isArray(sec.dependsOnIds) ? [...sec.dependsOnIds] : [];
+    if (!cur.includes(depSectionId)) cur.push(depSectionId);
+    sec.dependsOnIds = cur;
+    sec.hasCustomDeps = true;
     return true;
   });
-  if (movedToNum > 0) {
-    toast(`Wave removed — notes moved to Wave ${movedToNum}`);
-  }
 };
 
-window.batchedMoveWave = function(waveId, delta) {
+window.batchedRemoveSectionDep = function(sectionId, depSectionId) {
   mutateCustomBatchedLayout(layout => {
-    const idx = layout.waves.findIndex(w => w.id === waveId);
-    const nextIdx = idx + Number(delta || 0);
-    if (idx === -1 || nextIdx < 0 || nextIdx >= layout.waves.length) return false;
-    const [moved] = layout.waves.splice(idx, 1);
-    layout.waves.splice(nextIdx, 0, moved);
+    const sec = layout.sections.find(s => s.id === sectionId);
+    if (!sec) return false;
+    sec.dependsOnIds = (Array.isArray(sec.dependsOnIds) ? sec.dependsOnIds : []).filter(id => id !== depSectionId);
+    sec.hasCustomDeps = true;
     return true;
   });
 };
 
-window.batchedAddSection = function(waveId) {
+window.batchedResetSectionAutoDeps = function(sectionId) {
   mutateCustomBatchedLayout(layout => {
-    const wave = layout.waves.find(w => w.id === waveId);
-    if (!wave) return false;
-    wave.sections.push({ id: makeEditId("sec"), stationKey: "mix", entryKeys: [] });
+    const sec = layout.sections.find(s => s.id === sectionId);
+    if (!sec) return false;
+    sec.hasCustomDeps = false;
+    sec.dependsOnIds = [];
     return true;
   });
+  toast("Restored automatic dependencies");
 };
 
-window.batchedRemoveSection = function(waveId, sectionId) {
+window.batchedRemoveSection = function(sectionId) {
   let movedNotes = false;
   mutateCustomBatchedLayout(layout => {
-    const wave = layout.waves.find(w => w.id === waveId);
-    if (!wave) return false;
-    const sIdx = wave.sections.findIndex(s => s.id === sectionId);
+    const sIdx = layout.sections.findIndex(s => s.id === sectionId);
     if (sIdx === -1) return false;
-    const sec = wave.sections[sIdx];
+    const sec = layout.sections[sIdx];
     const orphanKeys = [...sec.entryKeys];
 
     if (orphanKeys.length > 0) {
-      let fallback = wave.sections.find((s, i) => i !== sIdx);
-      if (!fallback) {
-        for (const otherWave of layout.waves) {
-          if (otherWave.id === waveId) continue;
-          if (otherWave.sections.length) {
-            fallback = otherWave.sections[otherWave.sections.length - 1];
-            break;
-          }
-        }
-      }
-      if (!fallback) {
+      if (layout.sections.length <= 1) {
         toast("Can't remove the only section with sticky notes", true);
         return false;
       }
-      fallback.entryKeys.push(...orphanKeys);
+      const fallbackIdx = sIdx > 0 ? sIdx - 1 : 1;
+      layout.sections[fallbackIdx].entryKeys.push(...orphanKeys);
       movedNotes = true;
+    } else if (layout.sections.length <= 1) {
+      toast("Keep at least one section", true);
+      return false;
     }
 
-    wave.sections.splice(sIdx, 1);
+    layout.sections.splice(sIdx, 1);
+    layout.sections.forEach(s => {
+      if (Array.isArray(s.dependsOnIds)) {
+        s.dependsOnIds = s.dependsOnIds.filter(id => id !== sectionId);
+      }
+    });
     return true;
   });
   if (movedNotes) {
@@ -591,35 +1041,30 @@ window.batchedRemoveSection = function(waveId, sectionId) {
   }
 };
 
-window.batchedMoveSection = function(waveId, sectionId, delta) {
+window.batchedMoveSection = function(sectionId, delta) {
   mutateCustomBatchedLayout(layout => {
-    const wave = layout.waves.find(w => w.id === waveId);
-    if (!wave) return false;
-    const idx = wave.sections.findIndex(s => s.id === sectionId);
+    const idx = layout.sections.findIndex(s => s.id === sectionId);
     const nextIdx = idx + Number(delta || 0);
-    if (idx === -1 || nextIdx < 0 || nextIdx >= wave.sections.length) return false;
-    const [moved] = wave.sections.splice(idx, 1);
-    wave.sections.splice(nextIdx, 0, moved);
+    if (idx === -1 || nextIdx < 0 || nextIdx >= layout.sections.length) return false;
+    const [moved] = layout.sections.splice(idx, 1);
+    layout.sections.splice(nextIdx, 0, moved);
     return true;
   });
 };
 
-function moveStickyNoteInLayout(masterKey, targetWaveId, targetSectionId, beforeMasterKey = null) {
+function moveStickyNoteInLayout(masterKey, targetSectionId, beforeMasterKey = null) {
   if (!masterKey) return;
   mutateCustomBatchedLayout(layout => {
-    const targetWave = layout.waves.find(w => w.id === targetWaveId);
-    const targetSec = targetWave?.sections.find(s => s.id === targetSectionId);
+    const targetSec = layout.sections.find(s => s.id === targetSectionId);
     if (!targetSec) return false;
 
     let found = false;
-    layout.waves.forEach(w => {
-      w.sections.forEach(s => {
-        const i = s.entryKeys.indexOf(masterKey);
-        if (i !== -1) {
-          s.entryKeys.splice(i, 1);
-          found = true;
-        }
-      });
+    layout.sections.forEach(s => {
+      const i = s.entryKeys.indexOf(masterKey);
+      if (i !== -1) {
+        s.entryKeys.splice(i, 1);
+        found = true;
+      }
     });
     if (!found) return false;
 
@@ -647,11 +1092,11 @@ window.batchedCancelNoteMove = function() {
   renderPortions();
 };
 
-window.batchedMoveSelectedNoteTo = function(waveId, sectionId) {
+window.batchedMoveSelectedNoteTo = function(sectionId) {
   if (!movingNoteMasterKey) return;
   const key = movingNoteMasterKey;
   movingNoteMasterKey = null;
-  moveStickyNoteInLayout(key, waveId, sectionId);
+  moveStickyNoteInLayout(key, sectionId);
   toast("Moved sticky note");
 };
 
@@ -684,14 +1129,14 @@ window.batchedSectionDragLeave = function(e) {
   }
 };
 
-window.batchedSectionDrop = function(e, waveId, sectionId) {
+window.batchedSectionDrop = function(e, sectionId) {
   if (!batchedEditMode) return;
   e.preventDefault();
   e.currentTarget?.classList?.remove("is-drop-target");
   const key = draggingNoteMasterKey || e.dataTransfer?.getData("text/plain");
   draggingNoteMasterKey = null;
   movingNoteMasterKey = null;
-  if (key) moveStickyNoteInLayout(key, waveId, sectionId);
+  if (key) moveStickyNoteInLayout(key, sectionId);
 };
 
 window.batchedNoteDragOver = function(e) {
@@ -700,7 +1145,7 @@ window.batchedNoteDragOver = function(e) {
   if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
 };
 
-window.batchedNoteDrop = function(e, waveId, sectionId, targetMasterKey) {
+window.batchedNoteDrop = function(e, _unusedWaveId, sectionId, targetMasterKey) {
   if (!batchedEditMode) return;
   e.preventDefault();
   e.stopPropagation();
@@ -709,8 +1154,16 @@ window.batchedNoteDrop = function(e, waveId, sectionId, targetMasterKey) {
   draggingNoteMasterKey = null;
   movingNoteMasterKey = null;
   if (key && key !== targetMasterKey) {
-    moveStickyNoteInLayout(key, waveId, sectionId, targetMasterKey);
+    moveStickyNoteInLayout(key, sectionId, targetMasterKey);
   }
+};
+
+window.batchedScrollToSection = function(sectionId) {
+  const el = document.getElementById(`prep-sec-${sectionId}`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.classList.add("is-highlight-pulse");
+  setTimeout(() => el.classList.remove("is-highlight-pulse"), 1100);
 };
 
 window.batchedResetCustomWaves = function() {
@@ -721,33 +1174,32 @@ window.batchedResetCustomWaves = function() {
   draggingNoteMasterKey = null;
   persist();
   renderPortions();
-  toast("Reset to automatic waves");
+  toast("Reset to automatic sections");
 };
 
 /* =====================================================================
-   VIEW 2: GUIDED KITCHEN WAVES (BATCHED VIEW — PREVIEW & EDIT MODES)
+   VIEW 2: BATCHED SECTIONS WITH DEPENDENCIES (PREVIEW & EDIT MODES)
    ===================================================================== */
 function renderBatchedView(batches, scopeKey) {
   const prefs = ensurePrepPrefs();
   const checkedStages = prefs.checkedByScope[scopeKey] || {};
   const checkedLabels = prefs.checkedLabelsByScope[scopeKey] || {};
   const customLayout = prefs.customWavesByScope[scopeKey] || null;
-  const { waves: rawWaves, summary, isCustom } = resolveBatchedKitchenPlan(
+  const { sections: rawSections, summary, isCustom } = resolveBatchedKitchenPlan(
     batches,
     buildBatchStagesWithPortionLabel,
     customLayout,
     app.autofillRules?.prepBatching
   );
 
-  // In Preview mode, hide completely empty sections/waves so the view stays clean
-  const waves = batchedEditMode
-    ? rawWaves
-    : rawWaves
-        .map(w => ({ ...w, groups: w.groups.filter(g => g.entries.length > 0) }))
-        .filter(w => w.groups.length > 0)
-        .map((w, idx, arr) => ({ ...w, waveNum: idx + 1, totalWaves: arr.length }));
+  // In Preview mode, hide empty sections so the list stays clean
+  const sections = batchedEditMode
+    ? rawSections
+    : rawSections
+        .filter(s => s.entries.length > 0)
+        .map((s, idx) => ({ ...s, sectionNum: idx + 1 }));
 
-  if (!waves.length && !batchedEditMode) {
+  if (!sections.length && !batchedEditMode) {
     return `
       <div class="ios-card prep-batch-empty no-print">
         No prep steps found for this meal plan yet.
@@ -755,7 +1207,15 @@ function renderBatchedView(batches, scopeKey) {
     `;
   }
 
-  const allEntries = waves.flatMap(w => w.groups.flatMap(g => g.entries));
+  const sectionById = new Map(sections.map(s => [s.id, s]));
+  const sectionDoneById = new Map();
+  sections.forEach(s => {
+    const keys = s.entries.map(e => e.masterKey);
+    const done = keys.length > 0 && keys.every(k => Boolean(checkedStages[k]));
+    sectionDoneById.set(s.id, done);
+  });
+
+  const allEntries = sections.flatMap(s => s.entries);
   const allKeys = allEntries.map(e => e.masterKey);
   const totalDone = allKeys.filter(k => Boolean(checkedStages[k])).length;
   const allComplete = allKeys.length > 0 && totalDone === allKeys.length;
@@ -764,26 +1224,29 @@ function renderBatchedView(batches, scopeKey) {
     : null;
   if (movingNoteMasterKey && !selectedEntry) movingNoteMasterKey = null;
 
-  const renderInsertWaveDivider = (insertIdx, label = "+ Insert Wave") => `
+  const renderInsertSectionDivider = (insertIdx, label = "+ Insert Section") => `
     <div class="prep-insert-wave-divider no-print">
       <span class="prep-insert-wave-line" aria-hidden="true"></span>
-      <button type="button" class="prep-insert-wave-btn" onclick="batchedAddWave(${insertIdx})">${label}</button>
+      <button type="button" class="prep-insert-wave-btn" onclick="batchedAddSection(${insertIdx})">${label}</button>
       <span class="prep-insert-wave-line" aria-hidden="true"></span>
     </div>
   `;
 
+  const bgMin = summary.backgroundMin ?? summary.slowCookerMin ?? 0;
   const rollupHtml = `
     <div class="ios-card prep-wave-rollup no-print">
       <div class="prep-wave-rollup-main">
         <div class="prep-wave-rollup-kicker">PREDICTED KITCHEN TIME</div>
         <div class="prep-wave-rollup-time num">
-          <span>⏱ ~${formatDurationMin(summary.totalKitchenMin)}</span>
-          ${summary.slowCookerMin > 0 ? `<span class="prep-wave-rollup-slow">+ 🍲 ${formatDurationMin(summary.slowCookerMin)} slow cooker</span>` : ""}
+          ${summary.totalKitchenMin > 0
+            ? `<span>⏱ ~${formatDurationMin(summary.totalKitchenMin)}</span>`
+            : (bgMin > 0 ? `<span class="prep-wave-rollup-slow">🍲 ~${formatDurationMin(bgMin)} background</span>` : `<span>⏱ 0m</span>`)}
+          ${summary.totalKitchenMin > 0 && bgMin > 0 ? `<span class="prep-wave-rollup-slow">+ 🍲 ${formatDurationMin(bgMin)} background</span>` : ""}
         </div>
       </div>
       <div class="prep-wave-rollup-pills">
         ${summary.cooksCount >= 2 ? `<span class="cat-pill num">👥 2 cooks</span>` : ""}
-        <span class="cat-pill num">${waves.length} wave${waves.length === 1 ? "" : "s"}</span>
+        <span class="cat-pill num">${sections.length} section${sections.length === 1 ? "" : "s"}</span>
         <span class="cat-pill num">${summary.recipeCount} recipe${summary.recipeCount === 1 ? "" : "s"}</span>
         ${summary.timeSavedMin >= 5 ? `<span class="cat-pill num prep-wave-saved-pill">⚡ Saves ~${formatDurationMin(summary.timeSavedMin)}</span>` : ""}
         ${!batchedEditMode ? `<span class="cat-pill num ${allComplete ? "prep-done-pill" : ""}">${totalDone}/${allKeys.length} done</span>` : ""}
@@ -796,7 +1259,7 @@ function renderBatchedView(batches, scopeKey) {
       <div class="prep-edit-banner-text">
         ${selectedEntry
           ? `<strong>Moving:</strong> ${esc(selectedEntry.item.meta?.icon || "")} ${esc(selectedEntry.recipeName)} (Step #${selectedEntry.item.stepNum}) — tap <strong>Move Here</strong> on any section.`
-          : `Drag sticky notes between sections or tap a note to move it. Insert, reorder, or remove waves and sections below.`}
+          : `Drag sticky notes between sections or tap a note to move it. Reorder sections or set which sections depend on others below.`}
       </div>
       <div class="prep-edit-banner-actions">
         ${selectedEntry ? `<button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedCancelNoteMove()">Cancel Move</button>` : ""}
@@ -805,107 +1268,141 @@ function renderBatchedView(batches, scopeKey) {
     </div>
   ` : "";
 
-  const topInsertWaveHtml = batchedEditMode ? renderInsertWaveDivider(0, "+ Add Wave Here") : "";
+  const topInsertHtml = batchedEditMode ? renderInsertSectionDivider(0, "+ Add Section Here") : "";
 
-  const wavesHtml = waves.map((wave, wIdx) => {
-    const waveKeys = wave.groups.flatMap(g => g.entries.map(e => e.masterKey));
-    const waveDone = waveKeys.filter(k => Boolean(checkedStages[k])).length;
-    const waveAllDone = !batchedEditMode && waveKeys.length > 0 && waveDone === waveKeys.length;
+  const sectionsHtml = sections.map((sec, sIdx) => {
+    const keys = sec.entries.map(e => e.masterKey);
+    const doneCount = keys.filter(k => Boolean(checkedStages[k])).length;
+    const allDone = !batchedEditMode && keys.length > 0 && doneCount === keys.length;
+    const containsSelected = Boolean(movingNoteMasterKey && keys.includes(movingNoteMasterKey));
+    const showMoveHere = Boolean(batchedEditMode && movingNoteMasterKey && !containsSelected);
 
-    const waveBlock = `
-      <div class="prep-batch-section prep-wave-section ${waveAllDone ? "is-wave-done" : ""} ${batchedEditMode ? "is-edit-mode" : ""}">
-        <div class="prep-wave-header no-print">
-          <div class="prep-wave-eyebrow-row">
-            <span class="prep-wave-num-pill num">Wave ${wave.waveNum}</span>
-            ${wave.estMin > 0 ? `<span class="cat-pill num">⏱ ~${formatDurationMin(wave.estMin)}</span>` : (batchedEditMode ? `<span class="cat-pill num">⏱ 0m</span>` : "")}
+    const visibleDeps = (Array.isArray(sec.dependsOnIds) ? sec.dependsOnIds : [])
+      .map(id => sectionById.get(id))
+      .filter(Boolean);
+    const pendingDeps = visibleDeps.filter(d => !sectionDoneById.get(d.id));
+    const isUnlocked = pendingDeps.length === 0;
+    const isWaiting = !batchedEditMode && !allDone && !isUnlocked;
+
+    const availableDepCandidates = batchedEditMode
+      ? sections.filter(cand =>
+          cand.id !== sec.id &&
+          !visibleDeps.some(d => d.id === cand.id) &&
+          !wouldSectionDepCreateCycle(sections, sec.id, cand.id)
+        )
+      : [];
+
+    const dropAttrs = batchedEditMode
+      ? `ondragover="batchedSectionDragOver(event)" ondragleave="batchedSectionDragLeave(event)" ondrop="batchedSectionDrop(event, '${esc(sec.id)}')"`
+      : "";
+
+    const depChipsHtml = (!batchedEditMode && visibleDeps.length > 0) ? `
+      <div class="prep-dep-row no-print">
+        <span class="prep-dep-lbl">Depends on:</span>
+        ${visibleDeps.map(dep => {
+          const depDone = Boolean(sectionDoneById.get(dep.id));
+          return `
+            <button
+              type="button"
+              class="prep-dep-chip num ${depDone ? "is-done" : "is-pending"}"
+              onclick="batchedScrollToSection('${esc(dep.id)}')"
+              title="Jump to Section ${dep.sectionNum}"
+            >
+              <span>${depDone ? "✓" : "🔒"}</span>
+              <span>Section ${dep.sectionNum}</span>
+            </button>
+          `;
+        }).join("")}
+      </div>
+    ` : (batchedEditMode ? `
+      <div class="prep-dep-row is-edit no-print">
+        <span class="prep-dep-lbl">Depends on:</span>
+        ${visibleDeps.length ? visibleDeps.map(dep => `
+          <button
+            type="button"
+            class="prep-dep-chip is-removable num"
+            onclick="batchedRemoveSectionDep('${esc(sec.id)}', '${esc(dep.id)}')"
+            title="Remove dependency on Section ${dep.sectionNum}"
+          >
+            <span>Section ${dep.sectionNum}</span>
+            <span class="prep-dep-x" aria-hidden="true">×</span>
+          </button>
+        `).join("") : `<span class="prep-dep-none">None (ready immediately)</span>`}
+        ${availableDepCandidates.length ? `
+          <select
+            class="control rule-select rule-select-compact prep-dep-add-select"
+            aria-label="Add dependency for Section ${sec.sectionNum}"
+            onchange="if(this.value){batchedAddSectionDep('${esc(sec.id)}', this.value); this.value='';}"
+          >
+            <option value="">+ Add dep…</option>
+            ${availableDepCandidates.map(c => `<option value="${esc(c.id)}">Section ${c.sectionNum}</option>`).join("")}
+          </select>
+        ` : ""}
+        ${sec.hasCustomDeps ? `<button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedResetSectionAutoDeps('${esc(sec.id)}')" title="Reset this section's dependencies to automatic">Auto</button>` : ""}
+      </div>
+    ` : "");
+
+    const sectionCard = `
+      <div id="prep-sec-${esc(sec.id)}" class="prep-guide-card prep-batch-group ${sec.isBackground ? "is-bg-section" : ""} ${isWaiting ? "is-waiting" : ""} ${allDone ? "is-all-done" : ""} ${batchedEditMode ? "is-edit-mode" : ""}" ${dropAttrs}>
+        <div class="prep-batch-group-head">
+          <div class="prep-batch-chips-row">
+            <span class="prep-section-num-pill num ${sec.isBackground ? "is-bg" : ""} ${allDone ? "is-done" : ""}">Section ${sec.sectionNum}</span>
+            ${!batchedEditMode && sec.isBackground ? `<span class="cat-pill prep-wave-bg-pill">🍲 Background</span>` : ""}
+            ${!batchedEditMode && !allDone && isUnlocked && visibleDeps.length > 0 ? `<span class="cat-pill prep-section-unlocked-pill">✓ Unlocked</span>` : ""}
+            ${sec.estMin > 0 ? `<span class="cat-pill num">⏱ ~${formatDurationMin(sec.estMin)}</span>` : (batchedEditMode ? `<span class="cat-pill num">⏱ 0m</span>` : "")}
+            <span class="cat-pill num">${sec.recipeCount} recipe${sec.recipeCount === 1 ? "" : "s"}</span>
+            ${sec.totalQtyText ? `<span class="cat-pill num prep-batch-qty-pill">Total: ${esc(sec.totalQtyText)}</span>` : ""}
+            ${!batchedEditMode ? `<span class="cat-pill num ${allDone ? "prep-done-pill" : ""}">${doneCount}/${keys.length} done</span>` : ""}
           </div>
           ${batchedEditMode ? `
-            <div class="prep-wave-edit-controls">
-              <button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedMoveWave('${esc(wave.id)}', -1)" ${wIdx === 0 ? "disabled" : ""} title="Move wave up" aria-label="Move wave up">↑</button>
-              <button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedMoveWave('${esc(wave.id)}', 1)" ${wIdx === waves.length - 1 ? "disabled" : ""} title="Move wave down" aria-label="Move wave down">↓</button>
-              <button type="button" class="btn btn-xs btn-tint-blue" onclick="batchedAddSection('${esc(wave.id)}')">+ Section</button>
-              <button type="button" class="btn btn-xs btn-danger-tint" onclick="batchedRemoveWave('${esc(wave.id)}')" title="Remove wave" aria-label="Remove wave">✕</button>
+            <div class="prep-section-edit-controls no-print">
+              ${showMoveHere ? `<button type="button" class="btn btn-xs btn-blue prep-move-here-btn" onclick="batchedMoveSelectedNoteTo('${esc(sec.id)}')">+ Move Here</button>` : ""}
+              <button type="button" class="prep-wave-type-btn ${sec.isBackground ? "is-bg" : ""}" onclick="batchedToggleSectionBackground('${esc(sec.id)}')" title="Toggle background section (runs alongside active work)">${sec.isBackground ? "🍲 Background" : "Active"}</button>
+              <button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedMoveSection('${esc(sec.id)}', -1)" ${sIdx === 0 ? "disabled" : ""} title="Move section up" aria-label="Move section up">↑</button>
+              <button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedMoveSection('${esc(sec.id)}', 1)" ${sIdx === sections.length - 1 ? "disabled" : ""} title="Move section down" aria-label="Move section down">↓</button>
+              <button type="button" class="btn btn-xs btn-danger-tint" onclick="batchedRemoveSection('${esc(sec.id)}')" title="Remove section" aria-label="Remove section">✕</button>
             </div>
           ` : ""}
         </div>
 
-        <div class="stack" style="gap:10px;">
-          ${wave.groups.length ? wave.groups.map((grp, gIdx) => {
-            const keys = grp.entries.map(e => e.masterKey);
-            const doneCount = keys.filter(k => Boolean(checkedStages[k])).length;
-            const allDone = !batchedEditMode && keys.length > 0 && doneCount === keys.length;
-            const containsSelected = Boolean(movingNoteMasterKey && keys.includes(movingNoteMasterKey));
-            const showMoveHere = Boolean(batchedEditMode && movingNoteMasterKey && !containsSelected);
+        ${depChipsHtml}
 
-            const dropAttrs = batchedEditMode
-              ? `ondragover="batchedSectionDragOver(event)" ondragleave="batchedSectionDragLeave(event)" ondrop="batchedSectionDrop(event, '${esc(wave.id)}', '${esc(grp.id)}')"`
-              : "";
-
-            return `
-              <div class="prep-guide-card prep-batch-group ${allDone ? "is-all-done" : ""} ${batchedEditMode ? "is-edit-mode" : ""}" ${dropAttrs}>
-                <div class="prep-batch-group-head">
-                  <div class="prep-batch-chips-row">
-                    <span class="prep-section-num-pill num">Section ${gIdx + 1}</span>
-                    ${grp.estMin > 0 ? `<span class="cat-pill num">⏱ ~${formatDurationMin(grp.estMin)}</span>` : (batchedEditMode ? `<span class="cat-pill num">⏱ 0m</span>` : "")}
-                    <span class="cat-pill num">${grp.recipeCount} recipe${grp.recipeCount === 1 ? "" : "s"}</span>
-                    ${grp.totalQtyText ? `<span class="cat-pill num prep-batch-qty-pill">Total: ${esc(grp.totalQtyText)}</span>` : ""}
-                    ${!batchedEditMode ? `<span class="cat-pill num ${allDone ? "prep-done-pill" : ""}">${doneCount}/${keys.length} done</span>` : ""}
-                  </div>
-                  ${batchedEditMode ? `
-                    <div class="prep-section-edit-controls no-print">
-                      ${showMoveHere ? `<button type="button" class="btn btn-xs btn-blue prep-move-here-btn" onclick="batchedMoveSelectedNoteTo('${esc(wave.id)}', '${esc(grp.id)}')">+ Move Here</button>` : ""}
-                      <button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedMoveSection('${esc(wave.id)}', '${esc(grp.id)}', -1)" ${gIdx === 0 ? "disabled" : ""} title="Move section up" aria-label="Move section up">↑</button>
-                      <button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedMoveSection('${esc(wave.id)}', '${esc(grp.id)}', 1)" ${gIdx === wave.groups.length - 1 ? "disabled" : ""} title="Move section down" aria-label="Move section down">↓</button>
-                      <button type="button" class="btn btn-xs btn-danger-tint" onclick="batchedRemoveSection('${esc(wave.id)}', '${esc(grp.id)}')" title="Remove section" aria-label="Remove section">✕</button>
-                    </div>
-                  ` : ""}
-                </div>
-
-                ${grp.entries.length ? `
-                  <div class="sticky-notes-grid">
-                    ${grp.entries.map(entry => renderSingleStickyNoteHtml({
-                      item: entry.item,
-                      ingMap: entry.ingMap,
-                      mult: entry.mult,
-                      scopeKey,
-                      recipeId: entry.recipeId,
-                      recipeName: entry.recipeName,
-                      showRecipeName: true,
-                      checkedStages,
-                      checkedLabels,
-                      editable: batchedEditMode,
-                      isSelected: batchedEditMode && entry.masterKey === movingNoteMasterKey,
-                      waveId: wave.id,
-                      sectionId: grp.id
-                    })).join("")}
-                  </div>
-                ` : `
-                  <div class="prep-empty-drop-hint">
-                    ${showMoveHere
-                      ? `<button type="button" class="btn btn-xs btn-blue" onclick="batchedMoveSelectedNoteTo('${esc(wave.id)}', '${esc(grp.id)}')">+ Move Selected Note Here</button>`
-                      : `Drop sticky notes here`}
-                  </div>
-                `}
-              </div>
-            `;
-          }).join("") : `
-            <div class="prep-empty-wave-hint">
-              <span>No sections in this wave yet.</span>
-              <button type="button" class="btn btn-xs btn-tint-blue" onclick="batchedAddSection('${esc(wave.id)}')">+ Add Section</button>
-            </div>
-          `}
-        </div>
+        ${sec.entries.length ? `
+          <div class="sticky-notes-grid">
+            ${sec.entries.map(entry => renderSingleStickyNoteHtml({
+              item: entry.item,
+              ingMap: entry.ingMap,
+              mult: entry.mult,
+              scopeKey,
+              recipeId: entry.recipeId,
+              recipeName: entry.recipeName,
+              showRecipeName: true,
+              checkedStages,
+              checkedLabels,
+              editable: batchedEditMode,
+              isSelected: batchedEditMode && entry.masterKey === movingNoteMasterKey,
+              waveId: "",
+              sectionId: sec.id
+            })).join("")}
+          </div>
+        ` : `
+          <div class="prep-empty-drop-hint">
+            ${showMoveHere
+              ? `<button type="button" class="btn btn-xs btn-blue" onclick="batchedMoveSelectedNoteTo('${esc(sec.id)}')">+ Move Selected Note Here</button>`
+              : `Drop sticky notes here`}
+          </div>
+        `}
       </div>
     `;
 
     const afterDivider = batchedEditMode
-      ? renderInsertWaveDivider(wIdx + 1, wIdx === waves.length - 1 ? "+ Add Wave Here" : "+ Insert Wave")
+      ? renderInsertSectionDivider(sIdx + 1, sIdx === sections.length - 1 ? "+ Add Section Here" : "+ Insert Section")
       : "";
 
-    return `${waveBlock}${afterDivider}`;
+    return `${sectionCard}${afterDivider}`;
   }).join("");
 
-  return `${rollupHtml}${editBannerHtml}${topInsertWaveHtml}${wavesHtml}`;
+  return `${rollupHtml}${editBannerHtml}${topInsertHtml}${sectionsHtml}`;
 }
 
 /* =====================================================================
@@ -959,11 +1456,24 @@ export function renderPortions() {
     }
   }
 
-  if (mode === "batched") {
-    contentEl.innerHTML = renderBatchedView(batches, scopeKey);
+  const timerBarHtml = renderPrepTimerBarHtml(scopeKey);
+  if (mode === "history") {
+    const timer = ensureScopeTimer(scopeKey);
+    const fallbackPlan = buildPlannedSnapshotForScope(scopeKey);
+    const retroHtml = renderPrepRetroHtml({
+      scopeKey,
+      timer,
+      getElapsedMs: getTimerElapsedMs,
+      fallbackPlan,
+      onRefresh: () => renderPortions()
+    });
+    contentEl.innerHTML = `${timerBarHtml}${retroHtml}`;
+  } else if (mode === "batched") {
+    contentEl.innerHTML = `${timerBarHtml}${renderBatchedView(batches, scopeKey)}`;
   } else {
-    contentEl.innerHTML = renderPerRecipeView(batches, scopeKey);
+    contentEl.innerHTML = `${timerBarHtml}${renderPerRecipeView(batches, scopeKey)}`;
   }
+  syncPrepTimerInterval();
 }
 
 /* =====================================================================
@@ -1023,13 +1533,13 @@ function collectPrepStickyNotesForPdf() {
   if (mode === "batched") {
     const scopeKey = getActiveBatchRange().key;
     const customLayout = ensurePrepPrefs().customWavesByScope[scopeKey] || null;
-    const { waves } = resolveBatchedKitchenPlan(
+    const { sections } = resolveBatchedKitchenPlan(
       batches,
       buildBatchStagesWithPortionLabel,
       customLayout,
       app.autofillRules?.prepBatching
     );
-    const ordered = waves.flatMap(w => w.groups.flatMap(g => g.entries));
+    const ordered = sections.flatMap(s => s.entries);
     return ordered.map(e => buildStickyNotePdfItem(e.item, e.ingMap, e.mult, e.recipeName));
   }
 
