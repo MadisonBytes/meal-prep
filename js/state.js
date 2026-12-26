@@ -82,6 +82,7 @@ export let app = {
   days: {},
   onHandByScope: {},
   checkedByScope: {},
+  extraItemsByScope: {},
   groceryPrefs: {
     mergedGroups: {},   // groupId -> boolean
     customGroups: {},   // cleanedBaseKey -> customGroupLabel
@@ -146,6 +147,7 @@ export function normalizeState(cand) {
     days: rawDays,
     onHandByScope: (d.onHandByScope && typeof d.onHandByScope === "object") ? d.onHandByScope : {},
     checkedByScope: (d.checkedByScope && typeof d.checkedByScope === "object") ? d.checkedByScope : {},
+    extraItemsByScope: (d.extraItemsByScope && typeof d.extraItemsByScope === "object") ? d.extraItemsByScope : {},
     groceryPrefs: {
       mergedGroups: (d.groceryPrefs?.mergedGroups && typeof d.groceryPrefs.mergedGroups === "object") ? d.groceryPrefs.mergedGroups : {},
       customGroups: (d.groceryPrefs?.customGroups && typeof d.groceryPrefs.customGroups === "object") ? d.groceryPrefs.customGroups : {},
@@ -256,6 +258,7 @@ async function pushCloud() {
         days: app.days,
         onHandByScope: app.onHandByScope,
         checkedByScope: app.checkedByScope,
+        extraItemsByScope: app.extraItemsByScope,
         groceryPrefs: app.groceryPrefs,
         prepPrefs: app.prepPrefs
       }

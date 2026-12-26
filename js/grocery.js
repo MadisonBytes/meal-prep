@@ -157,6 +157,16 @@ function getScopedMap(rootObj, scopeKey) {
   return rootObj[scopeKey];
 }
 
+function getScopedExtraItems(scopeKey) {
+  if (!app.extraItemsByScope || typeof app.extraItemsByScope !== "object") {
+    app.extraItemsByScope = {};
+  }
+  if (!Array.isArray(app.extraItemsByScope[scopeKey])) {
+    app.extraItemsByScope[scopeKey] = [];
+  }
+  return app.extraItemsByScope[scopeKey];
+}
+
 const GROCERY_UNIT_DIM = {
   g:        { dim: "weight",    toBase: 1 },
   oz:       { dim: "weight",    toBase: 28.349523125 },
@@ -531,6 +541,93 @@ window.resetGroceryChecks = function() {
   toast("Unchecked all");
 };
 
+window.addOtherGroceryItem = function(e) {
+  if (e) e.preventDefault();
+  const input = document.getElementById("grocery-other-input");
+  const text = String(input?.value || "").trim();
+  if (!text) return;
+  const scopeKey = getActiveBatchRange().key;
+  const list = getScopedExtraItems(scopeKey);
+  list.push({
+    id: `gextra_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    text
+  });
+  persist();
+  renderGrocery();
+  const nextInput = document.getElementById("grocery-other-input");
+  if (nextInput) nextInput.focus();
+};
+
+window.removeOtherGroceryItem = function(id) {
+  const scopeKey = getActiveBatchRange().key;
+  const list = getScopedExtraItems(scopeKey);
+  const idx = list.findIndex(it => it && it.id === id);
+  if (idx === -1) return;
+  list.splice(idx, 1);
+  const checks = getScopedMap(app.checkedByScope, scopeKey);
+  delete checks[id];
+  persist();
+  renderGrocery();
+};
+
+function renderOtherGrocerySection(extraItems, checks, viewMode, visibleRowIds) {
+  const validItems = extraItems.filter(it => it && it.id && String(it.text || "").trim());
+  validItems.forEach(it => visibleRowIds.push(it.id));
+
+  const countText = validItems.length
+    ? `${validItems.length} item${validItems.length === 1 ? "" : "s"}`
+    : "Write-in items";
+
+  let listHtml = "";
+  if (validItems.length) {
+    if (viewMode === "compact") {
+      listHtml = `
+        <div class="grocery-compact-list">
+          ${validItems.map(it => {
+            const isDone = Boolean(checks[it.id]);
+            return `
+              <div class="grocery-compact-row grocery-other-row ${isDone ? "done" : ""}">
+                <label class="grocery-compact-left">
+                  <input type="checkbox" ${isDone ? "checked" : ""} onchange="toggleGroceryCheck('${esc(it.id)}', this.checked)" />
+                  <span class="item-title">${esc(it.text)}</span>
+                </label>
+                <button type="button" class="grocery-other-remove no-print" onclick="removeOtherGroceryItem('${esc(it.id)}')" aria-label="Remove ${esc(it.text)}" title="Remove">×</button>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `;
+    } else {
+      listHtml = validItems.map(it => {
+        const isDone = Boolean(checks[it.id]);
+        return `
+          <div class="grocery-row grocery-other-row ${isDone ? "done" : ""}">
+            <label class="grocery-check-label">
+              <input type="checkbox" ${isDone ? "checked" : ""} onchange="toggleGroceryCheck('${esc(it.id)}', this.checked)" />
+              <div class="item-title" style="font-weight:700;">${esc(it.text)}</div>
+            </label>
+            <button type="button" class="grocery-other-remove no-print" onclick="removeOtherGroceryItem('${esc(it.id)}')" aria-label="Remove ${esc(it.text)}" title="Remove">×</button>
+          </div>
+        `;
+      }).join("");
+    }
+  }
+
+  return `
+    <div class="aisle-card grocery-other-card ${viewMode === "compact" ? "aisle-card-compact" : ""}">
+      <div class="aisle-header">
+        <h4>Other</h4>
+        <span class="num" style="font-size:11.5px; color:var(--text-muted); font-weight:700;">${countText}</span>
+      </div>
+      ${listHtml}
+      <form class="grocery-other-form no-print" onsubmit="addOtherGroceryItem(event)">
+        <input type="text" id="grocery-other-input" class="control grocery-other-input" placeholder="Add an item to check off…" autocomplete="off" enterkeyhint="done" />
+        <button type="submit" class="btn btn-sm btn-blue">Add</button>
+      </form>
+    </div>
+  `;
+}
+
 function renderCompactGroceryRow(row, isDone) {
   const isCovered = row.buyBase <= 0.001;
   const qtyHtml = isCovered
@@ -587,119 +684,118 @@ export function renderGrocery() {
   document.querySelectorAll("#grocery-view-seg .ios-seg-btn").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.mode === viewMode);
   });
-  document.getElementById("grocery-clear-have-btn")?.classList.toggle("hidden", viewMode !== "detailed");
 
   const scopeKey = getActiveBatchRange().key;
   const checks = getScopedMap(app.checkedByScope, scopeKey);
+  const extraItems = getScopedExtraItems(scopeKey);
   const items = computeGroceryItems();
 
-  const toggleAllBtn = document.getElementById("grocery-toggle-all-btn");
-  if (!items.length) {
-    document.getElementById("grocery-empty").classList.remove("hidden");
-    document.getElementById("grocery-content").classList.add("hidden");
-    if (toggleAllBtn) toggleAllBtn.classList.add("hidden");
-    return;
-  }
-
-  document.getElementById("grocery-empty").classList.add("hidden");
+  document.getElementById("grocery-clear-have-btn")?.classList.toggle("hidden", viewMode !== "detailed" || !items.length);
+  document.getElementById("grocery-empty").classList.toggle("hidden", items.length > 0);
   document.getElementById("grocery-content").classList.remove("hidden");
-  if (toggleAllBtn) toggleAllBtn.classList.remove("hidden");
 
-  const byAisle = buildGroupedGroceryByAisle(items);
+  const toggleAllBtn = document.getElementById("grocery-toggle-all-btn");
   const visibleRowIds = [];
+  let aislesHtml = "";
 
-  const aislesHtml = AISLES.filter(a => byAisle[a]?.length).map(a => {
-    const groups = byAisle[a];
+  if (items.length) {
+    const byAisle = buildGroupedGroceryByAisle(items);
+    aislesHtml = AISLES.filter(a => byAisle[a]?.length).map(a => {
+      const groups = byAisle[a];
 
-    if (viewMode === "compact") {
-      let aisleItemCount = 0;
-      const rowsHtml = groups.map(g => {
-        if (g.isMerged && g.mergedRow) {
-          visibleRowIds.push(g.mergedRow.id);
-          aisleItemCount++;
-          return renderCompactGroceryRow(g.mergedRow, Boolean(checks[g.mergedRow.id]));
-        }
-        return g.items.map(it => {
-          visibleRowIds.push(it.id);
-          aisleItemCount++;
-          return renderCompactGroceryRow(it, Boolean(checks[it.id]));
+      if (viewMode === "compact") {
+        let aisleItemCount = 0;
+        const rowsHtml = groups.map(g => {
+          if (g.isMerged && g.mergedRow) {
+            visibleRowIds.push(g.mergedRow.id);
+            aisleItemCount++;
+            return renderCompactGroceryRow(g.mergedRow, Boolean(checks[g.mergedRow.id]));
+          }
+          return g.items.map(it => {
+            visibleRowIds.push(it.id);
+            aisleItemCount++;
+            return renderCompactGroceryRow(it, Boolean(checks[it.id]));
+          }).join("");
         }).join("");
-      }).join("");
 
-      return `
-        <div class="aisle-card aisle-card-compact">
-          <div class="aisle-header">
-            <h4>${esc(a)}</h4>
-            <span class="num" style="font-size:11.5px; color:var(--text-muted); font-weight:700;">${aisleItemCount} item${aisleItemCount === 1 ? "" : "s"}</span>
-          </div>
-          <div class="grocery-compact-list">
-            ${rowsHtml}
-          </div>
-        </div>
-      `;
-    }
-
-    const groupsHtml = groups.map(g => {
-      if (!g.isMulti) {
-        const it = g.items[0];
-        visibleRowIds.push(it.id);
-        return renderSingleGroceryRow(it, Boolean(checks[it.id]), false);
-      }
-
-      if (g.isMerged && g.mergedRow) {
-        visibleRowIds.push(g.mergedRow.id);
-        const subSummary = g.items.map(it => `${it.name} (${it.buyLabel})`).join(" • ");
         return `
-          <div class="grocery-group-box">
-            <div class="grocery-group-header">
-              <strong style="font-size:13px; color:var(--text-primary);">${esc(g.title)} (${g.items.length} merged)</strong>
-              <div style="display:flex; gap:6px;">
-                <button type="button" class="btn btn-xs" onclick="toggleGroceryGroupMerge('${esc(g.groupId)}')">Expand</button>
-                <button type="button" class="btn btn-xs" onclick="openGroceryGroupEditor('${esc(g.groupId)}')">Edit</button>
-              </div>
+          <div class="aisle-card aisle-card-compact">
+            <div class="aisle-header">
+              <h4>${esc(a)}</h4>
+              <span class="num" style="font-size:11.5px; color:var(--text-muted); font-weight:700;">${aisleItemCount} item${aisleItemCount === 1 ? "" : "s"}</span>
             </div>
-            ${renderSingleGroceryRow(g.mergedRow, Boolean(checks[g.mergedRow.id]), false)}
-            <div style="font-size:11.5px; color:var(--text-muted); padding-top:6px;">Includes: ${esc(subSummary)}</div>
+            <div class="grocery-compact-list">
+              ${rowsHtml}
+            </div>
           </div>
         `;
       }
 
-      // Adjacent rows under a shared group header (default)
-      const itemIds = g.items.map(it => it.id);
-      const allChecked = itemIds.every(id => Boolean(checks[id]));
-      g.items.forEach(it => visibleRowIds.push(it.id));
+      const groupsHtml = groups.map(g => {
+        if (!g.isMulti) {
+          const it = g.items[0];
+          visibleRowIds.push(it.id);
+          return renderSingleGroceryRow(it, Boolean(checks[it.id]), false);
+        }
+
+        if (g.isMerged && g.mergedRow) {
+          visibleRowIds.push(g.mergedRow.id);
+          const subSummary = g.items.map(it => `${it.name} (${it.buyLabel})`).join(" • ");
+          return `
+            <div class="grocery-group-box">
+              <div class="grocery-group-header">
+                <strong style="font-size:13px; color:var(--text-primary);">${esc(g.title)} (${g.items.length} merged)</strong>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" class="btn btn-xs" onclick="toggleGroceryGroupMerge('${esc(g.groupId)}')">Expand</button>
+                  <button type="button" class="btn btn-xs" onclick="openGroceryGroupEditor('${esc(g.groupId)}')">Edit</button>
+                </div>
+              </div>
+              ${renderSingleGroceryRow(g.mergedRow, Boolean(checks[g.mergedRow.id]), false)}
+              <div style="font-size:11.5px; color:var(--text-muted); padding-top:6px;">Includes: ${esc(subSummary)}</div>
+            </div>
+          `;
+        }
+
+        // Adjacent rows under a shared group header (default)
+        const itemIds = g.items.map(it => it.id);
+        const allChecked = itemIds.every(id => Boolean(checks[id]));
+        g.items.forEach(it => visibleRowIds.push(it.id));
+
+        return `
+          <div class="grocery-group-box">
+            <div class="grocery-group-header">
+              <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; font-weight:800; color:var(--text-secondary);">
+                <input type="checkbox" style="width:17px; height:17px; accent-color:var(--accent-blue);" ${allChecked ? "checked" : ""}
+                  onchange="toggleGroupCheckAll('${esc(g.groupId)}', '${esc(JSON.stringify(itemIds))}', this.checked)" />
+                <span>${esc(g.title)} (${g.items.length} items)</span>
+              </label>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="btn btn-xs btn-tint-blue" onclick="toggleGroceryGroupMerge('${esc(g.groupId)}')">Merge</button>
+                <button type="button" class="btn btn-xs" onclick="openGroceryGroupEditor('${esc(g.groupId)}')">Edit</button>
+              </div>
+            </div>
+            ${g.items.map(it => renderSingleGroceryRow(it, Boolean(checks[it.id]), true)).join("")}
+          </div>
+        `;
+      }).join("");
 
       return `
-        <div class="grocery-group-box">
-          <div class="grocery-group-header">
-            <label style="display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; font-weight:800; color:var(--text-secondary);">
-              <input type="checkbox" style="width:17px; height:17px; accent-color:var(--accent-blue);" ${allChecked ? "checked" : ""}
-                onchange="toggleGroupCheckAll('${esc(g.groupId)}', '${esc(JSON.stringify(itemIds))}', this.checked)" />
-              <span>${esc(g.title)} (${g.items.length} items)</span>
-            </label>
-            <div style="display:flex; gap:6px;">
-              <button type="button" class="btn btn-xs btn-tint-blue" onclick="toggleGroceryGroupMerge('${esc(g.groupId)}')">Merge</button>
-              <button type="button" class="btn btn-xs" onclick="openGroceryGroupEditor('${esc(g.groupId)}')">Edit</button>
-            </div>
+        <div class="aisle-card">
+          <div class="aisle-header">
+            <h4>${esc(a)}</h4>
+            <span class="num" style="font-size:11.5px; color:var(--text-muted); font-weight:700;">${groups.length} group(s)</span>
           </div>
-          ${g.items.map(it => renderSingleGroceryRow(it, Boolean(checks[it.id]), true)).join("")}
+          ${groupsHtml}
         </div>
       `;
     }).join("");
+  }
 
-    return `
-      <div class="aisle-card">
-        <div class="aisle-header">
-          <h4>${esc(a)}</h4>
-          <span class="num" style="font-size:11.5px; color:var(--text-muted); font-weight:700;">${groups.length} group(s)</span>
-        </div>
-        ${groupsHtml}
-      </div>
-    `;
-  }).join("");
+  aislesHtml += renderOtherGrocerySection(extraItems, checks, viewMode, visibleRowIds);
 
   const allChecked = visibleRowIds.length > 0 && visibleRowIds.every(id => Boolean(checks[id]));
   if (toggleAllBtn) {
+    toggleAllBtn.classList.toggle("hidden", visibleRowIds.length === 0);
     toggleAllBtn.textContent = allChecked ? "Uncheck All" : "Select All";
     toggleAllBtn.dataset.allChecked = allChecked ? "1" : "0";
     toggleAllBtn.dataset.rowIds = JSON.stringify(visibleRowIds);
@@ -725,8 +821,10 @@ window.toggleAllGroceryChecks = function() {
 };
 
 window.copyGroceryList = function() {
+  const scopeKey = getActiveBatchRange().key;
   const items = computeGroceryItems();
-  if (!items.length) return toast("Nothing to copy", true);
+  const extraItems = getScopedExtraItems(scopeKey).filter(it => it && String(it.text || "").trim());
+  if (!items.length && !extraItems.length) return toast("Nothing to copy", true);
   const byAisle = buildGroupedGroceryByAisle(items);
   const lines = [];
   AISLES.filter(a => byAisle[a]?.length).forEach(a => {
@@ -739,5 +837,9 @@ window.copyGroceryList = function() {
       }
     });
   });
+  if (extraItems.length) {
+    lines.push("=== OTHER ===");
+    extraItems.forEach(it => lines.push(`- ${it.text}`));
+  }
   navigator.clipboard?.writeText(lines.join("\n")).then(() => toast("Copied grocery list"));
 };
