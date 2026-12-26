@@ -66,9 +66,15 @@ function renderFormSuggestedSides(currentRecipeId) {
 
   const selectHtml = available.length ? `
     <select class="control compact-side-select blank-select" onchange="addFormSuggestedSideFromSelect(this)" aria-label="Add suggested side">
-      <option value="" selected>+ Link a side dish…</option>
-      ${availSides.length ? `<optgroup label="Sides">${availSides.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("")}</optgroup>` : ""}
-      ${availOthers.length ? `<optgroup label="Other Recipes">${availOthers.map(r => `<option value="${esc(r.id)}">${esc(r.name)} (${esc(r.category)})</option>`).join("")}</optgroup>` : ""}
+      <option value="" selected>+ Add a suggested side…</option>
+      ${availSides.length ? `<optgroup label="Sides">${availSides.map(r => {
+        const s = r.servings > 0 ? r.servings : 1;
+        return `<option value="${esc(r.id)}">${esc(r.name)} (${Math.round(r.totalCalories / s)} kcal • ${Math.round(r.totalProtein / s)}g P)</option>`;
+      }).join("")}</optgroup>` : ""}
+      ${availOthers.length ? `<optgroup label="Other Recipes">${availOthers.map(r => {
+        const s = r.servings > 0 ? r.servings : 1;
+        return `<option value="${esc(r.id)}">${esc(r.name)} (${esc(r.category)} • ${Math.round(r.totalCalories / s)} kcal)</option>`;
+      }).join("")}</optgroup>` : ""}
     </select>
   ` : (!selected.length ? `<span class="compact-sides-empty">Add more recipes (like Side dishes) to link them here.</span>` : "");
 
@@ -533,6 +539,23 @@ function renderRecipeDetailContent(id, opts = {}) {
     </div>
 
     ${renderMacroDonutHtml(kcalPerSrv, proPerSrv, carbPerSrv, fatPerSrv, batchMeta)}
+
+    ${linkedSides.length ? `
+      <div class="ios-card detail-section">
+        <div class="prep-sub-title">Suggested Sides (${linkedSides.length})</div>
+        <div class="detail-sides-list">
+          ${linkedSides.map(side => {
+            const ss = side.servings > 0 ? side.servings : 1;
+            const sCal = Math.round(side.totalCalories / ss);
+            const sPro = Math.round(side.totalProtein / ss);
+            return `<button type="button" class="side-link-pill" onclick="openRecipeDetail('${esc(side.id)}')">
+              <strong>+ ${esc(side.name)}</strong>
+              <span class="num">${sCal} kcal • ${sPro}g P</span>
+            </button>`;
+          }).join("")}
+        </div>
+      </div>
+    ` : ""}
 
     ${stagesToRender.length ? `
       <div class="ios-card detail-section">
@@ -1751,7 +1774,12 @@ window.deleteRecipe = function(e, id) {
   const r = app.recipes.find(x => x && x.id === id);
   if (!r) return;
   confirmAction("Delete Recipe?", `Remove "${r.name}"?`, () => {
-    app.recipes = app.recipes.filter(x => x && x.id !== id);
+    app.recipes = app.recipes.filter(x => x && x.id !== id).map(x => {
+      if (Array.isArray(x.suggestedSideIds) && x.suggestedSideIds.includes(id)) {
+        return { ...x, suggestedSideIds: x.suggestedSideIds.filter(sid => sid !== id) };
+      }
+      return x;
+    });
     persist();
     renderRecipes();
     toast("Deleted recipe");
@@ -1810,6 +1838,7 @@ window.renderRecipes = function() {
       const proPerSrv = Math.round(r.totalProtein / s);
       const carbPerSrv = Math.round(r.totalCarbs / s);
       const fatPerSrv = Math.round(r.totalFat / s);
+      const validSideCount = (r.suggestedSideIds || []).filter(sid => app.recipes.some(x => x && x.id === sid)).length;
       const initials = r.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "MP";
       return `
         <div class="recipe-card" onclick="openRecipeDetail('${esc(r.id)}')">
@@ -1833,6 +1862,7 @@ window.renderRecipes = function() {
             <div class="recipe-card-footer num">
               <div class="recipe-cal-pill">${kcalPerSrv} kcal</div>
               <div class="recipe-pro-pill">${proPerSrv}g P</div>
+              ${validSideCount > 0 ? `<div class="recipe-sides-pill" title="Suggested sides linked">+${validSideCount} side${validSideCount > 1 ? "s" : ""}</div>` : ""}
               <button type="button" class="recipe-card-edit-dot" onclick="event.stopPropagation(); openRecipeForm('${esc(r.id)}')" title="Edit recipe" aria-label="Edit ${esc(r.name)}">✎</button>
             </div>
           </div>

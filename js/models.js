@@ -107,7 +107,8 @@ export function defaultAutofillRules() {
     Breakfast: { mode: "same_all_week", maxRepeats: 7, shared: false },
     Lunch:     { mode: "repeat_n",      maxRepeats: 2, shared: true  },
     Dinner:    { mode: "repeat_n",      maxRepeats: 2, shared: true  },
-    Snack:     { mode: "same_all_week", maxRepeats: 7, shared: false }
+    Snack:     { mode: "same_all_week", maxRepeats: 7, shared: false },
+    includeSuggestedSides: true
   };
 }
 
@@ -129,6 +130,7 @@ export function normalizeAutofillRules(raw) {
       shared: typeof r.shared === "boolean" ? r.shared : def[slot].shared
     };
   });
+  out.includeSuggestedSides = typeof raw.includeSuggestedSides === "boolean" ? raw.includeSuggestedSides : true;
   return out;
 }
 

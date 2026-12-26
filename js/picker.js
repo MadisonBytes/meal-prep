@@ -654,10 +654,12 @@ function renderSideStep(body, footer) {
     return r.name.toLowerCase().includes(q) || ing.includes(q) || r.category.toLowerCase().includes(q);
   };
 
+  const suggestedSet = new Set(Array.isArray(mainRecipe?.suggestedSideIds) ? mainRecipe.suggestedSideIds : []);
   const allHydrated = app.recipes.map(hydrateRecipe).filter(r => r.id !== mainRecipe?.id);
   const selectedSides = allHydrated.filter(r => selectedIds.includes(r.id));
-  const unselectedSides = allHydrated.filter(r => !selectedIds.includes(r.id) && r.category === "Side" && matchesSearch(r));
-  const otherItems = allHydrated.filter(r => !selectedIds.includes(r.id) && r.category !== "Side" && matchesSearch(r));
+  const unselectedSuggested = allHydrated.filter(r => !selectedIds.includes(r.id) && suggestedSet.has(r.id) && matchesSearch(r));
+  const unselectedSides = allHydrated.filter(r => !selectedIds.includes(r.id) && !suggestedSet.has(r.id) && r.category === "Side" && matchesSearch(r));
+  const otherItems = allHydrated.filter(r => !selectedIds.includes(r.id) && !suggestedSet.has(r.id) && r.category !== "Side" && matchesSearch(r));
 
   body.innerHTML = `
     <div class="cfa-selected-banner">
@@ -675,7 +677,7 @@ function renderSideStep(body, footer) {
     ${selectedSides.length ? `
       <div class="cfa-section-label">Selected Sides (${selectedSides.length})</div>
       <div class="cfa-menu-list">
-        ${selectedSides.map(r => renderSideCard(r, true)).join("")}
+        ${selectedSides.map(r => renderSideCard(r, true, suggestedSet.has(r.id) ? "Suggested" : "")).join("")}
       </div>
     ` : ""}
 
@@ -698,6 +700,13 @@ function renderSideStep(body, footer) {
       </div>
     ` : ""}
 
+    ${unselectedSuggested.length ? `
+      <div class="cfa-section-label">Suggested Sides</div>
+      <div class="cfa-menu-list">
+        ${unselectedSuggested.map(r => renderSideCard(r, false, "Suggested")).join("")}
+      </div>
+    ` : ""}
+
     ${unselectedSides.length ? `
       <div class="cfa-section-label">Sides</div>
       <div class="cfa-menu-list">
@@ -712,7 +721,7 @@ function renderSideStep(body, footer) {
       </div>
     ` : ""}
 
-    ${(q && !unselectedSides.length && !otherItems.length) ? `
+    ${(q && !unselectedSuggested.length && !unselectedSides.length && !otherItems.length) ? `
       <div style="padding:24px 16px; text-align:center; color:var(--text-muted); font-size:14px;">No matching sides found.</div>
     ` : ""}
   `;

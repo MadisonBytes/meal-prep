@@ -254,6 +254,18 @@ function renderAutofillRulesCard() {
           </div>
         `;
       }).join("")}
+      <div class="rule-row">
+        <div class="rule-slot-col">
+          <span class="slot-tag Side">Side</span>
+          <span class="rule-slot-name">Suggested Sides</span>
+        </div>
+        <div class="rule-controls">
+          <span style="font-size:12px; color:var(--text-muted);">Pair to help hit targets</span>
+          <button type="button" class="rule-share-btn ${rules.includeSuggestedSides ? "is-shared" : ""}" onclick="toggleAutofillSuggestedSides()" title="Allow Autofill to add a recipe's suggested sides when helpful to hit calorie or protein targets">
+            <span>${rules.includeSuggestedSides ? "On" : "Off"}</span>
+          </button>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -347,6 +359,14 @@ window.toggleAutofillRuleShared = function(slot) {
   const rules = normalizeAutofillRules(app.autofillRules);
   if (!rules[slot]) return;
   rules[slot].shared = !rules[slot].shared;
+  app.autofillRules = rules;
+  persist();
+  renderAutofillRulesCard();
+};
+
+window.toggleAutofillSuggestedSides = function() {
+  const rules = normalizeAutofillRules(app.autofillRules);
+  rules.includeSuggestedSides = !rules.includeSuggestedSides;
   app.autofillRules = rules;
   persist();
   renderAutofillRulesCard();

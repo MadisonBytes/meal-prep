@@ -197,6 +197,131 @@ function setEntry(iso, slot, pk, recipeId, multiIdx = null) {
   }
 }
 
+function addSuggestedSidesForDates(dates, allRecipes) {
+  const recipeMap = new Map(allRecipes.map(r => [r.id, r]));
+  let sidesAdded = 0;
+
+  dates.forEach(iso => {
+    const rec = app.days?.[iso];
+    if (!rec) return;
+
+    ["p1", "p2"].forEach(pk => {
+      const person = app.people?.[pk] || {};
+      const calGoal = Math.max(0, Number(person.calories) || 0);
+      const proGoal = Math.max(0, Number(person.protein) || 0);
+      const carbGoal = Math.max(0, Number(person.carbs) || 0);
+      const fatGoal = Math.max(0, Number(person.fat) || 0);
+      if (calGoal <= 0 && proGoal <= 0) return;
+
+      const priority = person.macroPriority === "protein" ? "protein" : "calories";
+
+      // Sum current day totals (including locked meals and any existing sides)
+      const cur = { calories: 0, protein: 0, carbs: 0, fat: 0 };
+      const unlockedWithSuggestions = [];
+
+      MEAL_SLOTS.forEach(slot => {
+        getPersonSlotList(rec[slot], pk, slot).forEach(entry => {
+          if (!entry?.recipeId) return;
+          const mainR = recipeMap.get(entry.recipeId);
+          if (mainR) {
+            const mp = perServing(mainR);
+            const port = Number(entry.portions) || 1;
+            cur.calories += mp.calories * port;
+            cur.protein += mp.protein * port;
+            cur.carbs += mp.carbs * port;
+            cur.fat += mp.fat * port;
+          }
+          (entry.sides || []).forEach(side => {
+            const sr = recipeMap.get(side?.recipeId);
+            if (sr) {
+              const sp = perServing(sr);
+              const sport = Number(side.portions) || 1;
+              cur.calories += sp.calories * sport;
+              cur.protein += sp.protein * sport;
+              cur.carbs += sp.carbs * sport;
+              cur.fat += sp.fat * sport;
+            }
+          });
+
+          if (!entry.locked && mainR && Array.isArray(mainR.suggestedSideIds) && mainR.suggestedSideIds.length) {
+            unlockedWithSuggestions.push({ entry, mainR });
+          }
+        });
+      });
+
+      if (!unlockedWithSuggestions.length) return;
+
+      const dayError = (t) => {
+        const calDenom = Math.max(200, calGoal);
+        const proDenom = Math.max(30, proGoal);
+        const calDist = calGoal > 0 ? Math.abs(t.calories - calGoal) / calDenom : 0;
+        const proShort = proGoal > 0 ? Math.max(0, proGoal - t.protein) / proDenom : 0;
+
+        if (priority === "protein") {
+          const calOver = (calGoal > 0 && t.calories > calGoal * 1.12)
+            ? ((t.calories - calGoal * 1.12) / calDenom) * 0.6
+            : 0;
+          return proShort * 4.0 + calDist * 0.45 + calOver;
+        }
+
+        const calOver = (calGoal > 0 && t.calories > calGoal * 1.05)
+          ? ((t.calories - calGoal * 1.05) / calDenom) * 0.8
+          : 0;
+        const carbDist = carbGoal > 0 ? Math.abs(t.carbs - carbGoal) / Math.max(40, carbGoal) : 0;
+        const fatDist = fatGoal > 0 ? Math.abs(t.fat - fatGoal) / Math.max(20, fatGoal) : 0;
+        return calDist * 0.70 + calOver + proShort * 0.20 + carbDist * 0.05 + fatDist * 0.05;
+      };
+
+      // Greedily attach suggested sides that meaningfully move the day closer to targets
+      for (let iter = 0; iter < 6; iter++) {
+        // Stop if calories are already at/over target and protein target is satisfied (or not prioritized)
+        if (calGoal > 0 && cur.calories >= calGoal * 1.02 && (priority !== "protein" || proGoal <= 0 || cur.protein >= proGoal - 0.5)) {
+          break;
+        }
+
+        const baseErr = dayError(cur);
+        let bestChoice = null;
+        let bestGain = 0.015;
+
+        unlockedWithSuggestions.forEach(({ entry, mainR }) => {
+          const existingSideIds = new Set((entry.sides || []).map(s => s?.recipeId).filter(Boolean));
+          mainR.suggestedSideIds.forEach(sideId => {
+            if (!sideId || sideId === mainR.id || existingSideIds.has(sideId)) return;
+            const sideR = recipeMap.get(sideId);
+            if (!sideR || !recipeAllowedForPeople(sideR, [pk])) return;
+
+            const sp = perServing(sideR);
+            if (sp.calories <= 0 && sp.protein <= 0) return;
+
+            const next = {
+              calories: cur.calories + sp.calories,
+              protein: cur.protein + sp.protein,
+              carbs: cur.carbs + sp.carbs,
+              fat: cur.fat + sp.fat
+            };
+            const gain = baseErr - dayError(next);
+            if (gain > bestGain) {
+              bestGain = gain;
+              bestChoice = { entry, sideR, sp };
+            }
+          });
+        });
+
+        if (!bestChoice) break;
+        if (!Array.isArray(bestChoice.entry.sides)) bestChoice.entry.sides = [];
+        bestChoice.entry.sides.push({ recipeId: bestChoice.sideR.id, portions: 1 });
+        cur.calories += bestChoice.sp.calories;
+        cur.protein += bestChoice.sp.protein;
+        cur.carbs += bestChoice.sp.carbs;
+        cur.fat += bestChoice.sp.fat;
+        sidesAdded++;
+      }
+    });
+  });
+
+  return sidesAdded;
+}
+
 function ensureProteinTargetsForDates(dates, allRecipes) {
   const recipeMap = new Map(allRecipes.map(r => [r.id, r]));
   const entryProteinPerSrv = (entry) => {
@@ -557,14 +682,20 @@ export function autofillActiveSession() {
 
   lastRunByBucket = nextRunByBucket;
 
+  // Optionally attach suggested sides when helpful to hit daily calorie/protein targets
+  const sidesAdded = rules.includeSuggestedSides !== false
+    ? addSuggestedSidesForDates(dates, allRecipes)
+    : 0;
+
   // For anyone set to Prioritize Protein, always hit their daily protein target even if calories go over
   ensureProteinTargetsForDates(dates, allRecipes);
 
   persist();
   renderPlanner();
 
+  const sideNote = sidesAdded > 0 ? ` + ${sidesAdded} suggested side${sidesAdded === 1 ? "" : "s"}` : "";
   const lockNote = lockedKept > 0 ? ` (${lockedKept} locked kept)` : "";
-  toast(filledCount > 0 ? `Autofilled ${filledCount} meal${filledCount === 1 ? "" : "s"}${lockNote}` : `All template slots are locked${lockNote}`);
+  toast(filledCount > 0 ? `Autofilled ${filledCount} meal${filledCount === 1 ? "" : "s"}${sideNote}${lockNote}` : `All template slots are locked${lockNote}`);
 }
 
 /* =====================================================================
