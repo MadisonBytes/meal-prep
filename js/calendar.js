@@ -802,10 +802,9 @@ export function balancePortionsForDates(dates) {
 
       if (!dayEntries.length || totalW <= 0) return;
 
-      dayEntries.forEach(({ entry, mainR, w }) => {
-        const entryShare = w / totalW;
-        const entryTargetCal = calGoal * entryShare;
-        const entryTargetPro = proGoal * entryShare;
+      // Precompute per-entry macros so protein-priority can allocate 100% of proGoal
+      // across protein-bearing meals without any calorie cap.
+      const prepared = dayEntries.map(({ entry, mainR, w }) => {
         const mainSrv = mainR.servings > 0 ? mainR.servings : 1;
         const mainCalPerSrv = mainR.totalCalories / mainSrv;
         const mainProPerSrv = mainR.totalProtein / mainSrv;
@@ -825,17 +824,35 @@ export function balancePortionsForDates(dates) {
 
         const bundleUnitCal = mainCalPerSrv + sidesCalPerSrv.reduce((a, b) => a + b, 0);
         const bundleUnitPro = mainProPerSrv + sidesProPerSrv.reduce((a, b) => a + b, 0);
+        return { entry, mainR, w, mainCalPerSrv, mainProPerSrv, validSides, sidesCalPerSrv, sidesProPerSrv, bundleUnitCal, bundleUnitPro };
+      });
+
+      const proBearingW = prepared.reduce((sum, x) => sum + (x.bundleUnitPro > 1 ? x.w : 0), 0);
+      let negligibleProTotal = 0;
+      if (priority === "protein") {
+        prepared.forEach(x => {
+          if (x.bundleUnitPro <= 1 && x.bundleUnitPro > 0) {
+            const entryTargetCal = calGoal * (x.w / totalW);
+            const estScale = x.bundleUnitCal > 0 ? (entryTargetCal / x.bundleUnitCal) : 1;
+            negligibleProTotal += x.bundleUnitPro * Math.min(6, Math.max(0.1, estScale));
+          }
+        });
+      }
+      const remainingProGoal = Math.max(0, proGoal - negligibleProTotal);
+      const maxCap = priority === "protein" ? 20 : 6;
+
+      prepared.forEach(({ entry, mainR, w, mainCalPerSrv, mainProPerSrv, validSides, sidesCalPerSrv, sidesProPerSrv, bundleUnitCal, bundleUnitPro }) => {
+        const entryShare = w / totalW;
+        const entryTargetCal = calGoal * entryShare;
+        const entryTargetPro = (priority === "protein" && proBearingW > 0)
+          ? remainingProGoal * (w / proBearingW)
+          : proGoal * entryShare;
         const itemCount = 1 + validSides.length;
 
         let mainIdealSrv;
-        if (priority === "protein" && mainProPerSrv > 2) {
-          const mainSharePro = bundleUnitPro > 0
-            ? entryTargetPro * (mainProPerSrv / bundleUnitPro)
-            : entryTargetPro / itemCount;
-          const byPro = mainSharePro / mainProPerSrv;
-          // Guardrail so very low-protein recipes don't blow way past daily calories
-          const maxByCal = mainCalPerSrv > 0 ? ((entryTargetCal * 1.25) / mainCalPerSrv) : 4;
-          mainIdealSrv = Math.min(byPro, Math.max(0.5, maxByCal));
+        if (priority === "protein" && bundleUnitPro > 1 && mainProPerSrv > 0) {
+          // Hit protein target unconditionally, even if calories go over
+          mainIdealSrv = entryTargetPro / bundleUnitPro;
         } else {
           const mainShareCal = bundleUnitCal > 0
             ? entryTargetCal * (mainCalPerSrv / bundleUnitCal)
@@ -846,6 +863,7 @@ export function balancePortionsForDates(dates) {
         pushOcc(mainR.id, {
           ref: entry,
           idealSrv: mainIdealSrv,
+          maxCap,
           weight: Math.max(0.01, entryTargetCal)
         });
 
@@ -853,13 +871,9 @@ export function balancePortionsForDates(dates) {
           const sCal = sidesCalPerSrv[idx];
           const sPro = sidesProPerSrv[idx];
           let sideIdealSrv;
-          if (priority === "protein" && sPro > 1) {
-            const sideSharePro = bundleUnitPro > 0
-              ? entryTargetPro * (sPro / bundleUnitPro)
-              : entryTargetPro / itemCount;
-            const byPro = sideSharePro / sPro;
-            const maxByCal = sCal > 0 ? ((entryTargetCal * 1.25) / sCal) : 4;
-            sideIdealSrv = Math.min(byPro, Math.max(0.5, maxByCal));
+          if (priority === "protein" && bundleUnitPro > 1 && sPro > 0) {
+            // Scale side proportionally with bundle to hit protein target unconditionally
+            sideIdealSrv = entryTargetPro / bundleUnitPro;
           } else {
             const sideShareCal = bundleUnitCal > 0
               ? entryTargetCal * (sCal / bundleUnitCal)
@@ -870,6 +884,7 @@ export function balancePortionsForDates(dates) {
           pushOcc(sideR.id, {
             ref: side,
             idealSrv: sideIdealSrv,
+            maxCap,
             weight: Math.max(0.01, entryTargetCal)
           });
         });
@@ -882,7 +897,8 @@ export function balancePortionsForDates(dates) {
     const r = getHydrated(recipeId);
     if (!r || !occs.length) return;
     occs.forEach(occ => {
-      const nextPortion = Number(Math.min(6, Math.max(0.1, Number(occ.idealSrv) || 1)).toFixed(2));
+      const cap = Number(occ.maxCap) || 6;
+      const nextPortion = Number(Math.min(cap, Math.max(0.1, Number(occ.idealSrv) || 1)).toFixed(2));
       if (occ.ref.portions !== nextPortion) {
         occ.ref.portions = nextPortion;
         changed++;

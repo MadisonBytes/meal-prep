@@ -1,4 +1,4 @@
-import { SLOT_CALORIE_WEIGHTS } from "./config.js";
+import { MEAL_SLOTS, SLOT_CALORIE_WEIGHTS } from "./config.js";
 import { getDowIndex } from "./dates.js";
 import { TEMPLATE_SLOTS, emptyDayRecord, getPersonSlotList, hydrateRecipe, isMultiSlot, normalizeAutofillRules, normalizePersonTemplate } from "./models.js";
 import { app, getActiveSessionDates, persist } from "./state.js";
@@ -78,11 +78,14 @@ function scoreRecipeForPeople(r, slot, peopleKeys, { usedThisWeek, prevRunIds, p
     const slotProTarget = proGoal * slotWeight;
 
     if (priority === "protein") {
-      // Reward high protein density and hitting protein share without extreme portion scaling
-      const densityScore = 100 - Math.min(80, Math.abs(proCalRatio - targetProRatio) * 180)
-        + (proCalRatio >= targetProRatio ? 14 : 0);
-      const proPortionFit = 100 - Math.min(80, (Math.abs(m.protein - slotProTarget) / Math.max(12, slotProTarget)) * 60);
-      personScoreSum += densityScore * 0.65 + proPortionFit * 0.35;
+      // Strongly prioritize hitting/exceeding protein target even if calories run higher
+      const proRatio = m.protein / Math.max(12, slotProTarget);
+      const proHitScore = proRatio >= 1
+        ? 100 + Math.min(20, (proRatio - 1) * 18)
+        : Math.max(0, proRatio * 95);
+      const densityBonus = proCalRatio >= targetProRatio ? 18 : Math.max(-15, (proCalRatio - targetProRatio) * 60);
+      const lowProPenalty = m.protein < 5 ? -40 : 0;
+      personScoreSum += proHitScore + densityBonus + lowProPenalty;
     } else {
       // Reward balanced macro ratios & clean calorie fit for the slot
       const macroDist =
@@ -192,6 +195,107 @@ function setEntry(iso, slot, pk, recipeId, multiIdx = null) {
   } else {
     app.days[iso][slot][pk] = entry;
   }
+}
+
+function ensureProteinTargetsForDates(dates, allRecipes) {
+  const recipeMap = new Map(allRecipes.map(r => [r.id, r]));
+  const entryProteinPerSrv = (entry) => {
+    const r = recipeMap.get(entry?.recipeId);
+    if (!r) return 0;
+    return perServing(r).protein;
+  };
+  const entryTotalProtein = (entry) => {
+    let total = entryProteinPerSrv(entry) * (Number(entry?.portions) || 1);
+    (entry?.sides || []).forEach(side => {
+      const sr = recipeMap.get(side?.recipeId);
+      if (sr) total += perServing(sr).protein * (Number(side.portions) || 1);
+    });
+    return total;
+  };
+
+  dates.forEach(iso => {
+    const rec = app.days?.[iso];
+    if (!rec) return;
+
+    ["p1", "p2"].forEach(pk => {
+      const person = app.people?.[pk];
+      if (!person || person.macroPriority !== "protein") return;
+      const proGoal = Number(person.protein) || 0;
+      if (proGoal <= 0) return;
+
+      let lockedPro = 0;
+      let unlockedBasePro = 0;
+      const scalable = [];
+
+      MEAL_SLOTS.forEach(slot => {
+        getPersonSlotList(rec[slot], pk, slot).forEach(entry => {
+          if (!entry?.recipeId) return;
+          if (entry.locked) {
+            lockedPro += entryTotalProtein(entry);
+            return;
+          }
+          const mainPro = entryProteinPerSrv(entry);
+          let sidesPro = 0;
+          (entry.sides || []).forEach(side => {
+            const sr = recipeMap.get(side?.recipeId);
+            if (sr) sidesPro += perServing(sr).protein * (Number(side.portions) || 1);
+          });
+          if (mainPro > 0) {
+            unlockedBasePro += mainPro * (Number(entry.portions) || 1) + sidesPro;
+            scalable.push({ entry, mainPro, sidesPro });
+          } else {
+            lockedPro += sidesPro;
+          }
+        });
+      });
+
+      if (lockedPro + unlockedBasePro >= proGoal - 0.01) return;
+      if (!scalable.length) return;
+
+      const adjustableProAtCur = scalable.reduce((s, it) => s + it.mainPro * (Number(it.entry.portions) || 1), 0);
+      const fixedSidePro = scalable.reduce((s, it) => s + it.sidesPro, 0);
+      if (adjustableProAtCur <= 0) return;
+
+      const neededFromMains = Math.max(0, proGoal - lockedPro - fixedSidePro);
+      const scale = neededFromMains / adjustableProAtCur;
+
+      // Scale unlocked protein-bearing meals in clean 0.25-serving steps (ignoring calorie ceiling)
+      scalable.forEach(it => {
+        const curPort = Number(it.entry.portions) || 1;
+        const rawNext = Math.max(0.25, Math.min(20, curPort * scale));
+        it.entry.portions = Math.max(0.25, Math.min(20, Math.round(rawNext * 4) / 4));
+      });
+
+      const calcCurrentPro = () => lockedPro + fixedSidePro + scalable.reduce((s, it) => s + it.mainPro * (Number(it.entry.portions) || 1), 0);
+      let curPro = calcCurrentPro();
+      let guard = 0;
+
+      // Guarantee day protein >= proGoal by bumping by +0.25 servings until met
+      while (curPro < proGoal - 0.01 && guard < 200) {
+        guard++;
+        const deficit = proGoal - curPro;
+        const candidates = scalable.filter(it => (Number(it.entry.portions) || 1) < 20);
+        if (!candidates.length) break;
+
+        // Pick the meal whose +0.25 step lands closest to (or cleanly covers) the remaining deficit
+        let best = candidates[0];
+        let bestMetric = Infinity;
+        candidates.forEach(it => {
+          const stepGain = it.mainPro * 0.25;
+          const after = deficit - stepGain;
+          // Prefer smallest overshoot if this step finishes the target, otherwise largest protein step
+          const metric = after <= 0 ? Math.abs(after) : (10000 - stepGain);
+          if (metric < bestMetric) {
+            bestMetric = metric;
+            best = it;
+          }
+        });
+
+        best.entry.portions = Math.min(20, Math.round(((Number(best.entry.portions) || 1) + 0.25) * 4) / 4);
+        curPro = calcCurrentPro();
+      }
+    });
+  });
 }
 
 export function autofillActiveSession() {
@@ -453,7 +557,9 @@ export function autofillActiveSession() {
 
   lastRunByBucket = nextRunByBucket;
 
-  // Keep every autofilled meal at 1 serving per person (do not auto-balance portions)
+  // For anyone set to Prioritize Protein, always hit their daily protein target even if calories go over
+  ensureProteinTargetsForDates(dates, allRecipes);
+
   persist();
   renderPlanner();
 
