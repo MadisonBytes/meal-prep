@@ -37,19 +37,35 @@
   --macro-carb: #38bdf8;
   --macro-fat: #a78bfa;
 
-  /* Person 1: Emerald */
-  --p1: #10b981;
-  --p1-deep: #059669;
-  --p1-soft: rgba(16, 185, 129, 0.12);
-  --p1-border: rgba(16, 185, 129, 0.30);
-  --p1-text: #047857;
+  /* Semantic Status & Accent Colors (independent of user profile colors) */
+  --ok: #10b981;
+  --ok-deep: #059669;
+  --ok-soft: rgba(16, 185, 129, 0.12);
+  --ok-border: rgba(16, 185, 129, 0.30);
+  --ok-text: #047857;
+  --indigo: #6366f1;
+  --indigo-soft: rgba(99, 102, 241, 0.12);
+  --indigo-border: rgba(99, 102, 241, 0.30);
+  --indigo-text: #4338ca;
+  --leftover: #7c3aed;
+  --leftover-soft: rgba(124, 58, 237, 0.12);
+  --leftover-text: #6d28d9;
 
-  /* Person 2: Indigo */
-  --p2: #6366f1;
-  --p2-deep: #4f46e5;
-  --p2-soft: rgba(99, 102, 241, 0.12);
-  --p2-border: rgba(99, 102, 241, 0.30);
-  --p2-text: #4338ca;
+  /* Person 1 Default: Pink (customizable in Profile) */
+  --p1: #ec4899;
+  --p1-deep: #db2777;
+  --p1-soft: rgba(236, 72, 153, 0.12);
+  --p1-border: rgba(236, 72, 153, 0.32);
+  --p1-text: #be185d;
+  --p1-glow: rgba(236, 72, 153, 0.45);
+
+  /* Person 2 Default: Blue (customizable in Profile) */
+  --p2: #2563eb;
+  --p2-deep: #1d4ed8;
+  --p2-soft: rgba(37, 99, 235, 0.12);
+  --p2-border: rgba(37, 99, 235, 0.32);
+  --p2-text: #1d4ed8;
+  --p2-glow: rgba(37, 99, 235, 0.45);
 
   --danger: #f43f5e;
   --danger-soft: rgba(244, 63, 94, 0.12);
@@ -402,12 +418,12 @@ body.sheet-open {
   background: #94a3b8;
 }
 
-.sync-pill.live { background: var(--p1-soft); border-color: var(--p1-border); color: var(--p1-text); }
-.sync-pill.live .sync-dot { background: var(--p1); box-shadow: 0 0 8px var(--p1); }
-.sync-pill.saving { background: var(--p2-soft); border-color: var(--p2-border); color: var(--p2-text); }
-.sync-pill.saving .sync-dot { background: var(--p2); }
-.sync-pill.preview { background: var(--p1-soft); border-color: var(--p1-border); color: var(--p1-text); }
-.sync-pill.preview .sync-dot { background: var(--p1); box-shadow: 0 0 8px var(--p1); }
+.sync-pill.live { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok-text); }
+.sync-pill.live .sync-dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.sync-pill.saving { background: var(--indigo-soft); border-color: var(--indigo-border); color: var(--indigo-text); }
+.sync-pill.saving .sync-dot { background: var(--indigo); }
+.sync-pill.preview { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok-text); }
+.sync-pill.preview .sync-dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 
 /* =====================================================================
    GLOSSY BUTTONS & CONTROLS
@@ -498,15 +514,15 @@ body.sheet-open {
 }
 
 .btn-tint-green {
-  background: var(--p1-soft);
-  border-color: var(--p1-border);
-  color: var(--p1-text);
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
 }
 
 .btn-tint-indigo {
-  background: var(--p2-soft);
-  border-color: var(--p2-border);
-  color: var(--p2-text);
+  background: var(--indigo-soft);
+  border-color: var(--indigo-border);
+  color: var(--indigo-text);
 }
 
 .btn-danger-tint {
@@ -536,8 +552,8 @@ body.sheet-open {
   flex-shrink: 0;
 }
 
-.p-dot.p1 { background: var(--p1); box-shadow: 0 0 8px rgba(16, 185, 129, 0.5); }
-.p-dot.p2 { background: var(--p2); box-shadow: 0 0 8px rgba(99, 102, 241, 0.5); }
+.p-dot.p1 { background: var(--p1); box-shadow: 0 0 8px var(--p1-glow); }
+.p-dot.p2 { background: var(--p2); box-shadow: 0 0 8px var(--p2-glow); }
 .p-dot.is-empty {
   background: transparent;
   border: 1.5px solid var(--separator-strong);

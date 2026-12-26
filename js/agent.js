@@ -102,7 +102,7 @@ function renderAgentSheet() {
           <span class="cat-pill">${esc(r.category)}</span>
           <span class="cat-pill num">${s} batch srv • ${Math.round(r.totalCalories / s)} kcal/srv</span>
         </div>
-        <span style="font-size:11px; font-weight:700; color:var(--p2-text);">Draft Ready</span>
+        <span style="font-size:11px; font-weight:700; color:var(--indigo-text);">Draft Ready</span>
       </div>
       <strong style="font-size:16px;">${esc(r.name)}</strong>
       ${uniqueStations.length ? `

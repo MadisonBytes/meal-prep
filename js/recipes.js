@@ -516,7 +516,6 @@ function renderRecipeDetailContent(id, opts = {}) {
   const carbPerSrv = Math.round(r.totalCarbs / s);
   const fatPerSrv = Math.round(r.totalFat / s);
   const initials = r.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "MP";
-  const batchMeta = `${mult > 1 ? `${mult}× batch` : `${s} srv batch`} • ${Math.round(r.totalCalories * mult).toLocaleString()} kcal • ${Math.round(r.totalProtein * mult)}g P • ${Math.round(r.totalCarbs * mult)}g C • ${Math.round(r.totalFat * mult)}g F`;
 
   document.getElementById("recipe-detail-body").innerHTML = `
     <div class="detail-photo-hero ${r.imageUrl ? "has-photo" : ""}">
@@ -538,9 +537,9 @@ function renderRecipeDetailContent(id, opts = {}) {
       </div>
     </div>
 
-    ${renderMacroDonutHtml(kcalPerSrv, proPerSrv, carbPerSrv, fatPerSrv, batchMeta)}
+    ${!fromPrepGuide ? renderMacroDonutHtml(kcalPerSrv, proPerSrv, carbPerSrv, fatPerSrv) : ""}
 
-    ${linkedSides.length ? `
+    ${!fromPrepGuide && linkedSides.length ? `
       <div class="ios-card detail-section">
         <div class="prep-sub-title">Suggested Sides (${linkedSides.length})</div>
         <div class="detail-sides-list">
@@ -576,10 +575,12 @@ function renderRecipeDetailContent(id, opts = {}) {
       ${ingHtml || `<div style="font-size:13px; color:var(--text-muted);">No ingredients listed.</div>`}
     </div>
 
-    <div class="detail-bottom-actions">
-      ${r.sourceUrl ? `<a class="btn btn-sm btn-pill" href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Original Recipe ↗</a>` : ""}
-      <button type="button" class="btn btn-sm btn-danger-tint btn-pill" style="margin-left:auto;" onclick="closeSheet('recipe-detail-backdrop'); deleteRecipe(event, '${esc(r.id)}')">Delete Recipe</button>
-    </div>
+    ${(r.sourceUrl || !fromPrepGuide) ? `
+      <div class="detail-bottom-actions">
+        ${r.sourceUrl ? `<a class="btn btn-sm btn-pill" href="${esc(r.sourceUrl)}" target="_blank" rel="noopener noreferrer">Original Recipe ↗</a>` : ""}
+        ${!fromPrepGuide ? `<button type="button" class="btn btn-sm btn-danger-tint btn-pill" style="margin-left:auto;" onclick="closeSheet('recipe-detail-backdrop'); deleteRecipe(event, '${esc(r.id)}')">Delete Recipe</button>` : ""}
+      </div>
+    ` : ""}
   `;
 
   return true;

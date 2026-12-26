@@ -1,6 +1,6 @@
 import { signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import { doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { DEVICE_ID, GEMINI_KEY_STORAGE, KEY, PASSWORD_UNLOCKED_KEY, SHARED_DOC_ID, auth, db } from "./config.js";
+import { DEFAULT_PERSON_COLORS, DEVICE_ID, GEMINI_KEY_STORAGE, KEY, PASSWORD_UNLOCKED_KEY, SHARED_DOC_ID, auth, db } from "./config.js";
 import { toast } from "./utils.js";
 import { addDaysIso, currentMondayIso, formatSessionRange, getMondayIso, getSessionDates, todayIso } from "./dates.js";
 import { defaultAutofillRules, defaultPersonTemplate, hydrateRecipe, normalizeAutofillRules, normalizeCustomStages, normalizePersonTemplate, sampleRecipes, sanitizeDayRecord } from "./models.js";
@@ -64,13 +64,13 @@ export let app = {
   autoFit: false,
   people: {
     p1: {
-      name: "Person 1", sex: "female", age: 30, weightLbs: 145, heightFt: 5, heightIn: 5,
+      name: "Person 1", color: DEFAULT_PERSON_COLORS.p1, sex: "female", age: 30, weightLbs: 145, heightFt: 5, heightIn: 5,
       activity: 1.375, goal: "maintain", calories: 1850, protein: 145, carbs: 185, fat: 58,
       macroPriority: "protein",
       template: defaultPersonTemplate("p1")
     },
     p2: {
-      name: "Person 2", sex: "male", age: 32, weightLbs: 190, heightFt: 5, heightIn: 11,
+      name: "Person 2", color: DEFAULT_PERSON_COLORS.p2, sex: "male", age: 32, weightLbs: 190, heightFt: 5, heightIn: 11,
       activity: 1.55, goal: "maintain", calories: 2500, protein: 195, carbs: 255, fat: 76,
       macroPriority: "calories",
       template: defaultPersonTemplate("p2")
@@ -90,8 +90,10 @@ export let app = {
   },
   prepPrefs: {
     viewMode: "per_recipe", // "per_recipe" | "batched"
+    showRecipeStickyNotes: false,
     checkedByScope: {},     // scopeKey -> { [masterStageKey]: boolean }
-    checkedLabelsByScope: {} // scopeKey -> { [labelKey]: boolean }
+    checkedLabelsByScope: {}, // scopeKey -> { [labelKey]: boolean }
+    customWavesByScope: {}  // scopeKey -> { waves: [{ id, sections: [{ id, stationKey, entryKeys }] }] }
   }
 };
 
@@ -106,6 +108,8 @@ export function normalizeState(cand) {
   }
   const p1Raw = { ...app.people.p1, ...(d.people?.p1 || {}) };
   const p2Raw = { ...app.people.p2, ...(d.people?.p2 || {}) };
+  p1Raw.color = normalizePersonHex(p1Raw.color, DEFAULT_PERSON_COLORS.p1);
+  p2Raw.color = normalizePersonHex(p2Raw.color, DEFAULT_PERSON_COLORS.p2);
   p1Raw.macroPriority = p1Raw.macroPriority === "protein" ? "protein" : "calories";
   p2Raw.macroPriority = p2Raw.macroPriority === "protein" ? "protein" : "calories";
   p1Raw.template = normalizePersonTemplate(d.people?.p1?.template ?? p1Raw.template, "p1");
@@ -155,8 +159,10 @@ export function normalizeState(cand) {
     },
     prepPrefs: {
       viewMode: d.prepPrefs?.viewMode === "batched" ? "batched" : "per_recipe",
+      showRecipeStickyNotes: Boolean(d.prepPrefs?.showRecipeStickyNotes),
       checkedByScope: (d.prepPrefs?.checkedByScope && typeof d.prepPrefs.checkedByScope === "object") ? d.prepPrefs.checkedByScope : {},
-      checkedLabelsByScope: (d.prepPrefs?.checkedLabelsByScope && typeof d.prepPrefs.checkedLabelsByScope === "object") ? d.prepPrefs.checkedLabelsByScope : {}
+      checkedLabelsByScope: (d.prepPrefs?.checkedLabelsByScope && typeof d.prepPrefs.checkedLabelsByScope === "object") ? d.prepPrefs.checkedLabelsByScope : {},
+      customWavesByScope: (d.prepPrefs?.customWavesByScope && typeof d.prepPrefs.customWavesByScope === "object") ? d.prepPrefs.customWavesByScope : {}
     }
   };
 }
@@ -417,8 +423,44 @@ export function renderProfileSettingsFields() {
   }
 }
 
+export function normalizePersonHex(hex, fallback) {
+  const s = String(hex || "").trim();
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s.toLowerCase() : fallback;
+}
+
+function hexToRgb(hex) {
+  const h = hex.replace("#", "");
+  return {
+    r: parseInt(h.slice(0, 2), 16),
+    g: parseInt(h.slice(2, 4), 16),
+    b: parseInt(h.slice(4, 6), 16)
+  };
+}
+
+function darkenHex(hex, factor = 0.8) {
+  const { r, g, b } = hexToRgb(hex);
+  const toHex = n => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+  return `#${toHex(r * factor)}${toHex(g * factor)}${toHex(b * factor)}`;
+}
+
+export function applyPersonColorTheme(people = app?.people) {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  ["p1", "p2"].forEach(k => {
+    const hex = normalizePersonHex(people?.[k]?.color, DEFAULT_PERSON_COLORS[k]);
+    const { r, g, b } = hexToRgb(hex);
+    root.style.setProperty(`--${k}`, hex);
+    root.style.setProperty(`--${k}-deep`, darkenHex(hex, 0.84));
+    root.style.setProperty(`--${k}-soft`, `rgba(${r}, ${g}, ${b}, 0.12)`);
+    root.style.setProperty(`--${k}-border`, `rgba(${r}, ${g}, ${b}, 0.32)`);
+    root.style.setProperty(`--${k}-text`, darkenHex(hex, 0.72));
+    root.style.setProperty(`--${k}-glow`, `rgba(${r}, ${g}, ${b}, 0.45)`);
+  });
+}
+
 export function setApp(next) {
   app = next;
+  applyPersonColorTheme(app.people);
 }
 
 /* =====================================================================

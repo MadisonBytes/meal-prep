@@ -1,6 +1,6 @@
-import { DAY_NAMES } from "./config.js";
+import { DAY_NAMES, DEFAULT_PERSON_COLORS, PERSON_COLOR_PALETTE } from "./config.js";
 import { esc, toast } from "./utils.js";
-import { getActiveSessionDates, app, persist } from "./state.js";
+import { applyPersonColorTheme, getActiveSessionDates, app, normalizePersonHex, persist } from "./state.js";
 import { TEMPLATE_SLOTS, normalizeAutofillRules, normalizePersonTemplate } from "./models.js";
 import { balancePortionsForDates, displayPersonName } from "./calendar.js";
 
@@ -53,6 +53,8 @@ export function renderProfiles() {
 
   wrap.innerHTML = ["p1", "p2"].map(k => {
     const p = app.people[k] || {};
+    const curColor = normalizePersonHex(p.color, DEFAULT_PERSON_COLORS[k]);
+    const isCustomColor = !PERSON_COLOR_PALETTE.some(c => c.hex.toLowerCase() === curColor);
     const cal = Math.max(0, Number(p.calories) || 0);
     const pro = Math.max(0, Number(p.protein) || 0);
     const carb = Math.max(0, Number(p.carbs) || 0);
@@ -68,6 +70,26 @@ export function renderProfiles() {
         <div class="field">
           <label style="display:inline-flex; align-items:center; gap:6px;"><span class="p-dot ${k}"></span>Name</label>
           <input type="text" class="control" style="font-weight:700;" value="${esc(p.name)}" onchange="setPersonField('${k}','name',this.value)" />
+        </div>
+
+        <div class="field">
+          <label>Profile Color</label>
+          <div class="person-color-row">
+            ${PERSON_COLOR_PALETTE.map(c => `
+              <button
+                type="button"
+                class="person-color-swatch ${curColor === c.hex.toLowerCase() ? "active" : ""}"
+                style="--swatch:${c.hex};"
+                title="${esc(c.name)}"
+                aria-label="${esc(c.name)} color"
+                onclick="setPersonField('${k}','color','${c.hex}')"
+              ></button>
+            `).join("")}
+            <label class="person-color-custom ${isCustomColor ? "active" : ""}" style="--swatch:${curColor};" title="Custom color">
+              <span aria-hidden="true">+</span>
+              <input type="color" value="${esc(curColor)}" aria-label="Custom profile color" onchange="setPersonField('${k}','color',this.value)" />
+            </label>
+          </div>
         </div>
 
         <div class="macro-grid num">
@@ -283,8 +305,13 @@ function renderAutofillRulesCard() {
 }
 
 window.setPersonField = function(k, field, val) {
-  app.people[k][field] = val;
-  if (app.autoFit) balancePortionsForDates(getActiveSessionDates());
+  if (field === "color") {
+    app.people[k].color = normalizePersonHex(val, DEFAULT_PERSON_COLORS[k]);
+    applyPersonColorTheme(app.people);
+  } else {
+    app.people[k][field] = val;
+    if (app.autoFit) balancePortionsForDates(getActiveSessionDates());
+  }
   persist();
   renderProfiles();
 };

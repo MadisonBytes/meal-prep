@@ -2,7 +2,7 @@ import { KEY } from "./config.js";
 import { injectDynamicAppIcons } from "./utils.js";
 import { getWeekDates } from "./dates.js";
 import "./models.js";
-import { app, applyGateVisibility, bindCloudSync, isLocalPreviewMode, isPasswordUnlocked, normalizeState, seedPreviewDaysIfEmpty, setApp } from "./state.js";
+import { app, applyGateVisibility, applyPersonColorTheme, bindCloudSync, isLocalPreviewMode, isPasswordUnlocked, normalizeState, seedPreviewDaysIfEmpty, setApp } from "./state.js";
 import "./navigation.js";
 import "./calendar.js";
 import "./autofill.js";
@@ -22,6 +22,7 @@ try {
   console.error("[Init] Failed to restore local state:", err);
 }
 seedPreviewDaysIfEmpty();
+applyPersonColorTheme(app.people);
 applyGateVisibility();
 try {
   goTab(app.tab);

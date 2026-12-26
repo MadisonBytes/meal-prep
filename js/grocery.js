@@ -652,8 +652,8 @@ function renderSingleGroceryRow(row, isDone, indent = false) {
     unitOptions.push(row.onHandUnit);
   }
   const badge = row.buyBase <= 0.001
-    ? `<span style="font-size:12px; font-weight:700; color:var(--p1-deep);">Covered by pantry</span>`
-    : `<span style="font-size:13px; font-weight:800; color:var(--p1-deep);" class="num">Buy: ${esc(row.buyLabel)}</span>`;
+    ? `<span style="font-size:12px; font-weight:700; color:var(--ok-deep);">Covered by pantry</span>`
+    : `<span style="font-size:13px; font-weight:800; color:var(--ok-deep);" class="num">Buy: ${esc(row.buyLabel)}</span>`;
   const breakdown = row.recipeBreakdown?.length
     ? `<div style="font-size:11px; color:var(--text-muted); margin-top:2px;">${esc(row.recipeBreakdown.join(" • "))}</div>`
     : "";

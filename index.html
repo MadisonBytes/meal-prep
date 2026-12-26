@@ -128,10 +128,18 @@
       <div class="prep-container">
         <div class="section-toolbar no-print">
           <div class="ios-segmented prep-view-toggle" id="portions-view-seg" role="tablist" aria-label="Prep guide view">
-            <button type="button" class="ios-seg-btn active" data-mode="per_recipe" onclick="setPrepViewMode('per_recipe')">Per Recipe</button>
+            <button type="button" class="ios-seg-btn active" data-mode="per_recipe" onclick="setPrepViewMode('per_recipe')">Recipes</button>
             <button type="button" class="ios-seg-btn" data-mode="batched" onclick="setPrepViewMode('batched')">Batched</button>
           </div>
-          <div id="portions-toolbar-actions" style="display:flex; flex-wrap:wrap; gap:6px; flex-shrink:0;">
+          <div id="portions-toolbar-actions" style="display:flex; flex-wrap:wrap; align-items:center; gap:8px; flex-shrink:0;">
+            <button type="button" class="prep-switch-btn hidden" id="portions-sticky-toggle-btn" role="switch" aria-checked="false" onclick="togglePrepStickyNotes()">
+              <span class="prep-switch-label">Sticky Notes</span>
+              <span class="prep-switch-track" aria-hidden="true"><span class="prep-switch-thumb"></span></span>
+            </button>
+            <div class="ios-segmented prep-edit-toggle hidden" id="portions-batched-mode-seg" role="tablist" aria-label="Batched layout mode">
+              <button type="button" class="ios-seg-btn active" data-edit="preview" onclick="setBatchedEditMode(false)">Preview</button>
+              <button type="button" class="ios-seg-btn" data-edit="edit" onclick="setBatchedEditMode(true)">Edit</button>
+            </div>
             <button type="button" class="btn btn-xs btn-ghost-pill hidden" id="portions-uncheck-all-btn" onclick="uncheckAllMasterStages()">Uncheck All</button>
           </div>
         </div>

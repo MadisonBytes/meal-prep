@@ -831,6 +831,177 @@ export function buildBatchedKitchenWaves(batches, buildStagesFn) {
   return buildBatchedKitchenPlan(batches, buildStagesFn).waves;
 }
 
+const RAW_PROTEIN_META = {
+  key: "cut_protein",
+  label: "Raw Protein",
+  icon: "🥩",
+  color: "#e11d48",
+  bg: "#ffe4e6",
+  text: "#9f1239"
+};
+
+export function getBatchSectionMeta(stationKey) {
+  if (stationKey === "cut_protein") return RAW_PROTEIN_META;
+  return getPrepStageMeta(stationKey || "mix");
+}
+
+export function serializeWavesToCustomLayout(waves) {
+  return {
+    waves: (Array.isArray(waves) ? waves : []).map((w, wIdx) => ({
+      id: String(w.id || `wave_${wIdx + 1}`),
+      sections: (Array.isArray(w.groups) ? w.groups : []).map((g, gIdx) => ({
+        id: String(g.id || `sec_${wIdx + 1}_${gIdx + 1}`),
+        stationKey: String(g.meta?.key || g.entries?.[0]?.item?.station || "mix"),
+        entryKeys: (Array.isArray(g.entries) ? g.entries : []).map(e => e.masterKey).filter(Boolean)
+      }))
+    }))
+  };
+}
+
+function computeCustomSectionQtyText(entries) {
+  if (!entries.length) return "";
+  const distinctRecipes = new Set(entries.map(e => e.recipeId));
+  if (distinctRecipes.size < 2) return "";
+  const firstKey = entries[0]?.sig?.batchKey;
+  if (firstKey && entries.every(e => e.sig?.batchKey === firstKey)) {
+    return summarizeBatchQuantities(entries);
+  }
+  return summarizeSharedFoodTotals(entries);
+}
+
+function estimateCustomWaveTime(entries) {
+  if (!entries.length) return { estMin: 0, nonSlowMin: 0, slowMin: 0 };
+  const slowEntries = entries.filter(e => e.item.station === "slow_cooker");
+  const parallelCookEntries = entries.filter(e => ["stove", "oven", "blend"].includes(e.item.station));
+  const manualEntries = entries.filter(e => !["slow_cooker", "stove", "oven", "blend"].includes(e.item.station));
+
+  const cookMin = parallelCookEntries.length ? Math.max(...parallelCookEntries.map(e => e.item.durationMin || 0)) : 0;
+  const manualMin = manualEntries.reduce((sum, e) => sum + (e.item.durationMin || 0), 0);
+  const slowMin = slowEntries.length ? Math.max(...slowEntries.map(e => e.item.durationMin || 0)) : 0;
+  const nonSlowMin = cookMin + manualMin;
+  return {
+    estMin: nonSlowMin || slowMin,
+    nonSlowMin,
+    slowMin
+  };
+}
+
+export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout = null) {
+  const autoPlan = buildBatchedKitchenPlan(batches, buildStagesFn);
+  if (!customLayout || !Array.isArray(customLayout.waves) || !customLayout.waves.length) {
+    return { ...autoPlan, isCustom: false };
+  }
+
+  const allEntries = autoPlan.waves.flatMap(w => w.groups.flatMap(g => g.entries));
+  const entryByKey = new Map(allEntries.map(e => [e.masterKey, e]));
+  const placedKeys = new Set();
+
+  const resolvedWaves = customLayout.waves.map((cw, wIdx) => {
+    const rawSections = Array.isArray(cw?.sections) ? cw.sections : [];
+    const groups = rawSections.map((cs, sIdx) => {
+      const entries = [];
+      (Array.isArray(cs?.entryKeys) ? cs.entryKeys : []).forEach(k => {
+        if (!placedKeys.has(k) && entryByKey.has(k)) {
+          placedKeys.add(k);
+          entries.push(entryByKey.get(k));
+        }
+      });
+      const stationKey = cs?.stationKey || entries[0]?.item?.station || "mix";
+      const meta = getBatchSectionMeta(stationKey);
+      const distinctRecipes = new Set(entries.map(e => e.recipeId));
+      return {
+        id: String(cs?.id || `sec_${wIdx + 1}_${sIdx + 1}`),
+        title: meta.label,
+        subtitle: "",
+        meta,
+        recipeCount: distinctRecipes.size,
+        totalQtyText: computeCustomSectionQtyText(entries),
+        badgeTexts: [],
+        entries
+      };
+    });
+
+    return {
+      id: String(cw?.id || `wave_${wIdx + 1}`),
+      phaseTitle: "",
+      subtitle: "",
+      badges: [],
+      groups
+    };
+  });
+
+  // Append any newly added meal steps not yet in the custom layout so nothing is lost
+  const unplaced = allEntries.filter(e => !placedKeys.has(e.masterKey));
+  if (unplaced.length) {
+    let targetWave = resolvedWaves[resolvedWaves.length - 1];
+    if (!targetWave) {
+      targetWave = { id: `wave_${Date.now()}`, phaseTitle: "", subtitle: "", badges: [], groups: [] };
+      resolvedWaves.push(targetWave);
+    }
+    const byStation = new Map();
+    unplaced.forEach(e => {
+      const st = e.item.station || "mix";
+      if (!byStation.has(st)) byStation.set(st, []);
+      byStation.get(st).push(e);
+    });
+    byStation.forEach((entries, st) => {
+      const existingGroup = targetWave.groups.find(g => g.meta?.key === st);
+      if (existingGroup) {
+        existingGroup.entries.push(...entries);
+        existingGroup.recipeCount = new Set(existingGroup.entries.map(e => e.recipeId)).size;
+        existingGroup.totalQtyText = computeCustomSectionQtyText(existingGroup.entries);
+      } else {
+        const meta = getBatchSectionMeta(st);
+        targetWave.groups.push({
+          id: `sec_auto_${st}_${Date.now()}`,
+          title: meta.label,
+          subtitle: "",
+          meta,
+          recipeCount: new Set(entries.map(e => e.recipeId)).size,
+          totalQtyText: computeCustomSectionQtyText(entries),
+          badgeTexts: [],
+          entries
+        });
+      }
+    });
+  }
+
+  let totalKitchenMin = 0;
+  let slowCookerMin = 0;
+  const numberedWaves = resolvedWaves.map((w, idx) => {
+    const waveEntries = w.groups.flatMap(g => g.entries);
+    const t = estimateCustomWaveTime(waveEntries);
+    totalKitchenMin += t.nonSlowMin;
+    if (t.slowMin > slowCookerMin) slowCookerMin = t.slowMin;
+    return {
+      ...w,
+      waveNum: idx + 1,
+      totalWaves: resolvedWaves.length,
+      estMin: t.estMin
+    };
+  });
+
+  const sequentialSumMin = allEntries.reduce((sum, e) => sum + (e.item.durationMin || 0), 0);
+  const nonSlowSequentialMin = allEntries
+    .filter(e => e.item.station !== "slow_cooker")
+    .reduce((sum, e) => sum + (e.item.durationMin || 0), 0);
+  const timeSavedMin = Math.max(0, nonSlowSequentialMin - totalKitchenMin);
+
+  return {
+    waves: numberedWaves,
+    summary: {
+      totalKitchenMin,
+      slowCookerMin,
+      sequentialSumMin,
+      timeSavedMin,
+      waveCount: numberedWaves.length,
+      totalSteps: allEntries.length,
+      recipeCount: batches.length
+    },
+    isCustom: true
+  };
+}
+
 /* =====================================================================
    GROUP UNITS INSIDE A COOKING / START-FIRST WAVE INTO CLEAN CARDS
    ===================================================================== */

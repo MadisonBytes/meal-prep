@@ -333,13 +333,13 @@ textarea.control.directions-box {
 }
 
 .priority-tag.protein {
-  background: var(--p1-soft);
-  color: var(--p1-text);
+  background: var(--ok-soft);
+  color: var(--ok-text);
 }
 
 .priority-tag.calories {
-  background: var(--p2-soft);
-  color: var(--p2-text);
+  background: var(--indigo-soft);
+  color: var(--indigo-text);
 }
 
 .priority-box .ios-segmented {
@@ -658,7 +658,7 @@ textarea.control.directions-box {
 }
 
 .rule-share-btn.is-shared {
-  background: var(--p1-soft);
-  border-color: var(--p1-border);
-  color: var(--p1-text);
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
 }

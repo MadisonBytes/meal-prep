@@ -223,8 +223,8 @@
 }
 
 .cal-status-pill.is-good {
-  background: var(--p1-soft);
-  color: var(--p1-text);
+  background: var(--ok-soft);
+  color: var(--ok-text);
 }
 
 .cal-status-pill.is-over {
@@ -682,13 +682,13 @@
 }
 
 .cal-meal-pill.pro {
-  background: var(--p1-soft);
-  color: var(--p1-text);
+  background: var(--ok-soft);
+  color: var(--ok-text);
 }
 
 .cal-meal-pill.srv {
-  background: var(--p2-soft);
-  color: var(--p2-text);
+  background: var(--bg-fill);
+  color: var(--text-secondary);
 }
 
 .meal-row-icon-btn {
@@ -717,9 +717,9 @@
 }
 
 .meal-row-icon-btn.lock-btn.is-locked {
-  background: var(--p1-soft);
-  color: var(--p1-text);
-  border-color: var(--p1-border);
+  background: var(--ok-soft);
+  color: var(--ok-text);
+  border-color: var(--ok-border);
 }
 
 .session-meal-left {
@@ -1148,8 +1148,8 @@
   align-items: center;
   padding: 2px 7px;
   border-radius: var(--r-full);
-  background: var(--p1-soft);
-  color: var(--p1-text);
+  background: var(--ok-soft);
+  color: var(--ok-text);
   font-size: 10.5px;
   font-weight: 800;
   white-space: nowrap;

@@ -77,6 +77,22 @@ export const CUSTOM_STAGE_PALETTE = [
   { name: "Slate",   color: "#475569", bg: "#f1f5f9", text: "#1e293b" }
 ];
 
+export const DEFAULT_PERSON_COLORS = {
+  p1: "#ec4899", // Pink
+  p2: "#2563eb"  // Blue
+};
+
+export const PERSON_COLOR_PALETTE = [
+  { name: "Pink",   hex: "#ec4899" },
+  { name: "Blue",   hex: "#2563eb" },
+  { name: "Rose",   hex: "#e11d48" },
+  { name: "Coral",  hex: "#f97316" },
+  { name: "Amber",  hex: "#d97706" },
+  { name: "Teal",   hex: "#0d9488" },
+  { name: "Purple", hex: "#9333ea" },
+  { name: "Slate",  hex: "#475569" }
+];
+
 export const CUSTOM_STAGE_ICONS = [
   "🍲", "🥘", "🫕", "💨", "❄️", "🧊", "🧂", "🥗",
   "🍗", "🍚", "⏱️", "🥡", "🍳", "♨️", "🔥", "🥣",

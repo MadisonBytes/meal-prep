@@ -4,16 +4,20 @@ import { app, getActiveSession, persist } from "./state.js";
 import { getActiveBatchRange, renderScopeBar } from "./navigation.js";
 import { displayPersonName } from "./calendar.js";
 import { batchDemandForScope } from "./grocery.js";
-import { computeStageSchedule, formatDurationMin, formatRecipeIngredientAmount, renderSingleStickyNoteHtml, renderStageStickyNotesHtml, renderStagesViewHtml } from "./stages.js";
+import { computeStageSchedule, formatDurationMin, formatRecipeIngredientAmount, getAllPrepStages, getPrepStageMeta, PORTION_LABEL_META, renderSingleStickyNoteHtml, renderStageStickyNotesHtml, renderStagesViewHtml } from "./stages.js";
 import { refreshOpenRecipeDetail } from "./recipes.js";
 import { buildStickyNotesPdfBlob } from "./prep-pdf.js";
-import { buildBatchedKitchenPlan, buildBatchedKitchenWaves } from "./batch-waves.js";
+import { resolveBatchedKitchenPlan, serializeWavesToCustomLayout } from "./batch-waves.js";
 
 /* =====================================================================
    PREP DAY & PORTION GUIDE
    - View 1: Per Recipe (Sticky notes per recipe)
-   - View 2: Batched (Groups sticky notes that can be batched together)
+   - View 2: Batched (Guided & customizable waves/sections of sticky notes)
    ===================================================================== */
+
+let batchedEditMode = false;
+let movingNoteMasterKey = null;
+let draggingNoteMasterKey = null;
 
 function formatShortSlashDate(iso) {
   const [y, m, d] = String(iso || "").split("-");
@@ -25,15 +29,21 @@ function ensurePrepPrefs() {
   if (!app.prepPrefs || typeof app.prepPrefs !== "object") {
     app.prepPrefs = {
       viewMode: "per_recipe",
+      showRecipeStickyNotes: false,
       checkedByScope: {},
-      checkedLabelsByScope: {}
+      checkedLabelsByScope: {},
+      customWavesByScope: {}
     };
   }
   if (!["per_recipe", "batched"].includes(app.prepPrefs.viewMode)) {
     app.prepPrefs.viewMode = "per_recipe";
   }
+  if (typeof app.prepPrefs.showRecipeStickyNotes !== "boolean") {
+    app.prepPrefs.showRecipeStickyNotes = false;
+  }
   if (!app.prepPrefs.checkedByScope) app.prepPrefs.checkedByScope = {};
   if (!app.prepPrefs.checkedLabelsByScope) app.prepPrefs.checkedLabelsByScope = {};
+  if (!app.prepPrefs.customWavesByScope) app.prepPrefs.customWavesByScope = {};
   return app.prepPrefs;
 }
 
@@ -49,6 +59,22 @@ function getPrepViewMode() {
 window.setPrepViewMode = function(mode) {
   const prefs = ensurePrepPrefs();
   prefs.viewMode = mode === "batched" ? "batched" : "per_recipe";
+  movingNoteMasterKey = null;
+  draggingNoteMasterKey = null;
+  persist(false);
+  renderPortions();
+};
+
+window.setBatchedEditMode = function(isEdit) {
+  batchedEditMode = Boolean(isEdit);
+  movingNoteMasterKey = null;
+  draggingNoteMasterKey = null;
+  renderPortions();
+};
+
+window.togglePrepStickyNotes = function() {
+  const prefs = ensurePrepPrefs();
+  prefs.showRecipeStickyNotes = !prefs.showRecipeStickyNotes;
   persist(false);
   renderPortions();
 };
@@ -64,32 +90,38 @@ export function buildBatchPortionLabels(batch) {
   const r = batch.recipe;
   const srv = r.servings > 0 ? r.servings : 1;
   const slotOrder = new Map(MEAL_SLOTS.map((s, i) => [s, i]));
-  const sorted = [...(batch.containers || [])].sort((a, b) => {
-    if (a.pk !== b.pk) return a.pk.localeCompare(b.pk);
-    if (a.dateIso !== b.dateIso) return a.dateIso.localeCompare(b.dateIso);
-    const sa = slotOrder.get(a.slot) ?? 99;
-    const sb = slotOrder.get(b.slot) ?? 99;
-    return sa - sb;
-  });
 
-  return sorted.map((c, idx) => {
+  const enriched = (batch.containers || []).map(c => {
+    const portions = Number((Number(c.portions) || 0).toFixed(2));
     const grams = r.totalWeightGrams > 0
       ? Math.round(r.totalWeightGrams * (c.portions / srv))
       : 0;
     const oz = grams > 0 ? Number((grams / 28.3495).toFixed(1)) : 0;
-    return {
-      labelKey: `${r.id}__${c.dateIso}__${c.slot}__${c.pk}__${idx}`,
-      person: displayPersonName(c.pk),
-      pk: c.pk,
-      dateIso: c.dateIso,
-      dateLabel: formatShortSlashDate(c.dateIso),
-      slot: c.slot,
-      isSide: Boolean(c.isSide),
-      portions: Number((Number(c.portions) || 0).toFixed(2)),
-      weightGrams: grams,
-      weightOz: oz
-    };
+    return { c, portions, grams, oz };
   });
+
+  enriched.sort((a, b) => {
+    if (a.grams !== b.grams) return b.grams - a.grams;
+    if (Math.abs(a.portions - b.portions) > 0.005) return b.portions - a.portions;
+    if (a.c.pk !== b.c.pk) return a.c.pk.localeCompare(b.c.pk);
+    if (a.c.dateIso !== b.c.dateIso) return a.c.dateIso.localeCompare(b.c.dateIso);
+    const sa = slotOrder.get(a.c.slot) ?? 99;
+    const sb = slotOrder.get(b.c.slot) ?? 99;
+    return sa - sb;
+  });
+
+  return enriched.map(({ c, portions, grams, oz }, idx) => ({
+    labelKey: `${r.id}__${c.dateIso}__${c.slot}__${c.pk}__${idx}`,
+    person: displayPersonName(c.pk),
+    pk: c.pk,
+    dateIso: c.dateIso,
+    dateLabel: formatShortSlashDate(c.dateIso),
+    slot: c.slot,
+    isSide: Boolean(c.isSide),
+    portions,
+    weightGrams: grams,
+    weightOz: oz
+  }));
 }
 
 export function buildBatchStagesWithPortionLabel(batch) {
@@ -237,58 +269,392 @@ window.uncheckAllMasterStages = function() {
 };
 
 /* =====================================================================
-   VIEW 1: PER-RECIPE STICKY NOTES
+   VIEW 1: RECIPES SUMMARY CARDS
    ===================================================================== */
 function renderPerRecipeView(batches, scopeKey) {
-  const checkedStages = ensurePrepPrefs().checkedByScope[scopeKey] || {};
+  const prefs = ensurePrepPrefs();
+  const checkedStages = prefs.checkedByScope[scopeKey] || {};
+  const showStickyNotes = Boolean(prefs.showRecipeStickyNotes);
 
   return batches.map(b => {
     const r = b.recipe;
     const srv = r.servings > 0 ? r.servings : 1;
     const mult = b.batchMult || Math.max(1, Math.ceil((b.totalSrv / srv) - 1e-6));
     const batchTotalSrv = mult * srv;
+    const rawLeftover = Math.max(0, batchTotalSrv - b.totalSrv);
+    const leftoverSrv = rawLeftover > 0.02 ? Number(rawLeftover.toFixed(2)) : 0;
     const { stages } = buildBatchStagesWithPortionLabel(b);
     const sched = computeStageSchedule(stages);
+    const totalSteps = sched.items.length;
     const doneCount = sched.items.filter(it => Boolean(checkedStages[`${r.id}::${it.id}`])).length;
-    const allDone = sched.items.length > 0 && doneCount === sched.items.length;
+    const allDone = totalSteps > 0 && doneCount === totalSteps;
+    const pct = totalSteps > 0 ? Math.round((doneCount / totalSteps) * 100) : 0;
+
+    const initials = r.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "MP";
+    const scheduledNote = Math.abs(batchTotalSrv - b.totalSrv) > 0.02
+      ? ` · ${Number(b.totalSrv.toFixed(2))} scheduled`
+      : "";
+    const batchText = `${mult}× batch (${Number(batchTotalSrv.toFixed(2))} srv${scheduledNote})`;
+    const leftoverText = leftoverSrv > 0 ? `${leftoverSrv} leftover srv` : "No leftovers";
+    const timeText = formatDurationMin(sched.totalMin);
 
     return `
-      <div class="prep-guide-card ${allDone ? "is-all-done" : ""}">
-        <div class="prep-card-header">
-          <div style="min-width:0; flex:1;">
-            <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:4px;">
-              <span class="cat-pill">${esc(r.category)}</span>
-              <span class="cat-pill num">${mult}× batch (${Number(batchTotalSrv.toFixed(2))} srv${Math.abs(batchTotalSrv - b.totalSrv) > 0.02 ? ` • ${Number(b.totalSrv.toFixed(2))} scheduled` : ""})</span>
-              ${formatLeftoversPillHtml(batchTotalSrv, b.totalSrv)}
-              <span class="cat-pill num">⏱ ${formatDurationMin(sched.totalMin)}</span>
-              <span class="cat-pill num ${allDone ? "prep-done-pill" : ""}">${doneCount}/${sched.items.length} done</span>
+      <div
+        class="prep-guide-card prep-recipe-card ${allDone ? "is-all-done" : ""}"
+        role="button"
+        tabindex="0"
+        onclick="openRecipeDetail('${esc(r.id)}', { fromPrepGuide: true })"
+        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openRecipeDetail('${esc(r.id)}', { fromPrepGuide: true });}"
+      >
+        <div class="prep-recipe-top">
+          <div class="prep-recipe-thumb ${r.imageUrl ? "has-photo" : ""}" aria-hidden="true">
+            ${r.imageUrl ? `<img src="${esc(r.imageUrl)}" alt="" onerror="this.closest('.prep-recipe-thumb').classList.remove('has-photo'); this.remove();" />` : ""}
+            <span>${esc(initials)}</span>
+          </div>
+          <div class="prep-recipe-title-col">
+            <div class="prep-recipe-eyebrow">
+              <span class="prep-recipe-cat-tag">${esc(r.category)}</span>
+              <span class="prep-recipe-step-tag num ${allDone ? "is-done" : ""}">${allDone ? "✓ " : ""}${doneCount}/${totalSteps} done</span>
             </div>
-            <h3 style="margin:0; font-size:19px; font-weight:800;">${esc(r.name)}</h3>
+            <h3 class="prep-recipe-title">${esc(r.name)}</h3>
           </div>
-          <div class="prep-card-header-actions no-print">
-            <button type="button" class="btn btn-sm btn-tint-blue" onclick="openRecipeDetail('${esc(r.id)}', { fromPrepGuide: true })">Full Details</button>
-          </div>
+          <span class="prep-details-pill no-print">Details ›</span>
         </div>
 
-        <div class="prep-sticky-section">
-          ${renderStageStickyNotesHtml({ stages, ingredients: r.ingredients, scopeKey, recipeId: r.id, recipeName: r.name, showRecipeName: false })}
+        <ul class="prep-recipe-bullets num">
+          <li>
+            <span class="prep-bullet-dot"></span>
+            <span class="prep-bullet-lbl">Batch</span>
+            <span class="prep-bullet-val">${esc(batchText)}</span>
+          </li>
+          <li class="${leftoverSrv > 0 ? "is-leftover" : ""}">
+            <span class="prep-bullet-dot"></span>
+            <span class="prep-bullet-lbl">Leftovers</span>
+            <span class="prep-bullet-val">${esc(leftoverText)}</span>
+          </li>
+          <li>
+            <span class="prep-bullet-dot"></span>
+            <span class="prep-bullet-lbl">Prep Time</span>
+            <span class="prep-bullet-val">⏱ ${esc(timeText)}</span>
+          </li>
+        </ul>
+
+        <div class="prep-recipe-progress" aria-hidden="true">
+          <div class="prep-recipe-progress-fill ${allDone ? "is-done" : ""}" style="width:${pct}%;"></div>
         </div>
+
+        ${showStickyNotes ? `
+          <div class="prep-sticky-section" onclick="event.stopPropagation()">
+            ${renderStageStickyNotesHtml({ stages, ingredients: r.ingredients, mult, scopeKey, recipeId: r.id, recipeName: r.name, showRecipeName: false })}
+          </div>
+        ` : ""}
       </div>
     `;
   }).join("");
-
-  return `${rollupHtml}${wavesHtml}`;
 }
 
 /* =====================================================================
-   VIEW 2: GUIDED KITCHEN WAVES (BATCHED VIEW)
+   BATCHED WAVES EDITING HANDLERS (ADD / REMOVE / REORDER / MOVE NOTES)
+   ===================================================================== */
+function getBatchedSectionStationOptions() {
+  const base = getAllPrepStages();
+  const options = [];
+  base.forEach(st => {
+    options.push({ key: st.key, icon: st.icon, label: st.label });
+    if (st.key === "cut") {
+      options.push({ key: "cut_protein", icon: "🥩", label: "Raw Protein" });
+    }
+  });
+  options.push({ key: PORTION_LABEL_META.key, icon: PORTION_LABEL_META.icon, label: PORTION_LABEL_META.label });
+  return options;
+}
+
+function mutateCustomBatchedLayout(mutator) {
+  const scopeKey = getActiveBatchRange().key;
+  const batches = batchDemandForScope();
+  if (!batches.length) return;
+  const prefs = ensurePrepPrefs();
+  const resolved = resolveBatchedKitchenPlan(batches, buildBatchStagesWithPortionLabel, prefs.customWavesByScope[scopeKey]);
+  const layout = serializeWavesToCustomLayout(resolved.waves);
+
+  const ok = mutator(layout);
+  if (ok === false) return;
+
+  prefs.customWavesByScope[scopeKey] = layout;
+  persist();
+  renderPortions();
+}
+
+function makeEditId(prefix) {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+window.batchedAddWave = function() {
+  mutateCustomBatchedLayout(layout => {
+    layout.waves.push({
+      id: makeEditId("wave"),
+      sections: [{ id: makeEditId("sec"), stationKey: "mix", entryKeys: [] }]
+    });
+  });
+  toast("Added new wave");
+};
+
+window.batchedRemoveWave = function(waveId) {
+  let movedToNum = 0;
+  mutateCustomBatchedLayout(layout => {
+    const idx = layout.waves.findIndex(w => w.id === waveId);
+    if (idx === -1) return false;
+    const wave = layout.waves[idx];
+    const orphanKeys = wave.sections.flatMap(s => s.entryKeys);
+
+    if (orphanKeys.length > 0) {
+      if (layout.waves.length <= 1) {
+        toast("Can't remove the only wave with sticky notes", true);
+        return false;
+      }
+      const targetIdx = idx > 0 ? idx - 1 : 1;
+      const targetWave = layout.waves[targetIdx];
+      if (!targetWave.sections.length) {
+        targetWave.sections.push({ id: makeEditId("sec"), stationKey: "mix", entryKeys: [] });
+      }
+      targetWave.sections[targetWave.sections.length - 1].entryKeys.push(...orphanKeys);
+      movedToNum = targetIdx > idx ? idx + 1 : targetIdx + 1;
+    } else if (layout.waves.length <= 1) {
+      toast("Keep at least one wave", true);
+      return false;
+    }
+
+    layout.waves.splice(idx, 1);
+    return true;
+  });
+  if (movedToNum > 0) {
+    toast(`Wave removed — notes moved to Wave ${movedToNum}`);
+  }
+};
+
+window.batchedMoveWave = function(waveId, delta) {
+  mutateCustomBatchedLayout(layout => {
+    const idx = layout.waves.findIndex(w => w.id === waveId);
+    const nextIdx = idx + Number(delta || 0);
+    if (idx === -1 || nextIdx < 0 || nextIdx >= layout.waves.length) return false;
+    const [moved] = layout.waves.splice(idx, 1);
+    layout.waves.splice(nextIdx, 0, moved);
+    return true;
+  });
+};
+
+window.batchedAddSection = function(waveId) {
+  mutateCustomBatchedLayout(layout => {
+    const wave = layout.waves.find(w => w.id === waveId);
+    if (!wave) return false;
+    wave.sections.push({ id: makeEditId("sec"), stationKey: "mix", entryKeys: [] });
+    return true;
+  });
+};
+
+window.batchedRemoveSection = function(waveId, sectionId) {
+  let movedNotes = false;
+  mutateCustomBatchedLayout(layout => {
+    const wave = layout.waves.find(w => w.id === waveId);
+    if (!wave) return false;
+    const sIdx = wave.sections.findIndex(s => s.id === sectionId);
+    if (sIdx === -1) return false;
+    const sec = wave.sections[sIdx];
+    const orphanKeys = [...sec.entryKeys];
+
+    if (orphanKeys.length > 0) {
+      let fallback = wave.sections.find((s, i) => i !== sIdx);
+      if (!fallback) {
+        for (const otherWave of layout.waves) {
+          if (otherWave.id === waveId) continue;
+          if (otherWave.sections.length) {
+            fallback = otherWave.sections[otherWave.sections.length - 1];
+            break;
+          }
+        }
+      }
+      if (!fallback) {
+        toast("Can't remove the only section with sticky notes", true);
+        return false;
+      }
+      fallback.entryKeys.push(...orphanKeys);
+      movedNotes = true;
+    }
+
+    wave.sections.splice(sIdx, 1);
+    return true;
+  });
+  if (movedNotes) {
+    toast("Section removed — notes moved to another section");
+  }
+};
+
+window.batchedMoveSection = function(waveId, sectionId, delta) {
+  mutateCustomBatchedLayout(layout => {
+    const wave = layout.waves.find(w => w.id === waveId);
+    if (!wave) return false;
+    const idx = wave.sections.findIndex(s => s.id === sectionId);
+    const nextIdx = idx + Number(delta || 0);
+    if (idx === -1 || nextIdx < 0 || nextIdx >= wave.sections.length) return false;
+    const [moved] = wave.sections.splice(idx, 1);
+    wave.sections.splice(nextIdx, 0, moved);
+    return true;
+  });
+};
+
+window.batchedChangeSectionStation = function(waveId, sectionId, stationKey) {
+  mutateCustomBatchedLayout(layout => {
+    const wave = layout.waves.find(w => w.id === waveId);
+    const sec = wave?.sections.find(s => s.id === sectionId);
+    if (!sec) return false;
+    sec.stationKey = String(stationKey || "mix");
+    return true;
+  });
+};
+
+function moveStickyNoteInLayout(masterKey, targetWaveId, targetSectionId, beforeMasterKey = null) {
+  if (!masterKey) return;
+  mutateCustomBatchedLayout(layout => {
+    const targetWave = layout.waves.find(w => w.id === targetWaveId);
+    const targetSec = targetWave?.sections.find(s => s.id === targetSectionId);
+    if (!targetSec) return false;
+
+    let found = false;
+    layout.waves.forEach(w => {
+      w.sections.forEach(s => {
+        const i = s.entryKeys.indexOf(masterKey);
+        if (i !== -1) {
+          s.entryKeys.splice(i, 1);
+          found = true;
+        }
+      });
+    });
+    if (!found) return false;
+
+    if (beforeMasterKey) {
+      const insertIdx = targetSec.entryKeys.indexOf(beforeMasterKey);
+      if (insertIdx !== -1) {
+        targetSec.entryKeys.splice(insertIdx, 0, masterKey);
+        return true;
+      }
+    }
+    targetSec.entryKeys.push(masterKey);
+    return true;
+  });
+}
+
+window.batchedSelectNoteForMove = function(e, masterKey) {
+  if (e) e.stopPropagation();
+  if (!batchedEditMode) return;
+  movingNoteMasterKey = movingNoteMasterKey === masterKey ? null : masterKey;
+  renderPortions();
+};
+
+window.batchedCancelNoteMove = function() {
+  movingNoteMasterKey = null;
+  renderPortions();
+};
+
+window.batchedMoveSelectedNoteTo = function(waveId, sectionId) {
+  if (!movingNoteMasterKey) return;
+  const key = movingNoteMasterKey;
+  movingNoteMasterKey = null;
+  moveStickyNoteInLayout(key, waveId, sectionId);
+  toast("Moved sticky note");
+};
+
+window.batchedNoteDragStart = function(e, masterKey) {
+  draggingNoteMasterKey = masterKey;
+  if (e?.dataTransfer) {
+    e.dataTransfer.effectAllowed = "move";
+    try { e.dataTransfer.setData("text/plain", masterKey); } catch (_) {}
+  }
+  e?.currentTarget?.classList?.add("is-dragging");
+};
+
+window.batchedNoteDragEnd = function(e) {
+  draggingNoteMasterKey = null;
+  e?.currentTarget?.classList?.remove("is-dragging");
+  document.querySelectorAll(".prep-batch-group.is-drop-target").forEach(el => el.classList.remove("is-drop-target"));
+};
+
+window.batchedSectionDragOver = function(e) {
+  if (!batchedEditMode) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+  e.currentTarget?.classList?.add("is-drop-target");
+};
+
+window.batchedSectionDragLeave = function(e) {
+  const el = e.currentTarget;
+  if (el && !el.contains(e.relatedTarget)) {
+    el.classList.remove("is-drop-target");
+  }
+};
+
+window.batchedSectionDrop = function(e, waveId, sectionId) {
+  if (!batchedEditMode) return;
+  e.preventDefault();
+  e.currentTarget?.classList?.remove("is-drop-target");
+  const key = draggingNoteMasterKey || e.dataTransfer?.getData("text/plain");
+  draggingNoteMasterKey = null;
+  movingNoteMasterKey = null;
+  if (key) moveStickyNoteInLayout(key, waveId, sectionId);
+};
+
+window.batchedNoteDragOver = function(e) {
+  if (!batchedEditMode) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+};
+
+window.batchedNoteDrop = function(e, waveId, sectionId, targetMasterKey) {
+  if (!batchedEditMode) return;
+  e.preventDefault();
+  e.stopPropagation();
+  document.querySelectorAll(".prep-batch-group.is-drop-target").forEach(el => el.classList.remove("is-drop-target"));
+  const key = draggingNoteMasterKey || e.dataTransfer?.getData("text/plain");
+  draggingNoteMasterKey = null;
+  movingNoteMasterKey = null;
+  if (key && key !== targetMasterKey) {
+    moveStickyNoteInLayout(key, waveId, sectionId, targetMasterKey);
+  }
+};
+
+window.batchedResetCustomWaves = function() {
+  const scopeKey = getActiveBatchRange().key;
+  const prefs = ensurePrepPrefs();
+  delete prefs.customWavesByScope[scopeKey];
+  movingNoteMasterKey = null;
+  draggingNoteMasterKey = null;
+  persist();
+  renderPortions();
+  toast("Reset to automatic waves");
+};
+
+/* =====================================================================
+   VIEW 2: GUIDED KITCHEN WAVES (BATCHED VIEW — PREVIEW & EDIT MODES)
    ===================================================================== */
 function renderBatchedView(batches, scopeKey) {
-  const checkedStages = ensurePrepPrefs().checkedByScope[scopeKey] || {};
-  const checkedLabels = ensurePrepPrefs().checkedLabelsByScope[scopeKey] || {};
-  const { waves, summary } = buildBatchedKitchenPlan(batches, buildBatchStagesWithPortionLabel);
+  const prefs = ensurePrepPrefs();
+  const checkedStages = prefs.checkedByScope[scopeKey] || {};
+  const checkedLabels = prefs.checkedLabelsByScope[scopeKey] || {};
+  const customLayout = prefs.customWavesByScope[scopeKey] || null;
+  const { waves: rawWaves, summary, isCustom } = resolveBatchedKitchenPlan(
+    batches,
+    buildBatchStagesWithPortionLabel,
+    customLayout
+  );
 
-  if (!waves.length) {
+  // In Preview mode, hide completely empty sections/waves so the view stays clean
+  const waves = batchedEditMode
+    ? rawWaves
+    : rawWaves
+        .map(w => ({ ...w, groups: w.groups.filter(g => g.entries.length > 0) }))
+        .filter(w => w.groups.length > 0)
+        .map((w, idx, arr) => ({ ...w, waveNum: idx + 1, totalWaves: arr.length }));
+
+  if (!waves.length && !batchedEditMode) {
     return `
       <div class="ios-card prep-batch-empty no-print">
         No prep steps found for this meal plan yet.
@@ -296,9 +662,16 @@ function renderBatchedView(batches, scopeKey) {
     `;
   }
 
-  const allKeys = waves.flatMap(w => w.groups.flatMap(g => g.entries.map(e => e.masterKey)));
+  const allEntries = waves.flatMap(w => w.groups.flatMap(g => g.entries));
+  const allKeys = allEntries.map(e => e.masterKey);
   const totalDone = allKeys.filter(k => Boolean(checkedStages[k])).length;
   const allComplete = allKeys.length > 0 && totalDone === allKeys.length;
+  const selectedEntry = movingNoteMasterKey
+    ? allEntries.find(e => e.masterKey === movingNoteMasterKey)
+    : null;
+  if (movingNoteMasterKey && !selectedEntry) movingNoteMasterKey = null;
+
+  const stationOptions = batchedEditMode ? getBatchedSectionStationOptions() : [];
 
   const rollupHtml = `
     <div class="ios-card prep-wave-rollup no-print">
@@ -310,83 +683,140 @@ function renderBatchedView(batches, scopeKey) {
         </div>
       </div>
       <div class="prep-wave-rollup-pills">
-        <span class="cat-pill num">${summary.waveCount} wave${summary.waveCount === 1 ? "" : "s"}</span>
+        <span class="cat-pill num">${waves.length} wave${waves.length === 1 ? "" : "s"}</span>
         <span class="cat-pill num">${summary.recipeCount} recipe${summary.recipeCount === 1 ? "" : "s"}</span>
         ${summary.timeSavedMin >= 5 ? `<span class="cat-pill num prep-wave-saved-pill">⚡ Saves ~${formatDurationMin(summary.timeSavedMin)}</span>` : ""}
-        <span class="cat-pill num ${allComplete ? "prep-done-pill" : ""}">${totalDone}/${allKeys.length} done</span>
+        ${!batchedEditMode ? `<span class="cat-pill num ${allComplete ? "prep-done-pill" : ""}">${totalDone}/${allKeys.length} done</span>` : ""}
       </div>
     </div>
   `;
 
-  const wavesHtml = waves.map(wave => {
+  const editBannerHtml = batchedEditMode ? `
+    <div class="ios-card prep-edit-banner no-print ${selectedEntry ? "is-moving" : ""}">
+      <div class="prep-edit-banner-text">
+        ${selectedEntry
+          ? `<strong>Moving:</strong> ${esc(selectedEntry.item.meta?.icon || "")} ${esc(selectedEntry.recipeName)} (Step #${selectedEntry.item.stepNum}) — tap <strong>Move Here</strong> on any section.`
+          : `Drag sticky notes between sections or tap a note to move it. Add, reorder, or remove waves and sections below.`}
+      </div>
+      <div class="prep-edit-banner-actions">
+        ${selectedEntry ? `<button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedCancelNoteMove()">Cancel Move</button>` : ""}
+        ${isCustom ? `<button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedResetCustomWaves()">Reset Auto</button>` : ""}
+        <button type="button" class="btn btn-xs btn-tint-blue" onclick="batchedAddWave()">+ Wave</button>
+      </div>
+    </div>
+  ` : "";
+
+  const wavesHtml = waves.map((wave, wIdx) => {
     const waveKeys = wave.groups.flatMap(g => g.entries.map(e => e.masterKey));
     const waveDone = waveKeys.filter(k => Boolean(checkedStages[k])).length;
-    const waveAllDone = waveKeys.length > 0 && waveDone === waveKeys.length;
+    const waveAllDone = !batchedEditMode && waveKeys.length > 0 && waveDone === waveKeys.length;
 
     return `
-      <div class="prep-batch-section prep-wave-section ${waveAllDone ? "is-wave-done" : ""}">
+      <div class="prep-batch-section prep-wave-section ${waveAllDone ? "is-wave-done" : ""} ${batchedEditMode ? "is-edit-mode" : ""}">
         <div class="prep-wave-header no-print">
-          <div style="min-width:0; flex:1;">
-            <div class="prep-wave-eyebrow-row">
-              <span class="prep-wave-num-pill num">Wave ${wave.waveNum}</span>
-              ${wave.estMin > 0 ? `<span class="cat-pill num">⏱ ~${formatDurationMin(wave.estMin)}</span>` : ""}
-              ${(wave.badges || []).map(b => `<span class="cat-pill prep-wave-cap-pill">${esc(b)}</span>`).join("")}
-              <span class="cat-pill num ${waveAllDone ? "prep-done-pill" : ""}">${waveDone}/${waveKeys.length} done</span>
-            </div>
-            <div class="prep-wave-title">${esc(wave.phaseTitle)}</div>
-            ${wave.subtitle ? `<div class="prep-wave-sub">${esc(wave.subtitle)}</div>` : ""}
+          <div class="prep-wave-eyebrow-row">
+            <span class="prep-wave-num-pill num">Wave ${wave.waveNum}</span>
+            ${wave.estMin > 0 ? `<span class="cat-pill num">⏱ ~${formatDurationMin(wave.estMin)}</span>` : (batchedEditMode ? `<span class="cat-pill num">⏱ 0m</span>` : "")}
           </div>
-          <button type="button" class="btn btn-xs ${waveAllDone ? "btn-tint-green" : "btn-ghost-pill"}" onclick="toggleBatchGroupCheck('${esc(waveKeys.join("||"))}')">
-            ${waveAllDone ? "✓ Wave Done" : "Check Wave"}
-          </button>
+          ${batchedEditMode ? `
+            <div class="prep-wave-edit-controls">
+              <button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedMoveWave('${esc(wave.id)}', -1)" ${wIdx === 0 ? "disabled" : ""} title="Move wave up" aria-label="Move wave up">↑</button>
+              <button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedMoveWave('${esc(wave.id)}', 1)" ${wIdx === waves.length - 1 ? "disabled" : ""} title="Move wave down" aria-label="Move wave down">↓</button>
+              <button type="button" class="btn btn-xs btn-tint-blue" onclick="batchedAddSection('${esc(wave.id)}')">+ Section</button>
+              <button type="button" class="btn btn-xs btn-danger-tint" onclick="batchedRemoveWave('${esc(wave.id)}')" title="Remove wave" aria-label="Remove wave">✕</button>
+            </div>
+          ` : ""}
         </div>
 
         <div class="stack" style="gap:10px;">
-          ${wave.groups.map(grp => {
+          ${wave.groups.length ? wave.groups.map((grp, gIdx) => {
             const keys = grp.entries.map(e => e.masterKey);
             const doneCount = keys.filter(k => Boolean(checkedStages[k])).length;
-            const allDone = keys.length > 0 && doneCount === keys.length;
+            const allDone = !batchedEditMode && keys.length > 0 && doneCount === keys.length;
+            const containsSelected = Boolean(movingNoteMasterKey && keys.includes(movingNoteMasterKey));
+            const showMoveHere = Boolean(batchedEditMode && movingNoteMasterKey && !containsSelected);
+
+            const dropAttrs = batchedEditMode
+              ? `ondragover="batchedSectionDragOver(event)" ondragleave="batchedSectionDragLeave(event)" ondrop="batchedSectionDrop(event, '${esc(wave.id)}', '${esc(grp.id)}')"`
+              : "";
+
             return `
-              <div class="prep-guide-card prep-batch-group ${allDone ? "is-all-done" : ""}" style="border-left: 4px solid ${grp.meta.color};">
+              <div class="prep-guide-card prep-batch-group ${allDone ? "is-all-done" : ""} ${batchedEditMode ? "is-edit-mode" : ""}" style="border-left: 4px solid ${grp.meta.color};" ${dropAttrs}>
                 <div class="prep-batch-group-head">
-                  <div style="min-width:0; flex:1;">
-                    <div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:3px;">
+                  <div class="prep-batch-chips-row">
+                    ${batchedEditMode ? `
+                      <select
+                        class="prep-station-select-chip"
+                        style="background:${grp.meta.bg}; color:${grp.meta.text}; border-color:${grp.meta.color}55;"
+                        aria-label="Section type"
+                        onchange="batchedChangeSectionStation('${esc(wave.id)}', '${esc(grp.id)}', this.value)"
+                      >
+                        ${stationOptions.map(opt => `<option value="${esc(opt.key)}" ${opt.key === grp.meta.key ? "selected" : ""}>${opt.icon} ${esc(opt.label)}</option>`).join("")}
+                      </select>
+                    ` : `
                       <span class="stage-station-badge" style="background:${grp.meta.bg}; color:${grp.meta.text}; border-color:${grp.meta.color}33;">
                         <span>${grp.meta.icon}</span><span>${esc(grp.meta.label)}</span>
                       </span>
-                      <span class="cat-pill num">${grp.recipeCount} recipe${grp.recipeCount === 1 ? "" : "s"}</span>
-                      ${grp.totalQtyText ? `<span class="cat-pill num prep-batch-qty-pill">Total: ${esc(grp.totalQtyText)}</span>` : ""}
-                      <span class="cat-pill num ${allDone ? "prep-done-pill" : ""}">${doneCount}/${keys.length} done</span>
-                    </div>
-                    <h3 style="margin:0; font-size:17px; font-weight:800;">${esc(grp.title)}</h3>
-                    ${grp.subtitle ? `<div class="prep-batch-group-sub">${esc(grp.subtitle)}</div>` : ""}
+                    `}
+                    <span class="cat-pill num">${grp.recipeCount} recipe${grp.recipeCount === 1 ? "" : "s"}</span>
+                    ${grp.totalQtyText ? `<span class="cat-pill num prep-batch-qty-pill">Total: ${esc(grp.totalQtyText)}</span>` : ""}
+                    ${!batchedEditMode ? `<span class="cat-pill num ${allDone ? "prep-done-pill" : ""}">${doneCount}/${keys.length} done</span>` : ""}
                   </div>
-                  <button type="button" class="btn btn-xs ${allDone ? "btn-tint-green" : "btn-tint-blue"} no-print" onclick="toggleBatchGroupCheck('${esc(keys.join("||"))}')">
-                    ${allDone ? "✓ All Done" : "Check All"}
-                  </button>
+                  ${batchedEditMode ? `
+                    <div class="prep-section-edit-controls no-print">
+                      ${showMoveHere ? `<button type="button" class="btn btn-xs btn-blue prep-move-here-btn" onclick="batchedMoveSelectedNoteTo('${esc(wave.id)}', '${esc(grp.id)}')">+ Move Here</button>` : ""}
+                      <button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedMoveSection('${esc(wave.id)}', '${esc(grp.id)}', -1)" ${gIdx === 0 ? "disabled" : ""} title="Move section up" aria-label="Move section up">↑</button>
+                      <button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedMoveSection('${esc(wave.id)}', '${esc(grp.id)}', 1)" ${gIdx === wave.groups.length - 1 ? "disabled" : ""} title="Move section down" aria-label="Move section down">↓</button>
+                      <button type="button" class="btn btn-xs btn-danger-tint" onclick="batchedRemoveSection('${esc(wave.id)}', '${esc(grp.id)}')" title="Remove section" aria-label="Remove section">✕</button>
+                    </div>
+                  ` : ""}
                 </div>
 
-                <div class="sticky-notes-grid">
-                  ${grp.entries.map(entry => renderSingleStickyNoteHtml({
-                    item: entry.item,
-                    ingMap: entry.ingMap,
-                    scopeKey,
-                    recipeId: entry.recipeId,
-                    recipeName: entry.recipeName,
-                    showRecipeName: true,
-                    checkedStages,
-                    checkedLabels
-                  })).join("")}
-                </div>
+                ${grp.entries.length ? `
+                  <div class="sticky-notes-grid">
+                    ${grp.entries.map(entry => renderSingleStickyNoteHtml({
+                      item: entry.item,
+                      ingMap: entry.ingMap,
+                      mult: entry.mult,
+                      scopeKey,
+                      recipeId: entry.recipeId,
+                      recipeName: entry.recipeName,
+                      showRecipeName: true,
+                      checkedStages,
+                      checkedLabels,
+                      editable: batchedEditMode,
+                      isSelected: batchedEditMode && entry.masterKey === movingNoteMasterKey,
+                      waveId: wave.id,
+                      sectionId: grp.id
+                    })).join("")}
+                  </div>
+                ` : `
+                  <div class="prep-empty-drop-hint">
+                    ${showMoveHere
+                      ? `<button type="button" class="btn btn-xs btn-blue" onclick="batchedMoveSelectedNoteTo('${esc(wave.id)}', '${esc(grp.id)}')">+ Move Selected Note Here</button>`
+                      : `Drop sticky notes here`}
+                  </div>
+                `}
               </div>
             `;
-          }).join("")}
+          }).join("") : `
+            <div class="prep-empty-wave-hint">
+              <span>No sections in this wave yet.</span>
+              <button type="button" class="btn btn-xs btn-tint-blue" onclick="batchedAddSection('${esc(wave.id)}')">+ Add Section</button>
+            </div>
+          `}
         </div>
       </div>
     `;
   }).join("");
 
-  return `${rollupHtml}${wavesHtml}`;
+  const addWaveFooterHtml = batchedEditMode ? `
+    <button type="button" class="btn prep-add-wave-btn no-print" onclick="batchedAddWave()">
+      + Add Wave
+    </button>
+  ` : "";
+
+  return `${rollupHtml}${editBannerHtml}${wavesHtml}${addWaveFooterHtml}`;
 }
 
 /* =====================================================================
@@ -396,8 +826,11 @@ export function renderPortions() {
   renderScopeBar("portions-scope-bar");
   const batches = batchDemandForScope();
   const mode = getPrepViewMode();
+  const prefs = ensurePrepPrefs();
   const scopeKey = getActiveBatchRange().key;
   const uncheckAllBtn = document.getElementById("portions-uncheck-all-btn");
+  const stickyToggleBtn = document.getElementById("portions-sticky-toggle-btn");
+  const batchedModeSeg = document.getElementById("portions-batched-mode-seg");
 
   document.querySelectorAll("#portions-view-seg .ios-seg-btn").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.mode === mode);
@@ -407,13 +840,41 @@ export function renderPortions() {
     document.getElementById("portions-empty").classList.remove("hidden");
     document.getElementById("portions-content").classList.add("hidden");
     uncheckAllBtn?.classList.add("hidden");
+    stickyToggleBtn?.classList.add("hidden");
+    batchedModeSeg?.classList.add("hidden");
     return;
   }
 
   document.getElementById("portions-empty").classList.add("hidden");
   const contentEl = document.getElementById("portions-content");
   contentEl.classList.remove("hidden");
-  uncheckAllBtn?.classList.remove("hidden");
+
+  if (uncheckAllBtn) {
+    uncheckAllBtn.classList.toggle("hidden", mode === "batched" && batchedEditMode);
+  }
+
+  if (stickyToggleBtn) {
+    if (mode === "per_recipe") {
+      const showing = Boolean(prefs.showRecipeStickyNotes);
+      stickyToggleBtn.classList.remove("hidden");
+      stickyToggleBtn.classList.toggle("is-on", showing);
+      stickyToggleBtn.setAttribute("aria-checked", showing ? "true" : "false");
+    } else {
+      stickyToggleBtn.classList.add("hidden");
+    }
+  }
+
+  if (batchedModeSeg) {
+    if (mode === "batched") {
+      batchedModeSeg.classList.remove("hidden");
+      batchedModeSeg.querySelectorAll(".ios-seg-btn").forEach(btn => {
+        const want = batchedEditMode ? "edit" : "preview";
+        btn.classList.toggle("active", btn.dataset.edit === want);
+      });
+    } else {
+      batchedModeSeg.classList.add("hidden");
+    }
+  }
 
   if (mode === "batched") {
     contentEl.innerHTML = renderBatchedView(batches, scopeKey);
@@ -469,7 +930,9 @@ function collectPrepStickyNotesForPdf() {
 
   const mode = getPrepViewMode();
   if (mode === "batched") {
-    const waves = buildBatchedKitchenWaves(batches, buildBatchStagesWithPortionLabel);
+    const scopeKey = getActiveBatchRange().key;
+    const customLayout = ensurePrepPrefs().customWavesByScope[scopeKey] || null;
+    const { waves } = resolveBatchedKitchenPlan(batches, buildBatchStagesWithPortionLabel, customLayout);
     const ordered = waves.flatMap(w => w.groups.flatMap(g => g.entries));
     return ordered.map(e => buildStickyNotePdfItem(e.item, e.ingMap, e.mult, e.recipeName));
   }
