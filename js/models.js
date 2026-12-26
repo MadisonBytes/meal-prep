@@ -108,7 +108,8 @@ export function defaultAutofillRules() {
     Lunch:     { mode: "repeat_n",      maxRepeats: 2, shared: true  },
     Dinner:    { mode: "repeat_n",      maxRepeats: 2, shared: true  },
     Snack:     { mode: "same_all_week", maxRepeats: 7, shared: false },
-    includeSuggestedSides: true
+    includeSuggestedSides: true,
+    minimizeLeftovers: false
   };
 }
 
@@ -131,6 +132,7 @@ export function normalizeAutofillRules(raw) {
     };
   });
   out.includeSuggestedSides = typeof raw.includeSuggestedSides === "boolean" ? raw.includeSuggestedSides : true;
+  out.minimizeLeftovers = typeof raw.minimizeLeftovers === "boolean" ? raw.minimizeLeftovers : false;
   return out;
 }
 

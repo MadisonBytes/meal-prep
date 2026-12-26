@@ -864,6 +864,7 @@ export function balancePortionsForDates(dates) {
           ref: entry,
           idealSrv: mainIdealSrv,
           maxCap,
+          priority,
           weight: Math.max(0.01, entryTargetCal)
         });
 
@@ -885,6 +886,7 @@ export function balancePortionsForDates(dates) {
             ref: side,
             idealSrv: sideIdealSrv,
             maxCap,
+            priority,
             weight: Math.max(0.01, entryTargetCal)
           });
         });
@@ -892,13 +894,88 @@ export function balancePortionsForDates(dates) {
     });
   });
 
+  const minimizeLeftovers = Boolean(app.autofillRules?.minimizeLeftovers);
   let changed = 0;
+  let snappedCount = 0;
+
   byRecipe.forEach((occs, recipeId) => {
     const r = getHydrated(recipeId);
     if (!r || !occs.length) return;
-    occs.forEach(occ => {
+
+    const basePortions = occs.map(occ => {
       const cap = Number(occ.maxCap) || 6;
-      const nextPortion = Number(Math.min(cap, Math.max(0.1, Number(occ.idealSrv) || 1)).toFixed(2));
+      return Number(Math.min(cap, Math.max(0.1, Number(occ.idealSrv) || 1)).toFixed(2));
+    });
+
+    let finalPortions = basePortions;
+    const batchSrv = r.servings > 0 ? r.servings : 1;
+    const rawTotal = basePortions.reduce((sum, v) => sum + v, 0);
+
+    if (minimizeLeftovers && batchSrv > 0 && rawTotal > 0) {
+      const hasProteinPriority = occs.some(occ => occ.priority === "protein");
+      const maxDownPct = hasProteinPriority ? 0.12 : 0.15;
+      const maxUpPct = 0.15;
+
+      const lowBatches = Math.floor((rawTotal / batchSrv) + 1e-6);
+      const highBatches = Math.ceil((rawTotal / batchSrv) - 1e-6);
+      const candidates = [];
+
+      if (lowBatches >= 1) {
+        const target = Number((lowBatches * batchSrv).toFixed(2));
+        const pctDiff = (rawTotal - target) / rawTotal;
+        if (pctDiff >= 0 && pctDiff <= maxDownPct) {
+          candidates.push({ target, absPct: pctDiff, savesBatch: target < rawTotal - 0.02 });
+        }
+      }
+      if (highBatches >= 1) {
+        const target = Number((highBatches * batchSrv).toFixed(2));
+        const pctDiff = (target - rawTotal) / rawTotal;
+        if (pctDiff >= 0 && pctDiff <= maxUpPct) {
+          candidates.push({ target, absPct: pctDiff, savesBatch: false });
+        }
+      }
+
+      if (candidates.length) {
+        candidates.sort((a, b) => {
+          // Prefer saving a whole batch when very close, otherwise smallest macro shift
+          if (a.savesBatch !== b.savesBatch && Math.abs(a.absPct - b.absPct) <= 0.04) {
+            return a.savesBatch ? -1 : 1;
+          }
+          return a.absPct - b.absPct;
+        });
+
+        const targetTotal = candidates[0].target;
+        const scale = targetTotal / rawTotal;
+        const scaled = occs.map((occ, idx) => {
+          const cap = Number(occ.maxCap) || 6;
+          return Number(Math.min(cap, Math.max(0.1, basePortions[idx] * scale)).toFixed(2));
+        });
+
+        // Absorb tiny ±0.01–0.02 rounding residual onto the largest occurrence so we hit whole batches cleanly
+        const scaledSum = scaled.reduce((sum, v) => sum + v, 0);
+        const residual = Number((targetTotal - scaledSum).toFixed(2));
+        if (Math.abs(residual) > 0 && Math.abs(residual) <= 0.05 * occs.length) {
+          let bestIdx = 0;
+          for (let i = 1; i < scaled.length; i++) {
+            if (scaled[i] > scaled[bestIdx]) bestIdx = i;
+          }
+          const cap = Number(occs[bestIdx].maxCap) || 6;
+          const adjusted = Number((scaled[bestIdx] + residual).toFixed(2));
+          if (adjusted >= 0.1 && adjusted <= cap) {
+            scaled[bestIdx] = adjusted;
+          }
+        }
+
+        const finalSum = scaled.reduce((sum, v) => sum + v, 0);
+        if (Math.abs(finalSum - targetTotal) <= 0.02) {
+          finalPortions = scaled;
+          if (Math.abs(rawTotal - targetTotal) > 0.02) snappedCount++;
+        }
+      }
+    }
+
+    occs.forEach((occ, idx) => {
+      const nextPortion = finalPortions[idx];
       if (occ.ref.portions !== nextPortion) {
         occ.ref.portions = nextPortion;
         changed++;
@@ -906,7 +983,7 @@ export function balancePortionsForDates(dates) {
     });
   });
 
-  return { changed, recipeCount: byRecipe.size };
+  return { changed, recipeCount: byRecipe.size, snappedCount };
 }
 
 export function balanceWeekForIso(iso) {
@@ -922,10 +999,11 @@ export function fitDayForPerson(iso, _pk) {
 }
 
 window.balanceWeekPortions = function() {
-  const { changed, recipeCount } = balancePortionsForDates(getActiveSessionDates());
+  const { changed, recipeCount, snappedCount } = balancePortionsForDates(getActiveSessionDates());
   persist();
   renderPlanner();
-  toast(changed ? `Balanced portions for ${recipeCount} recipe(s) across ${changed} item(s)` : "Portions already balanced");
+  const snapNote = snappedCount > 0 ? ` • ${snappedCount} batch-fitted` : "";
+  toast(changed ? `Balanced portions for ${recipeCount} recipe(s) across ${changed} item(s)${snapNote}` : "Portions already balanced");
 };
 
 /* =====================================================================

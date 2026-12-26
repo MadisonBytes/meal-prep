@@ -266,6 +266,18 @@ function renderAutofillRulesCard() {
           </button>
         </div>
       </div>
+      <div class="rule-row">
+        <div class="rule-slot-col">
+          <span class="slot-tag Meal">Batch</span>
+          <span class="rule-slot-name">Minimize Leftovers</span>
+        </div>
+        <div class="rule-controls">
+          <span style="font-size:12px; color:var(--text-muted);">Autofill &amp; Balance (~15% flex)</span>
+          <button type="button" class="rule-share-btn ${rules.minimizeLeftovers ? "is-shared" : ""}" onclick="toggleAutofillMinimizeLeftovers()" title="Prefer recipes whose batch sizes fit scheduled slots in Autofill, and gently snap portions to whole batches in Balance">
+            <span>${rules.minimizeLeftovers ? "On" : "Off"}</span>
+          </button>
+        </div>
+      </div>
     </div>
   `;
 }
@@ -368,6 +380,15 @@ window.toggleAutofillSuggestedSides = function() {
   const rules = normalizeAutofillRules(app.autofillRules);
   rules.includeSuggestedSides = !rules.includeSuggestedSides;
   app.autofillRules = rules;
+  persist();
+  renderAutofillRulesCard();
+};
+
+window.toggleAutofillMinimizeLeftovers = function() {
+  const rules = normalizeAutofillRules(app.autofillRules);
+  rules.minimizeLeftovers = !rules.minimizeLeftovers;
+  app.autofillRules = rules;
+  if (app.autoFit) balancePortionsForDates(getActiveSessionDates());
   persist();
   renderAutofillRulesCard();
 };

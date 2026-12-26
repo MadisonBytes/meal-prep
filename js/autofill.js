@@ -52,7 +52,7 @@ function getCandidateRecipes(allRecipes, slot, peopleKeys) {
   return pool;
 }
 
-function scoreRecipeForPeople(r, slot, peopleKeys, { usedThisWeek, prevRunIds, prevWeekIds }) {
+function scoreRecipeForPeople(r, slot, peopleKeys, { usedThisWeek, prevRunIds, prevWeekIds, expectedServings = 0, minimizeLeftovers = false }) {
   const m = perServing(r);
   const kcal = Math.max(1, m.calories);
   const proCalRatio = (m.protein * 4) / kcal;
@@ -105,6 +105,22 @@ function scoreRecipeForPeople(r, slot, peopleKeys, { usedThisWeek, prevRunIds, p
 
   // Favorite small nudge
   if (r.favorite) score += 5;
+
+  // Batch-fit bonus/penalty when Minimize Leftovers is enabled
+  if (minimizeLeftovers && expectedServings > 0) {
+    const batchSrv = r.servings > 0 ? r.servings : 1;
+    const batchMult = Math.max(1, Math.ceil((expectedServings / batchSrv) - 1e-6));
+    const leftoverSrv = Math.max(0, batchMult * batchSrv - expectedServings);
+    const wasteRatio = leftoverSrv / (batchMult * batchSrv);
+    if (leftoverSrv <= 0.05) {
+      score += 32;
+    } else if (wasteRatio <= 0.15) {
+      score += 14;
+    } else {
+      score -= wasteRatio * 55;
+      score -= Math.min(12, leftoverSrv * 2.5);
+    }
+  }
 
   // Strong penalty if already used in this same week for this slot
   const weekUseCount = usedThisWeek.get(r.id) || 0;
@@ -197,9 +213,28 @@ function setEntry(iso, slot, pk, recipeId, multiIdx = null) {
   }
 }
 
-function addSuggestedSidesForDates(dates, allRecipes) {
+function addSuggestedSidesForDates(dates, allRecipes, minimizeLeftovers = false) {
   const recipeMap = new Map(allRecipes.map(r => [r.id, r]));
+  const sideUseCounts = new Map();
   let sidesAdded = 0;
+
+  if (minimizeLeftovers) {
+    dates.forEach(iso => {
+      const rec = app.days?.[iso];
+      if (!rec) return;
+      MEAL_SLOTS.forEach(slot => {
+        ["p1", "p2"].forEach(pk => {
+          getPersonSlotList(rec[slot], pk, slot).forEach(entry => {
+            (entry?.sides || []).forEach(side => {
+              if (side?.recipeId) {
+                sideUseCounts.set(side.recipeId, (sideUseCounts.get(side.recipeId) || 0) + (Number(side.portions) || 1));
+              }
+            });
+          });
+        });
+      });
+    });
+  }
 
   dates.forEach(iso => {
     const rec = app.days?.[iso];
@@ -300,8 +335,23 @@ function addSuggestedSidesForDates(dates, allRecipes) {
               fat: cur.fat + sp.fat
             };
             const gain = baseErr - dayError(next);
-            if (gain > bestGain) {
-              bestGain = gain;
+            let adjustedGain = gain;
+            if (minimizeLeftovers && gain > 0.015) {
+              const sBatch = sideR.servings > 0 ? sideR.servings : 1;
+              const usedSoFar = sideUseCounts.get(sideR.id) || 0;
+              const remInBatch = usedSoFar > 0
+                ? (Math.ceil((usedSoFar / sBatch) - 1e-6) * sBatch - usedSoFar)
+                : 0;
+              if (remInBatch >= 0.95) {
+                // Strongly prefer using up an already-started side batch
+                adjustedGain += 0.04;
+              } else if (usedSoFar === 0 && sBatch > 2) {
+                // Slight caution against opening a large brand-new side batch when another fits better
+                adjustedGain -= 0.015;
+              }
+            }
+            if (adjustedGain > bestGain) {
+              bestGain = adjustedGain;
               bestChoice = { entry, sideR, sp };
             }
           });
@@ -310,6 +360,9 @@ function addSuggestedSidesForDates(dates, allRecipes) {
         if (!bestChoice) break;
         if (!Array.isArray(bestChoice.entry.sides)) bestChoice.entry.sides = [];
         bestChoice.entry.sides.push({ recipeId: bestChoice.sideR.id, portions: 1 });
+        if (minimizeLeftovers) {
+          sideUseCounts.set(bestChoice.sideR.id, (sideUseCounts.get(bestChoice.sideR.id) || 0) + 1);
+        }
         cur.calories += bestChoice.sp.calories;
         cur.protein += bestChoice.sp.protein;
         cur.carbs += bestChoice.sp.carbs;
@@ -518,11 +571,14 @@ export function autofillActiveSession() {
         const blocks = chunkIntoBlocks(needingDays, maxRep);
         blocks.forEach(block => {
           const unionPeople = Array.from(new Set(block.flatMap(b => b.peopleNeeded)));
+          const expectedServings = block.reduce((sum, b) => sum + b.peopleNeeded.length, 0);
           const candidates = getCandidateRecipes(allRecipes, slot, unionPeople);
           const chosen = pickBestRecipe(candidates, slot, unionPeople, {
             usedThisWeek,
             prevRunIds,
-            prevWeekIds
+            prevWeekIds,
+            expectedServings,
+            minimizeLeftovers: Boolean(rules.minimizeLeftovers)
           });
           if (!chosen) return;
           usedThisWeek.set(chosen.id, (usedThisWeek.get(chosen.id) || 0) + 1);
@@ -573,11 +629,14 @@ export function autofillActiveSession() {
           const blocks = chunkIntoBlocks(needingDays, maxRep);
           blocks.forEach(block => {
             const unionPeople = Array.from(new Set(block.flatMap(b => b.peopleNeeded)));
+            const expectedServings = block.reduce((sum, b) => sum + b.peopleNeeded.length, 0);
             const candidates = getCandidateRecipes(allRecipes, slot, unionPeople);
             const chosen = pickBestRecipe(candidates, slot, unionPeople, {
               usedThisWeek,
               prevRunIds,
-              prevWeekIds
+              prevWeekIds,
+              expectedServings,
+              minimizeLeftovers: Boolean(rules.minimizeLeftovers)
             });
             if (!chosen) return;
             usedThisWeek.set(chosen.id, (usedThisWeek.get(chosen.id) || 0) + 1);
@@ -634,7 +693,9 @@ export function autofillActiveSession() {
                 const chosen = pickBestRecipe(candidates, slot, [pk], {
                   usedThisWeek,
                   prevRunIds,
-                  prevWeekIds
+                  prevWeekIds,
+                  expectedServings: block.length,
+                  minimizeLeftovers: Boolean(rules.minimizeLeftovers)
                 });
                 if (!chosen) return;
                 usedThisWeek.set(chosen.id, (usedThisWeek.get(chosen.id) || 0) + 1);
@@ -661,7 +722,9 @@ export function autofillActiveSession() {
               const chosen = pickBestRecipe(candidates, slot, [pk], {
                 usedThisWeek,
                 prevRunIds,
-                prevWeekIds
+                prevWeekIds,
+                expectedServings: block.length,
+                minimizeLeftovers: Boolean(rules.minimizeLeftovers)
               });
               if (!chosen) return;
               usedThisWeek.set(chosen.id, (usedThisWeek.get(chosen.id) || 0) + 1);
@@ -684,7 +747,7 @@ export function autofillActiveSession() {
 
   // Optionally attach suggested sides when helpful to hit daily calorie/protein targets
   const sidesAdded = rules.includeSuggestedSides !== false
-    ? addSuggestedSidesForDates(dates, allRecipes)
+    ? addSuggestedSidesForDates(dates, allRecipes, Boolean(rules.minimizeLeftovers))
     : 0;
 
   // For anyone set to Prioritize Protein, always hit their daily protein target even if calories go over
