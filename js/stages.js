@@ -301,6 +301,49 @@ export function renderPortionLabelsHtml(portionLabels, scopeKey = "", recipeId =
 /* =====================================================================
    STICKY NOTES VIEW (FULL STICKY NOTE FOR RECIPES & BATCHED TABS)
    ===================================================================== */
+function groupPortionLabelsForStickyNote(portionLabels) {
+  if (!Array.isArray(portionLabels) || !portionLabels.length) return [];
+
+  const sorted = [...portionLabels].sort((a, b) => {
+    const wa = Number(a.weightGrams) || 0;
+    const wb = Number(b.weightGrams) || 0;
+    if (wa !== wb) return wb - wa;
+    const pa = Number(a.portions) || 0;
+    const pb = Number(b.portions) || 0;
+    if (Math.abs(pa - pb) > 0.005) return pb - pa;
+    return String(a.pk || "").localeCompare(String(b.pk || ""));
+  });
+
+  const groups = [];
+  const byKey = new Map();
+  sorted.forEach(lbl => {
+    const g = Number(lbl.weightGrams) || 0;
+    const oz = Number(lbl.weightOz) || 0;
+    const p = Number(lbl.portions) || 0;
+    const pk = String(lbl.pk || "");
+    const person = String(lbl.person || "");
+    const sizeKey = g > 0 ? `g:${g}` : `srv:${p.toFixed(2)}`;
+    const key = `${sizeKey}::${pk || person}`;
+    if (!byKey.has(key)) {
+      const rec = { pk, person, weightGrams: g, weightOz: oz, portions: p, count: 0 };
+      byKey.set(key, rec);
+      groups.push(rec);
+    }
+    byKey.get(key).count++;
+  });
+
+  return groups;
+}
+
+export function formatPortionWeightSummaryLines(portionLabels) {
+  return groupPortionLabelsForStickyNote(portionLabels).map(grp => {
+    const sizeText = grp.weightGrams > 0
+      ? `~${grp.weightGrams}g (${grp.weightOz} oz)`
+      : `${grp.portions} srv`;
+    return `${grp.count}× ${sizeText}${grp.person ? ` · ${grp.person}` : ""}`;
+  });
+}
+
 function buildStickyNoteParts(item, ingMap, mult, checkedLabelsMap) {
   const scale = Number(mult) > 0 ? Number(mult) : 1;
   const linkedIngs = (Array.isArray(item.ingredientIds) ? item.ingredientIds : [])
@@ -316,31 +359,33 @@ function buildStickyNoteParts(item, ingMap, mult, checkedLabelsMap) {
     const labels = Array.isArray(item.portionLabels) ? item.portionLabels : [];
     const total = labels.length;
     const done = labels.filter(l => Boolean(checkedLabelsMap[l.labelKey])).length;
-    const baseText = item.instruction
-      ? String(item.instruction).trim()
-      : `Weigh & label ${total} container${total === 1 ? "" : "s"}.`;
+    const baseText = `Weigh & label ${total} container${total === 1 ? "" : "s"}`;
     const bodyText = done > 0 && done < total ? `${baseText} (${done}/${total} done)` : baseText;
-    return { bodyText, ingredientsText: "" };
+    const weightGroups = groupPortionLabelsForStickyNote(labels);
+    return { bodyText, ingredientsText: "", weightGroups };
   }
 
   const instr = String(item.instruction || "").trim().replace(/^\d+[.)]\s*/, "");
   if (instr) {
     return {
       bodyText: instr,
-      ingredientsText: formattedIngs.join(", ")
+      ingredientsText: formattedIngs.join(", "),
+      weightGroups: []
     };
   }
 
   if (formattedIngs.length) {
     return {
       bodyText: formattedIngs.join(", "),
-      ingredientsText: ""
+      ingredientsText: "",
+      weightGroups: []
     };
   }
 
   return {
     bodyText: item.meta?.label || "Step",
-    ingredientsText: ""
+    ingredientsText: "",
+    weightGroups: []
   };
 }
 
@@ -362,7 +407,7 @@ export function renderSingleStickyNoteHtml({
   const checkable = Boolean(scopeKey && recipeId) && !editable;
   const masterKey = (scopeKey && recipeId) ? `${recipeId}::${item.id}` : "";
   const isDone = !editable && checkable && Boolean(checkedStages[masterKey]);
-  const { bodyText, ingredientsText } = buildStickyNoteParts(item, ingMap || new Map(), mult, checkedLabels);
+  const { bodyText, ingredientsText, weightGroups } = buildStickyNoteParts(item, ingMap || new Map(), mult, checkedLabels);
   const meta = item.meta || getPrepStageMeta(item.station);
 
   const classes = [
@@ -375,6 +420,22 @@ export function renderSingleStickyNoteHtml({
   const editAttrs = editable
     ? `draggable="true" data-master-key="${esc(masterKey)}" data-wave-id="${esc(waveId)}" data-section-id="${esc(sectionId)}" ondragstart="batchedNoteDragStart(event, '${esc(masterKey)}')" ondragend="batchedNoteDragEnd(event)" ondragover="batchedNoteDragOver(event)" ondrop="batchedNoteDrop(event, '${esc(waveId)}', '${esc(sectionId)}', '${esc(masterKey)}')" onclick="batchedSelectNoteForMove(event, '${esc(masterKey)}')"`
     : (checkable ? `onclick="toggleMasterStageCheck(event, '${esc(masterKey)}')"` : "");
+
+  const weightsHtml = weightGroups.length ? `
+    <div class="sticky-note-weights num">
+      ${weightGroups.map(grp => {
+        const sizeText = grp.weightGrams > 0
+          ? `~${grp.weightGrams}g (${grp.weightOz} oz)`
+          : `${grp.portions} srv`;
+        return `
+          <div class="sticky-note-weight-row">
+            ${grp.pk ? `<span class="p-dot ${esc(grp.pk)}" aria-hidden="true"></span>` : ""}
+            <span class="sticky-note-weight-text"><strong>${grp.count}×</strong> ${esc(sizeText)}${grp.person ? ` · ${esc(grp.person)}` : ""}</span>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  ` : "";
 
   return `
     <button
@@ -397,6 +458,7 @@ export function renderSingleStickyNoteHtml({
       </div>
       <div class="sticky-note-content">
         <div class="sticky-note-body">${esc(bodyText)}</div>
+        ${weightsHtml}
         ${ingredientsText ? `<div class="sticky-note-ings">${esc(ingredientsText)}</div>` : ""}
       </div>
       <div class="sticky-note-foot">

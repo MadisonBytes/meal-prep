@@ -4,7 +4,7 @@ import { app, getActiveSession, persist } from "./state.js";
 import { getActiveBatchRange, renderScopeBar } from "./navigation.js";
 import { displayPersonName } from "./calendar.js";
 import { batchDemandForScope } from "./grocery.js";
-import { computeStageSchedule, formatDurationMin, formatRecipeIngredientAmount, getPrepStageMeta, renderSingleStickyNoteHtml, renderStageStickyNotesHtml, renderStagesViewHtml } from "./stages.js";
+import { computeStageSchedule, formatDurationMin, formatPortionWeightSummaryLines, formatRecipeIngredientAmount, getPrepStageMeta, renderSingleStickyNoteHtml, renderStageStickyNotesHtml, renderStagesViewHtml } from "./stages.js";
 import { refreshOpenRecipeDetail } from "./recipes.js";
 import { buildStickyNotesPdfBlob } from "./prep-pdf.js";
 import { resolveBatchedKitchenPlan, serializeWavesToCustomLayout } from "./batch-waves.js";
@@ -910,7 +910,6 @@ export function renderPortions() {
   const mode = getPrepViewMode();
   const prefs = ensurePrepPrefs();
   const scopeKey = getActiveBatchRange().key;
-  const uncheckAllBtn = document.getElementById("portions-uncheck-all-btn");
   const stickyToggleBtn = document.getElementById("portions-sticky-toggle-btn");
   const batchedModeSeg = document.getElementById("portions-batched-mode-seg");
 
@@ -921,7 +920,6 @@ export function renderPortions() {
   if (!batches.length) {
     document.getElementById("portions-empty").classList.remove("hidden");
     document.getElementById("portions-content").classList.add("hidden");
-    uncheckAllBtn?.classList.add("hidden");
     stickyToggleBtn?.classList.add("hidden");
     batchedModeSeg?.classList.add("hidden");
     return;
@@ -930,10 +928,6 @@ export function renderPortions() {
   document.getElementById("portions-empty").classList.add("hidden");
   const contentEl = document.getElementById("portions-content");
   contentEl.classList.remove("hidden");
-
-  if (uncheckAllBtn) {
-    uncheckAllBtn.classList.toggle("hidden", mode === "batched");
-  }
 
   if (stickyToggleBtn) {
     if (mode === "per_recipe") {
@@ -983,7 +977,15 @@ function buildStickyNotePdfItem(item, ingMap, mult, recipeName) {
   let fullStep = rawInstr;
   let ingredientsText = "";
 
-  if (fullStep) {
+  if (item.station === "portion_label") {
+    const labels = Array.isArray(item.portionLabels) ? item.portionLabels : [];
+    const total = labels.length;
+    fullStep = `Weigh & label ${total} container${total === 1 ? "" : "s"}`;
+    const weightLines = formatPortionWeightSummaryLines(labels);
+    if (weightLines.length) {
+      ingredientsText = weightLines.join("\n");
+    }
+  } else if (fullStep) {
     if (formattedIngs.length) {
       ingredientsText = formattedIngs.join(", ");
     }
