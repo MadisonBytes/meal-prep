@@ -676,7 +676,7 @@ window.triggerPrint = async function() {
       if (typeof File === "function") {
         const htmlFile = new File([html], `${slug}.html`, { type: "text/html" });
         if (typeof navigator.canShare === "function" && navigator.canShare({ files: [htmlFile] })) {
-          await navigator.share({ title: `${title} — Meal Prep`, files: [htmlFile] });
+          await navigator.share({ files: [htmlFile] });
           return;
         }
       }

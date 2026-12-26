@@ -1063,8 +1063,8 @@ window.exportPrepGuidePdf = async function() {
     try {
       const pdfFile = new File([pdfBlob], filename, { type: "application/pdf" });
       if (typeof navigator.canShare === "function" && navigator.canShare({ files: [pdfFile] })) {
+        // Share only `files` (no `title`/`text`) so iOS Save to Files doesn't also save a .txt file
         await navigator.share({
-          title: "Prep Guide Sticky Notes",
           files: [pdfFile]
         });
         return;
