@@ -1,9 +1,10 @@
 import { DAY_NAMES, MEAL_SLOTS, RECIPE_CATEGORIES, SLOT_CALORIE_WEIGHTS } from "./config.js";
-import { closeSheet, confirmAction, esc, openSheet, renderPersonDotsBadge, toast } from "./utils.js";
+import { closeSheet, confirmAction, esc, openSheet, renderMiniMacroBarHtml, renderPersonDotsBadge, toast } from "./utils.js";
 import { addDaysIso, formatHumanDate, getDowIndex, getMondayIso, getWeekDates, parseIsoDate, todayIso } from "./dates.js";
 import { emptyDayRecord, getPersonSlotList, hydrateRecipe, isMultiSlot } from "./models.js";
 import { app, getActiveSession, getActiveSessionDates, persist } from "./state.js";
 import { balancePortionsForDates, balanceWeekForIso, dayTotals, displayPersonName, renderPlanner, snapPortions } from "./calendar.js";
+import { getSimilarSwapCandidates } from "./autofill.js";
 
 /* =====================================================================
    3-STEP MEAL BUILDER (MEAL -> SIDES -> SCHEDULE: TIME, DAYS & PEOPLE)
@@ -17,11 +18,13 @@ function getHydratedRecipe(id) {
 }
 
 function perServingMacros(r) {
-  if (!r) return { calories: 0, protein: 0 };
+  if (!r) return { calories: 0, protein: 0, carbs: 0, fat: 0 };
   const srv = r.servings > 0 ? r.servings : 1;
   return {
     calories: Math.round(r.totalCalories / srv),
-    protein: Math.round(r.totalProtein / srv)
+    protein: Math.round(r.totalProtein / srv),
+    carbs: Math.round(r.totalCarbs / srv),
+    fat: Math.round(r.totalFat / srv)
   };
 }
 
@@ -367,7 +370,7 @@ function renderPickerHeader() {
   const titleEl = document.getElementById("picker-title");
   const subEl = document.getElementById("picker-sub");
   const backBtn = document.getElementById("picker-back-btn");
-  const removeBtn = document.getElementById("picker-remove-btn");
+  const saveBtn = document.getElementById("picker-save-btn");
   const stepperBar = document.getElementById("picker-stepper-bar");
   const searchWrap = document.getElementById("picker-search-wrap");
   const searchInput = document.getElementById("picker-search");
@@ -377,7 +380,7 @@ function renderPickerHeader() {
     titleEl.textContent = `Add Side • ${displayPersonName(pk)}`;
     subEl.textContent = `${slot} on ${formatHumanDate(iso)}`;
     backBtn?.classList.add("hidden");
-    removeBtn?.classList.add("hidden");
+    saveBtn?.classList.add("hidden");
     stepperBar?.classList.add("hidden");
     searchWrap?.classList.remove("hidden");
     catPills?.classList.remove("hidden");
@@ -406,7 +409,7 @@ function renderPickerHeader() {
     : (multiEditSub || `${formatHumanDate(iso)} • ${displayPersonName(pk)}${goal ? ` • ${rem >= 0 ? rem + " kcal left" : Math.abs(rem) + " kcal over"}` : ""}`);
 
   backBtn?.classList.toggle("hidden", step === 1);
-  removeBtn?.classList.toggle("hidden", quickAdd || !existingRecipeId);
+  saveBtn?.classList.toggle("hidden", !selectedMealId);
   stepperBar?.classList.remove("hidden");
   searchWrap?.classList.toggle("hidden", step === 3);
   catPills?.classList.toggle("hidden", step !== 1);
@@ -498,17 +501,12 @@ window.renderMealPickerList = function() {
     return catOk && (!q || r.name.toLowerCase().includes(q) || ing.includes(q));
   });
 
-  // Always float the currently selected meal to the very top so it's immediately in view
-  if (pickerCtx.mode === "meal" && pickerCtx.selectedMealId) {
-    list.sort((a, b) => (b.id === pickerCtx.selectedMealId ? 1 : 0) - (a.id === pickerCtx.selectedMealId ? 1 : 0));
-  }
-
   if (!list.length) {
     body.innerHTML = `<div style="padding:28px 16px; text-align:center; color:var(--text-muted); font-size:14px;">No matching meals found.</div>`;
     return;
   }
 
-  body.innerHTML = `<div class="cfa-menu-list">${list.map(r => {
+  const renderMealCard = (r, swapInfo = null) => {
     const m = perServingMacros(r);
     const isCurrent = pickerCtx.mode === "meal" && r.id === pickerCtx.selectedMealId;
 
@@ -521,6 +519,7 @@ window.renderMealPickerList = function() {
             <div class="cfa-menu-card-meta">
               <span class="cat-pill">${esc(r.category)}</span>
               ${renderPersonDotsBadge(r.eatenBy)}
+              ${renderMiniMacroBarHtml(m.protein, m.carbs, m.fat, 42)}
             </div>
           </div>
           <div class="cfa-menu-card-right">
@@ -534,6 +533,10 @@ window.renderMealPickerList = function() {
       `;
     }
 
+    const diffLabel = swapInfo
+      ? `${swapInfo.calDiff === 0 ? "±0" : (swapInfo.calDiff > 0 ? "+" : "") + swapInfo.calDiff} kcal • ${swapInfo.proDiff === 0 ? "±0" : (swapInfo.proDiff > 0 ? "+" : "") + swapInfo.proDiff}g P`
+      : "";
+
     return `
       <div class="cfa-selectable-card ${isCurrent ? "selected" : ""}">
         <button type="button" class="cfa-selectable-head" onclick="choosePickerMeal('${r.id}')">
@@ -545,7 +548,10 @@ window.renderMealPickerList = function() {
               <div class="cfa-menu-card-meta">
                 <span class="cat-pill">${esc(r.category)}</span>
                 ${renderPersonDotsBadge(r.eatenBy)}
+                ${renderMiniMacroBarHtml(m.protein, m.carbs, m.fat, 42)}
+                ${swapInfo ? `<span class="picker-match-pill num">${swapInfo.matchPct}% match</span>` : ""}
               </div>
+              ${diffLabel ? `<div class="picker-swap-diff num">${esc(diffLabel)}</div>` : ""}
             </div>
           </div>
           <div class="cfa-cal-stack num" style="flex-shrink:0;">
@@ -556,7 +562,56 @@ window.renderMealPickerList = function() {
         ${isCurrent ? renderServingBreakdownHtml("meal", r.id, pickerCtx.mealPortions) : ""}
       </div>
     `;
-  }).join("")}</div>`;
+  };
+
+  // When changing an existing meal, group & sort Best Macro Swaps at the top
+  const swapBaseId = pickerCtx.mode === "meal" ? (pickerCtx.existingRecipeId || null) : null;
+  if (swapBaseId) {
+    const swapRanked = getSimilarSwapCandidates(swapBaseId, pickerCtx.slot, pickerCtx.selectedPeople);
+    const swapMap = new Map(swapRanked.map(x => [x.recipe.id, x]));
+
+    const selectedItem = list.find(r => r.id === pickerCtx.selectedMealId) || null;
+    const others = list.filter(r => r.id !== pickerCtx.selectedMealId);
+
+    others.sort((a, b) => {
+      const sa = swapMap.get(a.id)?.matchPct ?? -1;
+      const sb = swapMap.get(b.id)?.matchPct ?? -1;
+      if (sb !== sa) return sb - sa;
+      return a.name.localeCompare(b.name);
+    });
+
+    const bestSwaps = others.filter(r => (swapMap.get(r.id)?.matchPct ?? 0) >= 65).slice(0, 4);
+    const bestSwapIds = new Set(bestSwaps.map(r => r.id));
+    const remaining = others.filter(r => !bestSwapIds.has(r.id));
+
+    const parts = [];
+    if (selectedItem) {
+      parts.push(`<div class="cfa-section-label">Selected Meal</div><div class="cfa-menu-list">${renderMealCard(selectedItem, swapMap.get(selectedItem.id) || null)}</div>`);
+    }
+    if (bestSwaps.length) {
+      parts.push(`<div class="cfa-section-label">Best Macro Swaps</div><div class="cfa-menu-list">${bestSwaps.map(r => renderMealCard(r, swapMap.get(r.id) || null)).join("")}</div>`);
+    }
+    if (remaining.length) {
+      parts.push(`<div class="cfa-section-label">${bestSwaps.length ? "All Other Meals" : "Meals"}</div><div class="cfa-menu-list">${remaining.map(r => renderMealCard(r, swapMap.get(r.id) || null)).join("")}</div>`);
+    }
+    body.innerHTML = parts.join("");
+    return;
+  }
+
+  // Otherwise (new meal or side): pin selected to top, prioritize matching category
+  if (pickerCtx.mode === "meal") {
+    list.sort((a, b) => {
+      const aSel = a.id === pickerCtx.selectedMealId ? 1 : 0;
+      const bSel = b.id === pickerCtx.selectedMealId ? 1 : 0;
+      if (bSel !== aSel) return bSel - aSel;
+      const aCat = a.category === pickerCtx.slot ? 1 : 0;
+      const bCat = b.category === pickerCtx.slot ? 1 : 0;
+      if (bCat !== aCat) return bCat - aCat;
+      return a.name.localeCompare(b.name);
+    });
+  }
+
+  body.innerHTML = `<div class="cfa-menu-list">${list.map(r => renderMealCard(r)).join("")}</div>`;
 };
 
 function renderSideCard(r, isSelected, tagText = "") {
@@ -729,6 +784,10 @@ function renderQuantityStep(body, footer) {
     dayCount === origSched.length &&
     origSched.every(d => pickerCtx.selectedDays.includes(d));
   const isEditingExisting = !pickerCtx.quickAdd && Boolean(pickerCtx.existingRecipeId);
+  const origMap = pickerCtx.originalByDay || {};
+  const daysToRemoveCount = isEditingExisting
+    ? ((pickerCtx.selectedDays || []).filter(d => Boolean(origMap[d])).length || 1)
+    : 0;
 
   body.innerHTML = `
     <div class="cfa-selected-banner">
@@ -840,6 +899,13 @@ function renderQuantityStep(body, footer) {
         }).join("")}
       </div>
     </div>
+
+    ${isEditingExisting ? `
+      <button type="button" class="cfa-remove-btn" onclick="clearPickerSlot()">
+        <span>Remove Meal</span>
+        ${daysToRemoveCount > 1 ? `<span class="cfa-remove-pill num">${daysToRemoveCount} days</span>` : ""}
+      </button>
+    ` : ""}
   `;
 
   footer.classList.remove("hidden");

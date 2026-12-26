@@ -1,11 +1,52 @@
+import { DAY_NAMES } from "./config.js";
 import { esc, toast } from "./utils.js";
-import { getWeekDates } from "./dates.js";
-import { app, persist } from "./state.js";
-import { displayPersonName, fitDayForPerson } from "./calendar.js";
+import { getActiveSessionDates, app, persist } from "./state.js";
+import { TEMPLATE_SLOTS, normalizeAutofillRules, normalizePersonTemplate } from "./models.js";
+import { balancePortionsForDates, displayPersonName } from "./calendar.js";
 
 /* =====================================================================
-   PROFILE & TARGETS
+   PROFILE, WEEKLY TEMPLATES, MACRO PRIORITY & AUTOFILL BATCHING RULES
    ===================================================================== */
+const DAY_SHORT_LABELS = ["M", "T", "W", "T", "F", "S", "S"];
+const SLOT_SHORT = { Breakfast: "Brkfst", Lunch: "Lunch", Dinner: "Dinner", Snack: "Snack" };
+
+function summarizePersonTemplate(tpl) {
+  const activeIndices = [];
+  let totalMeals = 0;
+  for (let d = 0; d < 7; d++) {
+    const day = tpl.days[d];
+    if (day?.enabled) {
+      activeIndices.push(d);
+      TEMPLATE_SLOTS.forEach(s => { totalMeals += Number(day.slots?.[s]) || 0; });
+    }
+  }
+  if (!activeIndices.length) return "No days active";
+  const isConsecutive = activeIndices.every((v, i) => i === 0 || v === activeIndices[i - 1] + 1);
+  const daysStr = isConsecutive && activeIndices.length > 1
+    ? `${DAY_NAMES[activeIndices[0]].slice(0, 3)}–${DAY_NAMES[activeIndices[activeIndices.length - 1]].slice(0, 3)}`
+    : activeIndices.map(i => DAY_NAMES[i].slice(0, 3)).join(", ");
+  return `${daysStr} • ${totalMeals} meal${totalMeals === 1 ? "" : "s"}/wk`;
+}
+
+function getConsensusSlotCount(tpl, slot) {
+  const vals = [];
+  for (let d = 0; d < 7; d++) {
+    if (tpl.days[d]?.enabled) vals.push(Number(tpl.days[d].slots?.[slot]) || 0);
+  }
+  if (!vals.length) return 0;
+  const first = vals[0];
+  return vals.every(v => v === first) ? first : "mixed";
+}
+
+function isPresetMatch(tpl, preset) {
+  const want = preset === "mon_thu" ? [0, 1, 2, 3]
+    : (preset === "mon_fri" ? [0, 1, 2, 3, 4] : [0, 1, 2, 3, 4, 5, 6]);
+  for (let d = 0; d < 7; d++) {
+    if (Boolean(tpl.days[d]?.enabled) !== want.includes(d)) return false;
+  }
+  return true;
+}
+
 export function renderProfiles() {
   const wrap = document.getElementById("profiles-grid");
   if (!wrap) return;
@@ -16,6 +57,11 @@ export function renderProfiles() {
     const pro = Math.max(0, Number(p.protein) || 0);
     const carb = Math.max(0, Number(p.carbs) || 0);
     const fat = Math.max(0, Number(p.fat) || 0);
+    const priority = p.macroPriority === "protein" ? "protein" : "calories";
+    const tpl = normalizePersonTemplate(p.template, k);
+    p.template = tpl;
+    const summaryText = summarizePersonTemplate(tpl);
+    const enabledDayIndices = [0, 1, 2, 3, 4, 5, 6].filter(d => tpl.days[d]?.enabled);
 
     return `
       <div class="person-card ${k}">
@@ -29,6 +75,91 @@ export function renderProfiles() {
           <div class="macro-cell"><label>Protein (g)</label><input type="number" min="0" step="1" value="${pro}" onchange="setPersonField('${k}','protein',Math.max(0,Number(this.value)||0))" /></div>
           <div class="macro-cell"><label>Carbs (g)</label><input type="number" min="0" step="1" value="${carb}" onchange="setPersonField('${k}','carbs',Math.max(0,Number(this.value)||0))" /></div>
           <div class="macro-cell"><label>Fat (g)</label><input type="number" min="0" step="1" value="${fat}" onchange="setPersonField('${k}','fat',Math.max(0,Number(this.value)||0))" /></div>
+        </div>
+
+        <!-- Macro Priority Toggle -->
+        <div class="priority-box">
+          <div class="priority-head">
+            <span class="priority-lbl">Balance &amp; Autofill Priority</span>
+            <span class="priority-tag ${priority}">${priority === "protein" ? "Protein First" : "Calories First"}</span>
+          </div>
+          <div class="ios-segmented">
+            <button type="button" class="ios-seg-btn ${priority === "calories" ? "active" : ""}" data-prio="calories" onclick="setPersonField('${k}','macroPriority','calories')">Prioritize Calories</button>
+            <button type="button" class="ios-seg-btn ${priority === "protein" ? "active" : ""}" data-prio="protein" onclick="setPersonField('${k}','macroPriority','protein')">Prioritize Protein</button>
+          </div>
+        </div>
+
+        <!-- Weekly Meal Template -->
+        <div class="tpl-section">
+          <div class="tpl-head">
+            <div class="tpl-title">Weekly Meal Template</div>
+            <span class="tpl-summary-pill num">${esc(summaryText)}</span>
+          </div>
+
+          <div class="tpl-presets">
+            <button type="button" class="tpl-preset-btn ${isPresetMatch(tpl, "mon_thu") ? "active" : ""}" onclick="applyPersonDayPreset('${k}','mon_thu')">Mon–Thu</button>
+            <button type="button" class="tpl-preset-btn ${isPresetMatch(tpl, "mon_fri") ? "active" : ""}" onclick="applyPersonDayPreset('${k}','mon_fri')">Mon–Fri</button>
+            <button type="button" class="tpl-preset-btn ${isPresetMatch(tpl, "all") ? "active" : ""}" onclick="applyPersonDayPreset('${k}','all')">Every Day</button>
+          </div>
+
+          <div class="tpl-dow-row" role="group" aria-label="Prep days for ${esc(displayPersonName(k))}">
+            ${DAY_SHORT_LABELS.map((lbl, dIdx) => {
+              const on = Boolean(tpl.days[dIdx]?.enabled);
+              return `<button type="button" class="tpl-dow-pill ${on ? "active" : ""}" title="${DAY_NAMES[dIdx]}" onclick="togglePersonTemplateDay('${k}', ${dIdx})">${lbl}</button>`;
+            }).join("")}
+          </div>
+
+          <div class="tpl-slots-bar">
+            ${TEMPLATE_SLOTS.map(slot => {
+              const val = getConsensusSlotCount(tpl, slot);
+              const isOn = val === "mixed" || val > 0;
+              if (slot === "Snack") {
+                const countLabel = val === "mixed" ? "Mix" : (val === 0 ? "Off" : `${val}×`);
+                return `
+                  <div class="tpl-slot-stepper ${isOn ? "active" : ""}">
+                    <span class="tpl-slot-name">Snack</span>
+                    <div class="tpl-slot-step-btns num">
+                      <button type="button" onclick="stepPersonTemplateSlotAll('${k}','Snack',-1)" aria-label="Decrease snacks">−</button>
+                      <span>${countLabel}</span>
+                      <button type="button" onclick="stepPersonTemplateSlotAll('${k}','Snack',1)" aria-label="Increase snacks">+</button>
+                    </div>
+                  </div>
+                `;
+              }
+              const badge = val === "mixed" ? "Mix" : (val > 0 ? "On" : "Off");
+              return `
+                <button type="button" class="tpl-slot-toggle ${isOn ? "active" : ""}" onclick="togglePersonTemplateSlotAll('${k}','${slot}')">
+                  <span class="tpl-slot-name">${SLOT_SHORT[slot]}</span>
+                  <span class="tpl-slot-state">${badge}</span>
+                </button>
+              `;
+            }).join("")}
+          </div>
+
+          ${enabledDayIndices.length ? `
+            <details class="estimator-details tpl-perday-details">
+              <summary class="estimator-summary">Customize by day (${enabledDayIndices.length} active)</summary>
+              <div class="tpl-perday-list">
+                ${enabledDayIndices.map(dIdx => {
+                  const slots = tpl.days[dIdx].slots;
+                  return `
+                    <div class="tpl-perday-row">
+                      <span class="tpl-perday-day">${DAY_NAMES[dIdx].slice(0, 3)}</span>
+                      <div class="tpl-perday-chips">
+                        ${TEMPLATE_SLOTS.map(slot => {
+                          const cnt = Number(slots?.[slot]) || 0;
+                          const label = slot === "Snack"
+                            ? (cnt > 0 ? `Snack ×${cnt}` : "Snack")
+                            : SLOT_SHORT[slot];
+                          return `<button type="button" class="tpl-day-chip ${cnt > 0 ? "active" : ""} ${slot}" onclick="cyclePersonTemplateDaySlot('${k}', ${dIdx}, '${slot}')">${label}</button>`;
+                        }).join("")}
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </details>
+          ` : ""}
         </div>
 
         <!-- Collapsible Quick Target Estimator -->
@@ -70,13 +201,155 @@ export function renderProfiles() {
       </div>
     `;
   }).join("");
+
+  renderAutofillRulesCard();
+}
+
+function renderAutofillRulesCard() {
+  const wrap = document.getElementById("autofill-rules-card");
+  if (!wrap) return;
+  const rules = normalizeAutofillRules(app.autofillRules);
+  app.autofillRules = rules;
+
+  const modeValue = (r) => {
+    if (r.mode === "same_all_week") return "same_all_week";
+    if (r.mode === "no_repeats" || r.maxRepeats <= 1) return "no_repeats";
+    return `repeat_${r.maxRepeats}`;
+  };
+
+  wrap.innerHTML = `
+    <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+      <div>
+        <h3 style="margin:0; font-size:17px; font-weight:800;">Autofill &amp; Batching Rules</h3>
+        <p style="margin:3px 0 0; font-size:13px; color:var(--text-muted);">
+          Control how often recipes repeat each week for easier batch cooking, and whether meals are shared between ${esc(displayPersonName("p1"))} &amp; ${esc(displayPersonName("p2"))}.
+        </p>
+      </div>
+    </div>
+
+    <div class="rules-list">
+      ${TEMPLATE_SLOTS.map(slot => {
+        const r = rules[slot];
+        const curVal = modeValue(r);
+        return `
+          <div class="rule-row">
+            <div class="rule-slot-col">
+              <span class="slot-tag ${slot}">${SLOT_SHORT[slot]}</span>
+              <span class="rule-slot-name">${slot}</span>
+            </div>
+            <div class="rule-controls">
+              <select class="control rule-select" aria-label="${slot} repeat rule" onchange="setAutofillRuleRepeat('${slot}', this.value)">
+                <option value="same_all_week" ${curVal === "same_all_week" ? "selected" : ""}>Same all week</option>
+                <option value="repeat_2" ${curVal === "repeat_2" ? "selected" : ""}>Repeat 2× max</option>
+                <option value="repeat_3" ${curVal === "repeat_3" ? "selected" : ""}>Repeat 3× max</option>
+                <option value="repeat_4" ${curVal === "repeat_4" ? "selected" : ""}>Repeat 4× max</option>
+                <option value="no_repeats" ${curVal === "no_repeats" ? "selected" : ""}>Different daily (1×)</option>
+              </select>
+              <button type="button" class="rule-share-btn ${r.shared ? "is-shared" : ""}" onclick="toggleAutofillRuleShared('${slot}')" title="Toggle shared vs individual recipes">
+                ${r.shared
+                  ? `<span class="p-dot p1"></span><span class="p-dot p2"></span><span>Shared</span>`
+                  : `<span>Individual</span>`}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
 }
 
 window.setPersonField = function(k, field, val) {
   app.people[k][field] = val;
-  if (app.autoFit) getWeekDates(app.activeWeekStart).forEach(iso => fitDayForPerson(iso, k));
+  if (app.autoFit) balancePortionsForDates(getActiveSessionDates());
   persist();
   renderProfiles();
+};
+
+window.applyPersonDayPreset = function(k, preset) {
+  const tpl = normalizePersonTemplate(app.people[k]?.template, k);
+  const want = preset === "mon_thu" ? [0, 1, 2, 3]
+    : (preset === "mon_fri" ? [0, 1, 2, 3, 4] : [0, 1, 2, 3, 4, 5, 6]);
+  for (let d = 0; d < 7; d++) {
+    tpl.days[d].enabled = want.includes(d);
+  }
+  app.people[k].template = tpl;
+  persist();
+  renderProfiles();
+};
+
+window.togglePersonTemplateDay = function(k, dIdx) {
+  const tpl = normalizePersonTemplate(app.people[k]?.template, k);
+  if (!tpl.days[dIdx]) return;
+  tpl.days[dIdx].enabled = !tpl.days[dIdx].enabled;
+  app.people[k].template = tpl;
+  persist();
+  renderProfiles();
+};
+
+window.togglePersonTemplateSlotAll = function(k, slot) {
+  const tpl = normalizePersonTemplate(app.people[k]?.template, k);
+  const cur = getConsensusSlotCount(tpl, slot);
+  const nextVal = (cur === "mixed" || cur > 0) ? 0 : 1;
+  for (let d = 0; d < 7; d++) {
+    if (tpl.days[d]?.enabled) tpl.days[d].slots[slot] = nextVal;
+  }
+  app.people[k].template = tpl;
+  persist();
+  renderProfiles();
+};
+
+window.stepPersonTemplateSlotAll = function(k, slot, delta) {
+  const tpl = normalizePersonTemplate(app.people[k]?.template, k);
+  const cur = getConsensusSlotCount(tpl, slot);
+  const base = cur === "mixed" ? 1 : cur;
+  const maxVal = slot === "Snack" ? 3 : 1;
+  const nextVal = Math.max(0, Math.min(maxVal, base + delta));
+  for (let d = 0; d < 7; d++) {
+    if (tpl.days[d]?.enabled) tpl.days[d].slots[slot] = nextVal;
+  }
+  app.people[k].template = tpl;
+  persist();
+  renderProfiles();
+};
+
+window.cyclePersonTemplateDaySlot = function(k, dIdx, slot) {
+  const tpl = normalizePersonTemplate(app.people[k]?.template, k);
+  const day = tpl.days[dIdx];
+  if (!day) return;
+  const cur = Number(day.slots?.[slot]) || 0;
+  const maxVal = slot === "Snack" ? 3 : 1;
+  day.slots[slot] = cur >= maxVal ? 0 : cur + 1;
+  app.people[k].template = tpl;
+  persist();
+  renderProfiles();
+};
+
+window.setAutofillRuleRepeat = function(slot, val) {
+  const rules = normalizeAutofillRules(app.autofillRules);
+  if (!rules[slot]) return;
+  if (val === "same_all_week") {
+    rules[slot].mode = "same_all_week";
+    rules[slot].maxRepeats = 7;
+  } else if (val === "no_repeats") {
+    rules[slot].mode = "no_repeats";
+    rules[slot].maxRepeats = 1;
+  } else if (val.startsWith("repeat_")) {
+    const n = Math.max(1, Math.min(7, Number(val.replace("repeat_", "")) || 2));
+    rules[slot].mode = "repeat_n";
+    rules[slot].maxRepeats = n;
+  }
+  app.autofillRules = rules;
+  persist();
+  renderAutofillRulesCard();
+};
+
+window.toggleAutofillRuleShared = function(slot) {
+  const rules = normalizeAutofillRules(app.autofillRules);
+  if (!rules[slot]) return;
+  rules[slot].shared = !rules[slot].shared;
+  app.autofillRules = rules;
+  persist();
+  renderAutofillRulesCard();
 };
 
 window.calcPersonMacros = function(k) {
@@ -92,7 +365,7 @@ window.calcPersonMacros = function(k) {
   p.protein = Math.round((cal * 0.35) / 4);
   p.carbs = Math.round((cal * 0.40) / 4);
   p.fat = Math.round((cal * 0.25) / 9);
-  if (app.autoFit) getWeekDates(app.activeWeekStart).forEach(iso => fitDayForPerson(iso, k));
+  if (app.autoFit) balancePortionsForDates(getActiveSessionDates());
   persist();
   renderProfiles();
   toast(`Updated ${displayPersonName(k)} targets`);

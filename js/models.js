@@ -50,13 +50,96 @@ function normalizeSidesList(rawSides) {
   }));
 }
 
+export const TEMPLATE_SLOTS = ["Breakfast", "Lunch", "Dinner", "Snack"];
+
+export function defaultPersonTemplate(pk = "p1") {
+  // Default: Mon-Thu enabled (matching typical 4-day meal prep), Fri-Sun off
+  const days = {};
+  for (let d = 0; d < 7; d++) {
+    const enabled = d < 4;
+    days[d] = {
+      enabled,
+      slots: {
+        Breakfast: pk === "p1" ? 0 : 1,
+        Lunch: 1,
+        Dinner: 1,
+        Snack: pk === "p1" ? 0 : 1
+      }
+    };
+  }
+  return { days };
+}
+
+export function normalizePersonTemplate(raw, pk = "p1") {
+  const def = defaultPersonTemplate(pk);
+  const srcDays = (raw && typeof raw === "object" && raw.days && typeof raw.days === "object")
+    ? raw.days
+    : (raw && typeof raw === "object" ? raw : null);
+  if (!srcDays) return def;
+  const days = {};
+  for (let d = 0; d < 7; d++) {
+    const rawDay = srcDays[d] ?? srcDays[String(d)];
+    if (!rawDay || typeof rawDay !== "object") {
+      days[d] = def.days[d];
+      continue;
+    }
+    const rawSlots = (rawDay.slots && typeof rawDay.slots === "object") ? rawDay.slots : rawDay;
+    const clamp = (val, max, fallback) => {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return fallback;
+      return Math.max(0, Math.min(max, Math.round(n)));
+    };
+    days[d] = {
+      enabled: typeof rawDay.enabled === "boolean" ? rawDay.enabled : def.days[d].enabled,
+      slots: {
+        Breakfast: clamp(rawSlots.Breakfast, 1, def.days[d].slots.Breakfast),
+        Lunch: clamp(rawSlots.Lunch, 1, def.days[d].slots.Lunch),
+        Dinner: clamp(rawSlots.Dinner, 1, def.days[d].slots.Dinner),
+        Snack: clamp(rawSlots.Snack, 3, def.days[d].slots.Snack)
+      }
+    };
+  }
+  return { days };
+}
+
+export function defaultAutofillRules() {
+  return {
+    Breakfast: { mode: "same_all_week", maxRepeats: 7, shared: false },
+    Lunch:     { mode: "repeat_n",      maxRepeats: 2, shared: true  },
+    Dinner:    { mode: "repeat_n",      maxRepeats: 2, shared: true  },
+    Snack:     { mode: "same_all_week", maxRepeats: 7, shared: false }
+  };
+}
+
+export function normalizeAutofillRules(raw) {
+  const def = defaultAutofillRules();
+  if (!raw || typeof raw !== "object") return def;
+  const out = {};
+  TEMPLATE_SLOTS.forEach(slot => {
+    const r = (raw[slot] && typeof raw[slot] === "object") ? raw[slot] : {};
+    const validModes = ["same_all_week", "repeat_n", "no_repeats"];
+    const mode = validModes.includes(r.mode) ? r.mode : def[slot].mode;
+    const parsedMax = Number(r.maxRepeats);
+    const maxRepeats = mode === "same_all_week"
+      ? 7
+      : (mode === "no_repeats" ? 1 : (Number.isFinite(parsedMax) ? Math.max(1, Math.min(7, Math.round(parsedMax))) : def[slot].maxRepeats));
+    out[slot] = {
+      mode,
+      maxRepeats,
+      shared: typeof r.shared === "boolean" ? r.shared : def[slot].shared
+    };
+  });
+  return out;
+}
+
 function normalizePersonSlotEntries(raw, multi) {
   if (multi) {
     const arr = Array.isArray(raw) ? raw : (raw ? [raw] : []);
     const valid = arr.filter(x => x && typeof x === "object" && x.recipeId).map(x => ({
       recipeId: String(x.recipeId),
       portions: (Number(x.portions) > 0) ? Number(x.portions) : 1,
-      sides: normalizeSidesList(x.sides)
+      sides: normalizeSidesList(x.sides),
+      locked: Boolean(x.locked)
     }));
     return valid.length ? valid : [null];
   }
@@ -65,14 +148,16 @@ function normalizePersonSlotEntries(raw, multi) {
     return first ? {
       recipeId: String(first.recipeId),
       portions: (Number(first.portions) > 0) ? Number(first.portions) : 1,
-      sides: normalizeSidesList(first.sides)
+      sides: normalizeSidesList(first.sides),
+      locked: Boolean(first.locked)
     } : null;
   }
   if (raw && typeof raw === "object" && raw.recipeId) {
     return {
       recipeId: String(raw.recipeId),
       portions: (Number(raw.portions) > 0) ? Number(raw.portions) : 1,
-      sides: normalizeSidesList(raw.sides)
+      sides: normalizeSidesList(raw.sides),
+      locked: Boolean(raw.locked)
     };
   }
   return null;
@@ -358,6 +443,126 @@ export function sampleRecipes() {
         { id: "stg_1", station: "cut", instruction: "Core and slice apples just before packing.", durationMin: 4, dependsOn: [], ingredientIds: ["ing_1"] }
       ],
       steps: "1. Portion cottage cheese into snack cups.\n2. Core and slice apples just before packing."
+    }),
+    hydrateRecipe({
+      id: "r_egg_bites",
+      name: "Turkey Sausage & Egg White Muffins",
+      category: "Breakfast",
+      eatenBy: "both",
+      suggestedSideIds: [],
+      servings: 4,
+      imageUrl: "https://images.unsplash.com/photo-1525351484163-7529414344d8?auto=format&fit=crop&w=900&q=80",
+      sourceUrl: "",
+      ingredients: [
+        { id: "ing_0", name: "Liquid Egg Whites", qty: 32, unit: "oz", aisle: "Dairy & Eggs", calories: 480, protein: 104, carbs: 8, fat: 0 },
+        { id: "ing_1", name: "Turkey Breakfast Sausage", qty: 12, unit: "oz", aisle: "Meat & Poultry", calories: 540, protein: 68, carbs: 4, fat: 26 },
+        { id: "ing_2", name: "Cheddar Cheese (reduced fat)", qty: 4, unit: "oz", aisle: "Dairy & Eggs", calories: 320, protein: 28, carbs: 4, fat: 20 }
+      ],
+      stages: [
+        { id: "stg_0", station: "stove", instruction: "Brown turkey sausage in a skillet.", durationMin: 8, dependsOn: [], ingredientIds: ["ing_1"] },
+        { id: "stg_1", station: "oven", instruction: "Pour egg whites, sausage, and cheese into muffin tin and bake at 375°F.", durationMin: 20, dependsOn: ["stg_0"], ingredientIds: ["ing_0", "ing_1", "ing_2"] }
+      ],
+      steps: "1. Brown turkey sausage.\n2. Divide into greased muffin tin with egg whites and cheddar.\n3. Bake at 375°F for 20 minutes."
+    }),
+    hydrateRecipe({
+      id: "r_salmon_bites",
+      name: "Honey Garlic Salmon Rice Bowls",
+      category: "Lunch",
+      eatenBy: "both",
+      suggestedSideIds: ["r_roasted_broccoli"],
+      servings: 4,
+      imageUrl: "https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=900&q=80",
+      sourceUrl: "",
+      ingredients: [
+        { id: "ing_0", name: "Atlantic Salmon Fillet", qty: 24, unit: "oz", aisle: "Meat & Poultry", calories: 1380, protein: 136, carbs: 0, fat: 88 },
+        { id: "ing_1", name: "White Rice (dry)", qty: 260, unit: "g", aisle: "Pantry & Grains", calories: 950, protein: 18, carbs: 208, fat: 2 },
+        { id: "ing_2", name: "Honey & Soy Glaze", qty: 4, unit: "tbsp", aisle: "Sauces & Spices", calories: 160, protein: 2, carbs: 38, fat: 0 }
+      ],
+      stages: [
+        { id: "stg_0", station: "stove", instruction: "Cook white rice until fluffy.", durationMin: 18, dependsOn: [], ingredientIds: ["ing_1"] },
+        { id: "stg_1", station: "oven", instruction: "Cube salmon, toss with glaze, and roast at 400°F.", durationMin: 14, dependsOn: [], ingredientIds: ["ing_0", "ing_2"] }
+      ],
+      steps: "1. Simmer rice.\n2. Cube salmon, glaze, and roast at 400°F for 12–14 min.\n3. Portion into 4 containers."
+    }),
+    hydrateRecipe({
+      id: "r_teriyaki_chicken",
+      name: "Teriyaki Chicken & Edamame Bowls",
+      category: "Lunch",
+      eatenBy: "both",
+      suggestedSideIds: [],
+      servings: 4,
+      imageUrl: "https://images.unsplash.com/photo-1512058564366-18510be2db19?auto=format&fit=crop&w=900&q=80",
+      sourceUrl: "",
+      ingredients: [
+        { id: "ing_0", name: "Chicken Thighs (boneless)", qty: 28, unit: "oz", aisle: "Meat & Poultry", calories: 1120, protein: 168, carbs: 0, fat: 48 },
+        { id: "ing_1", name: "Jasmine Rice (dry)", qty: 280, unit: "g", aisle: "Pantry & Grains", calories: 1020, protein: 20, carbs: 224, fat: 2 },
+        { id: "ing_2", name: "Shelled Edamame", qty: 8, unit: "oz", aisle: "Frozen", calories: 280, protein: 26, carbs: 22, fat: 12 }
+      ],
+      stages: [
+        { id: "stg_0", station: "stove", instruction: "Sear chicken thighs and toss with light teriyaki glaze.", durationMin: 15, dependsOn: [], ingredientIds: ["ing_0"] },
+        { id: "stg_1", station: "stove", instruction: "Simmer jasmine rice and steam edamame.", durationMin: 18, dependsOn: [], ingredientIds: ["ing_1", "ing_2"] }
+      ],
+      steps: "1. Cook rice and steam edamame.\n2. Sear chicken thighs until cooked through.\n3. Assemble 4 bowls."
+    }),
+    hydrateRecipe({
+      id: "r_marsala_orzo",
+      name: "Chicken Marsala & Orzo",
+      category: "Dinner",
+      eatenBy: "both",
+      suggestedSideIds: ["r_roasted_broccoli"],
+      servings: 4,
+      imageUrl: "https://images.unsplash.com/photo-1555949258-eb67b1ef0ceb?auto=format&fit=crop&w=900&q=80",
+      sourceUrl: "",
+      ingredients: [
+        { id: "ing_0", name: "Chicken Breast", qty: 32, unit: "oz", aisle: "Meat & Poultry", calories: 1040, protein: 192, carbs: 0, fat: 22 },
+        { id: "ing_1", name: "Orzo Pasta (dry)", qty: 280, unit: "g", aisle: "Pantry & Grains", calories: 1000, protein: 35, carbs: 205, fat: 4 },
+        { id: "ing_2", name: "Cremini Mushrooms", qty: 12, unit: "oz", aisle: "Produce", calories: 75, protein: 10, carbs: 11, fat: 1 },
+        { id: "ing_3", name: "Light Cream Sauce", qty: 1, unit: "cup", aisle: "Dairy & Eggs", calories: 220, protein: 8, carbs: 14, fat: 14 }
+      ],
+      stages: [
+        { id: "stg_0", station: "stove", instruction: "Sear chicken and sauté mushrooms until golden.", durationMin: 14, dependsOn: [], ingredientIds: ["ing_0", "ing_2"] },
+        { id: "stg_1", station: "stove", instruction: "Simmer orzo in broth and stir in light cream sauce.", durationMin: 12, dependsOn: ["stg_0"], ingredientIds: ["ing_1", "ing_3"] }
+      ],
+      steps: "1. Sear diced chicken and mushrooms.\n2. Simmer orzo until al dente and stir in sauce.\n3. Portion into 4 containers."
+    }),
+    hydrateRecipe({
+      id: "r_beef_taco_bowls",
+      name: "Lean Beef Fajita Taco Bowls",
+      category: "Dinner",
+      eatenBy: "both",
+      suggestedSideIds: [],
+      servings: 4,
+      imageUrl: "https://images.unsplash.com/photo-1565299585323-38d6b0865b47?auto=format&fit=crop&w=900&q=80",
+      sourceUrl: "",
+      ingredients: [
+        { id: "ing_0", name: "Lean Ground Beef (93/7)", qty: 28, unit: "oz", aisle: "Meat & Poultry", calories: 1190, protein: 168, carbs: 0, fat: 56 },
+        { id: "ing_1", name: "Brown Rice (dry)", qty: 260, unit: "g", aisle: "Pantry & Grains", calories: 960, protein: 20, carbs: 200, fat: 8 },
+        { id: "ing_2", name: "Bell Peppers & Onions", qty: 16, unit: "oz", aisle: "Produce", calories: 140, protein: 4, carbs: 32, fat: 1 }
+      ],
+      stages: [
+        { id: "stg_0", station: "stove", instruction: "Brown ground beef with taco seasoning.", durationMin: 10, dependsOn: [], ingredientIds: ["ing_0"] },
+        { id: "stg_1", station: "stove", instruction: "Sauté sliced peppers and onions; cook brown rice.", durationMin: 22, dependsOn: [], ingredientIds: ["ing_1", "ing_2"] }
+      ],
+      steps: "1. Cook brown rice.\n2. Brown beef with taco spices.\n3. Sauté peppers and onions and divide into 4 bowls."
+    }),
+    hydrateRecipe({
+      id: "r_mango_chia",
+      name: "Mango Protein Chia Pudding",
+      category: "Snack",
+      eatenBy: "both",
+      suggestedSideIds: [],
+      servings: 4,
+      imageUrl: "https://images.unsplash.com/photo-1546548970-71785318a17b?auto=format&fit=crop&w=900&q=80",
+      sourceUrl: "",
+      ingredients: [
+        { id: "ing_0", name: "Vanilla Whey Protein", qty: 4, unit: "servings", aisle: "Pantry & Grains", calories: 480, protein: 96, carbs: 12, fat: 6 },
+        { id: "ing_1", name: "Chia Seeds", qty: 8, unit: "tbsp", aisle: "Pantry & Grains", calories: 480, protein: 16, carbs: 40, fat: 28 },
+        { id: "ing_2", name: "Diced Mango", qty: 12, unit: "oz", aisle: "Produce", calories: 204, protein: 3, carbs: 51, fat: 1 }
+      ],
+      stages: [
+        { id: "stg_0", station: "mix", instruction: "Whisk protein powder, chia seeds, and almond milk; chill overnight and top with mango.", durationMin: 5, dependsOn: [], ingredientIds: ["ing_0", "ing_1", "ing_2"] }
+      ],
+      steps: "1. Whisk whey, chia seeds, and 2 cups almond milk.\n2. Portion into 4 jars and top with diced mango."
     })
   ];
 }

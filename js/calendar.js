@@ -1,5 +1,5 @@
 import { DAY_NAMES, MEAL_SLOTS, SLOT_CALORIE_WEIGHTS } from "./config.js";
-import { closeSheet, confirmAction, esc, openSheet, setPersonNameResolver, toast } from "./utils.js";
+import { closeSheet, confirmAction, esc, openSheet, renderMiniMacroBarHtml, setPersonNameResolver, toast } from "./utils.js";
 import { addDaysIso, addMonthsYm, currentMondayIso, formatHumanDate, formatMonthLabel, formatSessionDurationBadge, formatSessionRange, getDowIndex, getMondayIso, getSessionDates, getWeekDates, parseIsoDate, toYearMonth, todayIso } from "./dates.js";
 import { emptyDayRecord, getPersonSlotList, hydrateRecipe, isMultiSlot } from "./models.js";
 import { app, createSessionRecord, getActiveSession, getActiveSessionDates, persist } from "./state.js";
@@ -83,11 +83,29 @@ function formatPortionShort(val) {
 /* =====================================================================
    SESSION BAR & CALORIE SUMMARY
    ===================================================================== */
+function countLockedInSession(dates) {
+  let count = 0;
+  dates.forEach(iso => {
+    const rec = app.days?.[iso];
+    if (!rec) return;
+    MEAL_SLOTS.forEach(s => {
+      ["p1", "p2"].forEach(pk => {
+        getPersonSlotList(rec[s], pk, s).forEach(e => {
+          if (e?.recipeId && e.locked) count++;
+        });
+      });
+    });
+  });
+  return count;
+}
+
 function renderSessionBar() {
   const wrap = document.getElementById("session-bar");
   if (!wrap) return;
   const session = getActiveSession();
+  const dates = getActiveSessionDates();
   const rangeLabel = formatSessionRange(session.startDate, session.endDate, true);
+  const lockedCount = countLockedInSession(dates);
 
   wrap.innerHTML = `
     <div class="plan-action-strip">
@@ -95,7 +113,9 @@ function renderSessionBar() {
         <span class="plan-action-range num">${esc(rangeLabel)}</span>
       </div>
       <div class="session-bar-actions">
-        <button type="button" class="btn btn-xs btn-tint-indigo btn-pill" onclick="balanceWeekPortions()">Balance</button>
+        <button type="button" class="btn btn-xs btn-blue btn-pill" onclick="autofillActiveSession()" title="Fill unlocked slots using your weekly templates & batching rules">✦ Autofill</button>
+        <button type="button" class="btn btn-xs btn-tint-indigo btn-pill" onclick="balanceWeekPortions()" title="Scale portions to match each person's calorie or protein priority">Balance</button>
+        ${lockedCount > 0 ? `<button type="button" class="btn btn-xs btn-ghost-pill" onclick="unlockAllSessionMeals()" title="Unlock all locked meals in this plan">🔓 Unlock (${lockedCount})</button>` : ""}
         <button type="button" class="btn btn-xs btn-tint-blue btn-pill" onclick="openNewSessionModal()">+ New Plan</button>
       </div>
     </div>
@@ -205,6 +225,26 @@ function renderCalorieSummary() {
 /* =====================================================================
    QUICK LIST VIEW (CLEAN DAY-BY-DAY MEAL & CALORIE BREAKDOWN)
    ===================================================================== */
+function baseMacrosForEntryWithSides(entry) {
+  if (!entry?.recipeId) return { calories: 0, protein: 0, carbs: 0, fat: 0 };
+  const m = macrosForPortions(entry.recipeId, 1);
+  (entry.sides || []).forEach(side => {
+    if (side?.recipeId) {
+      const sm = macrosForPortions(side.recipeId, 1);
+      m.calories += sm.calories;
+      m.protein += sm.protein;
+      m.carbs += sm.carbs;
+      m.fat += sm.fat;
+    }
+  });
+  return {
+    calories: Math.round(m.calories),
+    protein: Math.round(m.protein),
+    carbs: Math.round(m.carbs),
+    fat: Math.round(m.fat)
+  };
+}
+
 function buildDayMealRows(iso) {
   const rec = app.days?.[iso] || {};
   const rows = [];
@@ -220,6 +260,7 @@ function buildDayMealRows(iso) {
       const matchP2 = p2List.find(({ e: e2, idx: idx2 }) =>
         !usedP2.has(idx2) && e2.recipeId === e1.recipeId && (e2.sides || []).map(s => s.recipeId).sort().join(",") === sideIds1
       );
+      const baseMacros = baseMacrosForEntryWithSides(e1);
 
       if (matchP2) {
         usedP2.add(matchP2.idx);
@@ -230,15 +271,18 @@ function buildDayMealRows(iso) {
           .filter(Boolean);
         rows.push({
           slot,
+          recipeId: e1.recipeId,
+          locked: Boolean(e1.locked && matchP2.e.locked),
           items: [
             { pk: "p1", idx: idx1 },
             { pk: "p2", idx: matchP2.idx }
           ],
           name: r1.name,
           sideNames,
+          baseMacros,
           tags: [
-            { pk: "p1", portions: e1.portions ?? 1, cal: Math.round(m1.calories) },
-            { pk: "p2", portions: matchP2.e.portions ?? 1, cal: Math.round(m2.calories) }
+            { pk: "p1", portions: e1.portions ?? 1, cal: Math.round(m1.calories), pro: Math.round(m1.protein) },
+            { pk: "p2", portions: matchP2.e.portions ?? 1, cal: Math.round(m2.calories), pro: Math.round(m2.protein) }
           ]
         });
       } else {
@@ -248,10 +292,13 @@ function buildDayMealRows(iso) {
           .filter(Boolean);
         rows.push({
           slot,
+          recipeId: e1.recipeId,
+          locked: Boolean(e1.locked),
           items: [{ pk: "p1", idx: idx1 }],
           name: r1.name,
           sideNames,
-          tags: [{ pk: "p1", portions: e1.portions ?? 1, cal: Math.round(m1.calories) }]
+          baseMacros,
+          tags: [{ pk: "p1", portions: e1.portions ?? 1, cal: Math.round(m1.calories), pro: Math.round(m1.protein) }]
         });
       }
     });
@@ -260,15 +307,19 @@ function buildDayMealRows(iso) {
       if (usedP2.has(idx2)) return;
       const r2 = hydrateRecipe(app.recipes.find(x => x && x.id === e2.recipeId) || {});
       const m2 = macrosForEntryWithSides(e2);
+      const baseMacros = baseMacrosForEntryWithSides(e2);
       const sideNames = (e2.sides || [])
         .map(s => app.recipes.find(x => x && x.id === s.recipeId)?.name)
         .filter(Boolean);
       rows.push({
         slot,
+        recipeId: e2.recipeId,
+        locked: Boolean(e2.locked),
         items: [{ pk: "p2", idx: idx2 }],
         name: r2.name,
         sideNames,
-        tags: [{ pk: "p2", portions: e2.portions ?? 1, cal: Math.round(m2.calories) }]
+        baseMacros,
+        tags: [{ pk: "p2", portions: e2.portions ?? 1, cal: Math.round(m2.calories), pro: Math.round(m2.protein) }]
       });
     });
   });
@@ -320,22 +371,45 @@ function renderSessionListView() {
             <div class="session-day-meals">
               ${rows.map(row => {
                 const primary = row.items[0] || { pk: "p1", idx: 0 };
+                const itemsEnc = esc(JSON.stringify(row.items));
+                const p0 = formatPortionShort(row.tags[0].portions);
+                const p1 = row.tags.length === 2 ? formatPortionShort(row.tags[1].portions) : null;
+                const portionLabel = (p1 !== null && p1 !== p0) ? `${p0}/${p1} srv` : `${p0} srv`;
+                const lockIcon = row.locked
+                  ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4" fill="none"/></svg>`
+                  : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`;
                 return `
-                  <button type="button" class="session-meal-row" onclick="openMealPicker('${iso}', '${row.slot}', '${primary.pk}', ${primary.idx})">
-                    <div class="session-meal-left">
-                      <span class="slot-tag ${row.slot}">${row.slot === "Breakfast" ? "Brkfst" : row.slot}</span>
+                  <div class="session-meal-row ${row.locked ? "is-locked" : ""}">
+                    <button type="button" class="session-meal-main" onclick="openMealPicker('${iso}', '${row.slot}', '${primary.pk}', ${primary.idx})">
+                      <div class="session-meal-slot-col">
+                        <span class="slot-tag ${row.slot}">${row.slot === "Breakfast" ? "Brkfst" : row.slot}</span>
+                        <span class="session-meal-dots" aria-label="${row.tags.map(t => esc(displayPersonName(t.pk))).join(" & ")}">
+                          ${["p1", "p2"].map(pk => {
+                            const has = row.tags.some(t => t.pk === pk);
+                            return `<span class="p-dot ${has ? pk : "is-empty"}" title="${has ? esc(displayPersonName(pk)) : ""}"></span>`;
+                          }).join("")}
+                        </span>
+                      </div>
                       <div class="session-meal-info">
                         <span class="session-meal-name">${esc(row.name)}</span>
                         ${row.sideNames.length ? `<span class="session-meal-sides">+ ${esc(row.sideNames.join(", "))}</span>` : ""}
+                        <div class="cal-meal-macro-row num">
+                          <span class="cal-meal-pill cal">${row.baseMacros.calories} kcal</span>
+                          <span class="cal-meal-pill pro">${row.baseMacros.protein}g P</span>
+                          <span class="cal-meal-pill srv">${portionLabel}</span>
+                        </div>
+                        <div class="cal-meal-bar-wrap">
+                          ${renderMiniMacroBarHtml(row.baseMacros.protein, row.baseMacros.carbs, row.baseMacros.fat, "100%")}
+                        </div>
                       </div>
-                    </div>
+                    </button>
                     <div class="session-meal-right">
-                      <span class="session-meal-dots" aria-label="${row.tags.map(t => esc(displayPersonName(t.pk))).join(" & ")}">
-                        ${row.tags.map(t => `<span class="p-dot ${t.pk}"></span>`).join("")}
-                      </span>
+                      <button type="button" class="meal-row-icon-btn lock-btn ${row.locked ? "is-locked" : ""} no-print" onclick="toggleMealRowLock(event, '${iso}', '${row.slot}', ${itemsEnc})" title="${row.locked ? "Locked (kept during Autofill) — click to unlock" : "Lock meal so Autofill keeps it"}" aria-label="${row.locked ? "Unlock" : "Lock"} ${esc(row.name)}">
+                        ${lockIcon}
+                      </button>
                       <span class="session-meal-chevron" aria-hidden="true">›</span>
                     </div>
-                  </button>
+                  </div>
                 `;
               }).join("")}
             </div>
@@ -705,7 +779,10 @@ export function balancePortionsForDates(dates) {
     if (!dayRec) return;
 
     ["p1", "p2"].forEach(pk => {
-      const goal = Math.max(200, Number(app.people?.[pk]?.calories) || 2000);
+      const person = app.people?.[pk] || {};
+      const priority = person.macroPriority === "protein" ? "protein" : "calories";
+      const calGoal = Math.max(200, Number(person.calories) || 2000);
+      const proGoal = Math.max(30, Number(person.protein) || 140);
       const dayEntries = [];
       let totalW = 0;
 
@@ -726,9 +803,12 @@ export function balancePortionsForDates(dates) {
       if (!dayEntries.length || totalW <= 0) return;
 
       dayEntries.forEach(({ entry, mainR, w }) => {
-        const entryTargetCal = goal * (w / totalW);
+        const entryShare = w / totalW;
+        const entryTargetCal = calGoal * entryShare;
+        const entryTargetPro = proGoal * entryShare;
         const mainSrv = mainR.servings > 0 ? mainR.servings : 1;
         const mainCalPerSrv = mainR.totalCalories / mainSrv;
+        const mainProPerSrv = mainR.totalProtein / mainSrv;
 
         const validSides = (entry.sides || [])
           .map(side => ({ side, sideR: getHydrated(side?.recipeId) }))
@@ -738,32 +818,59 @@ export function balancePortionsForDates(dates) {
           const sSrv = sideR.servings > 0 ? sideR.servings : 1;
           return sideR.totalCalories / sSrv;
         });
+        const sidesProPerSrv = validSides.map(({ sideR }) => {
+          const sSrv = sideR.servings > 0 ? sideR.servings : 1;
+          return sideR.totalProtein / sSrv;
+        });
 
         const bundleUnitCal = mainCalPerSrv + sidesCalPerSrv.reduce((a, b) => a + b, 0);
+        const bundleUnitPro = mainProPerSrv + sidesProPerSrv.reduce((a, b) => a + b, 0);
         const itemCount = 1 + validSides.length;
 
-        const mainShareCal = bundleUnitCal > 0
-          ? entryTargetCal * (mainCalPerSrv / bundleUnitCal)
-          : entryTargetCal / itemCount;
-        const mainIdealSrv = mainCalPerSrv > 0 ? (mainShareCal / mainCalPerSrv) : (mainShareCal / 500);
+        let mainIdealSrv;
+        if (priority === "protein" && mainProPerSrv > 2) {
+          const mainSharePro = bundleUnitPro > 0
+            ? entryTargetPro * (mainProPerSrv / bundleUnitPro)
+            : entryTargetPro / itemCount;
+          const byPro = mainSharePro / mainProPerSrv;
+          // Guardrail so very low-protein recipes don't blow way past daily calories
+          const maxByCal = mainCalPerSrv > 0 ? ((entryTargetCal * 1.25) / mainCalPerSrv) : 4;
+          mainIdealSrv = Math.min(byPro, Math.max(0.5, maxByCal));
+        } else {
+          const mainShareCal = bundleUnitCal > 0
+            ? entryTargetCal * (mainCalPerSrv / bundleUnitCal)
+            : entryTargetCal / itemCount;
+          mainIdealSrv = mainCalPerSrv > 0 ? (mainShareCal / mainCalPerSrv) : (mainShareCal / 500);
+        }
 
         pushOcc(mainR.id, {
           ref: entry,
           idealSrv: mainIdealSrv,
-          weight: Math.max(0.01, mainShareCal)
+          weight: Math.max(0.01, entryTargetCal)
         });
 
         validSides.forEach(({ side, sideR }, idx) => {
           const sCal = sidesCalPerSrv[idx];
-          const sideShareCal = bundleUnitCal > 0
-            ? entryTargetCal * (sCal / bundleUnitCal)
-            : entryTargetCal / itemCount;
-          const sideIdealSrv = sCal > 0 ? (sideShareCal / sCal) : (sideShareCal / 150);
+          const sPro = sidesProPerSrv[idx];
+          let sideIdealSrv;
+          if (priority === "protein" && sPro > 1) {
+            const sideSharePro = bundleUnitPro > 0
+              ? entryTargetPro * (sPro / bundleUnitPro)
+              : entryTargetPro / itemCount;
+            const byPro = sideSharePro / sPro;
+            const maxByCal = sCal > 0 ? ((entryTargetCal * 1.25) / sCal) : 4;
+            sideIdealSrv = Math.min(byPro, Math.max(0.5, maxByCal));
+          } else {
+            const sideShareCal = bundleUnitCal > 0
+              ? entryTargetCal * (sCal / bundleUnitCal)
+              : entryTargetCal / itemCount;
+            sideIdealSrv = sCal > 0 ? (sideShareCal / sCal) : (sideShareCal / 150);
+          }
 
           pushOcc(sideR.id, {
             ref: side,
             idealSrv: sideIdealSrv,
-            weight: Math.max(0.01, sideShareCal)
+            weight: Math.max(0.01, entryTargetCal)
           });
         });
       });
@@ -803,6 +910,54 @@ window.balanceWeekPortions = function() {
   persist();
   renderPlanner();
   toast(changed ? `Balanced portions for ${recipeCount} recipe(s) across ${changed} item(s)` : "Portions already balanced");
+};
+
+/* =====================================================================
+   MEAL LOCKING & QUICK SIMILAR-MACRO SWAP
+   ===================================================================== */
+window.toggleMealRowLock = function(e, iso, slot, items) {
+  if (e) e.stopPropagation();
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) return;
+  const rec = app.days?.[iso]?.[slot];
+  if (!rec) return;
+
+  const entries = list.map(({ pk, idx }) => {
+    const arr = getPersonSlotList(rec, pk, slot);
+    return arr[idx] || null;
+  }).filter(e => e?.recipeId);
+
+  if (!entries.length) return;
+  const nextLocked = !entries.every(en => Boolean(en.locked));
+  entries.forEach(en => { en.locked = nextLocked; });
+
+  persist();
+  renderPlanner();
+  const rName = app.recipes.find(x => x && x.id === entries[0].recipeId)?.name || "Meal";
+  toast(nextLocked ? `🔒 Locked "${rName}"` : `🔓 Unlocked "${rName}"`);
+};
+
+window.unlockAllSessionMeals = function() {
+  const dates = getActiveSessionDates();
+  let unlocked = 0;
+  dates.forEach(iso => {
+    const rec = app.days?.[iso];
+    if (!rec) return;
+    MEAL_SLOTS.forEach(s => {
+      ["p1", "p2"].forEach(pk => {
+        getPersonSlotList(rec[s], pk, s).forEach(e => {
+          if (e?.recipeId && e.locked) {
+            e.locked = false;
+            unlocked++;
+          }
+        });
+      });
+    });
+  });
+  if (!unlocked) return;
+  persist();
+  renderPlanner();
+  toast(`Unlocked ${unlocked} meal${unlocked === 1 ? "" : "s"}`);
 };
 
 /* =====================================================================

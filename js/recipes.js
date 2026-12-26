@@ -1,5 +1,5 @@
 import { AISLES, APPROX_GRAMS_PER_UNIT, CUSTOM_STAGE_ICONS, CUSTOM_STAGE_PALETTE, MEASURE_UNITS, RECIPE_CATEGORIES } from "./config.js";
-import { confirmAction, esc, openSheet, renderPersonDotsBadge, sanitizeImageUrl, sanitizeUrl, toast } from "./utils.js";
+import { confirmAction, esc, openSheet, renderMiniMacroBarHtml, renderPersonDotsBadge, sanitizeImageUrl, sanitizeUrl, toast } from "./utils.js";
 import { hydrateRecipe } from "./models.js";
 import { app, getGeminiKey, persist } from "./state.js";
 import { updateRecipeBadge } from "./navigation.js";
@@ -1808,6 +1808,8 @@ window.renderRecipes = function() {
       const sched = r.stages?.length ? computeStageSchedule(r.stages) : null;
       const kcalPerSrv = Math.round(r.totalCalories / s);
       const proPerSrv = Math.round(r.totalProtein / s);
+      const carbPerSrv = Math.round(r.totalCarbs / s);
+      const fatPerSrv = Math.round(r.totalFat / s);
       const initials = r.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "MP";
       return `
         <div class="recipe-card" onclick="openRecipeDetail('${esc(r.id)}')">
@@ -1825,6 +1827,9 @@ window.renderRecipes = function() {
           </div>
           <div class="recipe-card-body">
             <h3 class="recipe-card-title">${esc(r.name)}</h3>
+            <div class="recipe-card-bar-wrap">
+              ${renderMiniMacroBarHtml(proPerSrv, carbPerSrv, fatPerSrv, "100%")}
+            </div>
             <div class="recipe-card-footer num">
               <div class="recipe-cal-pill">${kcalPerSrv} kcal</div>
               <div class="recipe-pro-pill">${proPerSrv}g P</div>

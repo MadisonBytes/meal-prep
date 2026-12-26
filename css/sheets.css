@@ -1183,6 +1183,40 @@ html.keyboard-open .sheet-footer {
   white-space: nowrap;
 }
 
+.cfa-remove-btn {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 18px;
+  margin-top: 6px;
+  border-radius: var(--r-full);
+  border: 1.5px solid rgba(244, 63, 94, 0.28);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 15px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: transform 0.1s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.cfa-remove-btn:active {
+  transform: scale(0.985);
+  background: rgba(244, 63, 94, 0.2);
+}
+
+.cfa-remove-pill {
+  background: rgba(244, 63, 94, 0.16);
+  padding: 3px 9px;
+  border-radius: var(--r-full);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .choice-chip {
   min-height: 34px;
   padding: 5px 11px;

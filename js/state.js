@@ -3,7 +3,7 @@ import { doc, getDoc, setDoc, onSnapshot } from "https://www.gstatic.com/firebas
 import { DEVICE_ID, GEMINI_KEY_STORAGE, KEY, PASSWORD_UNLOCKED_KEY, SHARED_DOC_ID, auth, db } from "./config.js";
 import { toast } from "./utils.js";
 import { addDaysIso, currentMondayIso, formatSessionRange, getMondayIso, getSessionDates, todayIso } from "./dates.js";
-import { hydrateRecipe, normalizeCustomStages, sampleRecipes, sanitizeDayRecord } from "./models.js";
+import { defaultAutofillRules, defaultPersonTemplate, hydrateRecipe, normalizeAutofillRules, normalizeCustomStages, normalizePersonTemplate, sampleRecipes, sanitizeDayRecord } from "./models.js";
 import { renderCurrentTab } from "./navigation.js";
 
 let unsubscribeSnapshot = null;
@@ -65,13 +65,18 @@ export let app = {
   people: {
     p1: {
       name: "Person 1", sex: "female", age: 30, weightLbs: 145, heightFt: 5, heightIn: 5,
-      activity: 1.375, goal: "maintain", calories: 1850, protein: 145, carbs: 185, fat: 58
+      activity: 1.375, goal: "maintain", calories: 1850, protein: 145, carbs: 185, fat: 58,
+      macroPriority: "protein",
+      template: defaultPersonTemplate("p1")
     },
     p2: {
       name: "Person 2", sex: "male", age: 32, weightLbs: 190, heightFt: 5, heightIn: 11,
-      activity: 1.55, goal: "maintain", calories: 2500, protein: 195, carbs: 255, fat: 76
+      activity: 1.55, goal: "maintain", calories: 2500, protein: 195, carbs: 255, fat: 76,
+      macroPriority: "calories",
+      template: defaultPersonTemplate("p2")
     }
   },
+  autofillRules: defaultAutofillRules(),
   recipes: sampleRecipes(),
   customStages: [],
   days: {},
@@ -100,8 +105,10 @@ export function normalizeState(cand) {
   }
   const p1Raw = { ...app.people.p1, ...(d.people?.p1 || {}) };
   const p2Raw = { ...app.people.p2, ...(d.people?.p2 || {}) };
-  delete p1Raw.template;
-  delete p2Raw.template;
+  p1Raw.macroPriority = p1Raw.macroPriority === "protein" ? "protein" : "calories";
+  p2Raw.macroPriority = p2Raw.macroPriority === "protein" ? "protein" : "calories";
+  p1Raw.template = normalizePersonTemplate(d.people?.p1?.template ?? p1Raw.template, "p1");
+  p2Raw.template = normalizePersonTemplate(d.people?.p2?.template ?? p2Raw.template, "p2");
 
   const rawRecipes = Array.isArray(d.recipes)
     ? d.recipes
@@ -133,6 +140,7 @@ export function normalizeState(cand) {
     },
     autoFit: Boolean(d.autoFit),
     people: { p1: p1Raw, p2: p2Raw },
+    autofillRules: normalizeAutofillRules(d.autofillRules),
     recipes,
     customStages: normalizeCustomStages(d.customStages),
     days: rawDays,
@@ -242,6 +250,7 @@ async function pushCloud() {
         selectedDayIso: app.selectedDayIso,
         autoFit: app.autoFit,
         people: app.people,
+        autofillRules: app.autofillRules,
         recipes: app.recipes,
         customStages: app.customStages,
         days: app.days,

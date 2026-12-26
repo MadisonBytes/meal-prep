@@ -171,6 +171,9 @@
     <section id="sec-profile" class="stack hidden">
       <div id="profiles-grid" class="cols-2"></div>
 
+      <!-- Autofill & Batching Rules Card -->
+      <div id="autofill-rules-card" class="ios-card stack"></div>
+
       <div class="ios-card stack">
         <div>
           <h3 style="margin:0; font-size:17px; font-weight:700;">Gemini API Key &amp; Backups</h3>
@@ -479,8 +482,8 @@
             </div>
           </div>
           <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-            <button type="button" id="picker-remove-btn" class="btn btn-sm btn-danger-tint btn-pill hidden" onclick="clearPickerSlot()" aria-label="Remove meal">Remove</button>
             <button type="button" class="btn btn-sm btn-pill" onclick="closeMealPicker()" aria-label="Cancel">Cancel</button>
+            <button type="button" id="picker-save-btn" class="btn btn-sm btn-blue btn-pill hidden" onclick="confirmPickerMealBuilder()" aria-label="Save meal">Save</button>
           </div>
         </div>
 

@@ -5,6 +5,7 @@ import "./models.js";
 import { app, applyGateVisibility, bindCloudSync, isLocalPreviewMode, isPasswordUnlocked, normalizeState, seedPreviewDaysIfEmpty, setApp } from "./state.js";
 import "./navigation.js";
 import "./calendar.js";
+import "./autofill.js";
 import "./picker.js";
 import "./copy-dialog.js";
 import "./agent.js";

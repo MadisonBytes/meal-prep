@@ -126,6 +126,34 @@ export function renderPersonDotsBadge(eatenBy) {
   return `<span class="person-dots-badge" title="Both"><span class="p-dot p1"></span><span class="p-dot p2"></span></span>`;
 }
 
+export function renderMiniMacroBarHtml(pro, carb, fat, width = "100%") {
+  const p = Math.max(0, Number(pro) || 0);
+  const c = Math.max(0, Number(carb) || 0);
+  const f = Math.max(0, Number(fat) || 0);
+  const pCal = p * 4;
+  const cCal = c * 4;
+  const fCal = f * 9;
+  const total = pCal + cCal + fCal;
+  const widthStyle = typeof width === "number" ? `${width}px` : String(width);
+
+  if (total <= 0) {
+    return `<span class="macro-seg-bar is-empty" style="width:${widthStyle};" title="No macro data"></span>`;
+  }
+
+  const pPct = Math.round((pCal / total) * 100);
+  const cPct = Math.round((cCal / total) * 100);
+  const fPct = Math.max(0, 100 - pPct - cPct);
+  const title = `Protein ${Math.round(p)}g (${pPct}%) • Carbs ${Math.round(c)}g (${cPct}%) • Fat ${Math.round(f)}g (${fPct}%)`;
+
+  return `
+    <span class="macro-seg-bar" style="width:${widthStyle};" title="${esc(title)}" aria-label="${esc(title)}">
+      ${pPct > 0 ? `<span class="msb-seg msb-pro" style="flex:${pPct};"></span>` : ""}
+      ${cPct > 0 ? `<span class="msb-seg msb-carb" style="flex:${cPct};"></span>` : ""}
+      ${fPct > 0 ? `<span class="msb-seg msb-fat" style="flex:${fPct};"></span>` : ""}
+    </span>
+  `;
+}
+
 export function esc(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }

@@ -196,6 +196,11 @@
   overflow: hidden;
 }
 
+.recipe-card-bar-wrap {
+  display: flex;
+  width: 100%;
+}
+
 .recipe-card-footer {
   display: flex;
   align-items: center;

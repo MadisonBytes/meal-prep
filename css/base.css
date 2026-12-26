@@ -538,3 +538,37 @@ body.sheet-open {
 
 .p-dot.p1 { background: var(--p1); box-shadow: 0 0 8px rgba(16, 185, 129, 0.5); }
 .p-dot.p2 { background: var(--p2); box-shadow: 0 0 8px rgba(99, 102, 241, 0.5); }
+.p-dot.is-empty {
+  background: transparent;
+  border: 1.5px solid var(--separator-strong);
+  box-shadow: none;
+  opacity: 0.4;
+}
+
+/* =====================================================================
+   SEGMENTED MACRO BAR (RECIPE CARDS, CALENDAR ITEMS & PICKER)
+   ===================================================================== */
+.macro-seg-bar {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 0;
+  height: 5px;
+  border-radius: var(--r-full);
+  overflow: hidden;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.macro-seg-bar.is-empty {
+  background: var(--bg-fill);
+}
+
+.msb-seg {
+  min-width: 2px;
+  height: 100%;
+  border-radius: 0;
+}
+
+.msb-pro  { background: var(--macro-pro); }
+.msb-carb { background: var(--macro-carb); }
+.msb-fat  { background: var(--macro-fat); }
