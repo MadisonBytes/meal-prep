@@ -502,7 +502,7 @@ function renderRecipeDetailContent(id, opts = {}) {
 
   const sched = stagesToRender.length ? computeStageSchedule(stagesToRender) : null;
   const batchPill = prepCtx
-    ? `<span class="cat-pill num">${mult}× batch (${Number(prepCtx.batchTotalSrv.toFixed(2))} srv${Math.abs(prepCtx.batchTotalSrv - prepCtx.scheduledSrv) > 0.02 ? ` • ${Number(prepCtx.scheduledSrv.toFixed(2))} scheduled` : ""})</span>`
+    ? `<span class="cat-pill num">${mult}× batch (${Number(prepCtx.batchTotalSrv.toFixed(2))} srv)</span>`
     : `<span class="cat-pill num">${s} batch srv</span>`;
   const leftoverPill = prepCtx
     ? formatLeftoversPillHtml(prepCtx.batchTotalSrv, prepCtx.scheduledSrv)

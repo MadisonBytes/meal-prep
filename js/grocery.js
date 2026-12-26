@@ -28,7 +28,8 @@ export function batchDemandForScope() {
         slot: meta.slot,
         pk,
         portions: srv,
-        isSide: Boolean(meta.isSide)
+        isSide: Boolean(meta.isSide),
+        parentRecipeId: meta.parentRecipeId || null
       });
     }
   };
@@ -44,7 +45,7 @@ export function batchDemandForScope() {
           addRecipeDemand(entry.recipeId, srv, pk, { dateIso: iso, slot: s, isSide: false });
           (entry.sides || []).forEach(side => {
             if (side?.recipeId) {
-              addRecipeDemand(side.recipeId, Math.max(0, Number(side.portions) || 0), pk, { dateIso: iso, slot: s, isSide: true });
+              addRecipeDemand(side.recipeId, Math.max(0, Number(side.portions) || 0), pk, { dateIso: iso, slot: s, isSide: true, parentRecipeId: entry.recipeId });
             }
           });
         });

@@ -4,7 +4,7 @@ import { app, getActiveSession, persist } from "./state.js";
 import { getActiveBatchRange, renderScopeBar } from "./navigation.js";
 import { displayPersonName } from "./calendar.js";
 import { batchDemandForScope } from "./grocery.js";
-import { computeStageSchedule, formatDurationMin, formatRecipeIngredientAmount, getAllPrepStages, getPrepStageMeta, PORTION_LABEL_META, renderSingleStickyNoteHtml, renderStageStickyNotesHtml, renderStagesViewHtml } from "./stages.js";
+import { computeStageSchedule, formatDurationMin, formatRecipeIngredientAmount, getPrepStageMeta, renderSingleStickyNoteHtml, renderStageStickyNotesHtml, renderStagesViewHtml } from "./stages.js";
 import { refreshOpenRecipeDetail } from "./recipes.js";
 import { buildStickyNotesPdfBlob } from "./prep-pdf.js";
 import { resolveBatchedKitchenPlan, serializeWavesToCustomLayout } from "./batch-waves.js";
@@ -271,12 +271,115 @@ window.uncheckAllMasterStages = function() {
 /* =====================================================================
    VIEW 1: RECIPES SUMMARY CARDS
    ===================================================================== */
+const PREP_CATEGORY_ORDER = {
+  Breakfast: 0,
+  Lunch: 1,
+  Dinner: 2,
+  Snack: 3
+};
+
+function getPrepCategoryRank(batch) {
+  const cat = batch?.recipe?.category;
+  if (cat && Object.prototype.hasOwnProperty.call(PREP_CATEGORY_ORDER, cat)) {
+    return PREP_CATEGORY_ORDER[cat];
+  }
+  const slot = (batch?.containers || []).find(c => !c.isSide)?.slot;
+  if (slot && Object.prototype.hasOwnProperty.call(PREP_CATEGORY_ORDER, slot)) {
+    return PREP_CATEGORY_ORDER[slot];
+  }
+  return 4;
+}
+
+function sortPrepRecipeBatches(batches) {
+  if (!Array.isArray(batches) || batches.length <= 1) return batches || [];
+
+  const mains = [];
+  const sides = [];
+
+  batches.forEach(b => {
+    const isSideBatch =
+      b.recipe.category === "Side" ||
+      (Array.isArray(b.containers) && b.containers.length > 0 && b.containers.every(c => c.isSide));
+    if (isSideBatch) sides.push(b);
+    else mains.push(b);
+  });
+
+  // Stable sort mains: Breakfast -> Lunch -> Dinner -> Snack -> other
+  mains.sort((a, b) => getPrepCategoryRank(a) - getPrepCategoryRank(b));
+
+  const mainIndexById = new Map(mains.map((m, idx) => [m.recipe.id, idx]));
+  const mainById = new Map(mains.map(m => [m.recipe.id, m]));
+  const sidesByParentId = new Map();
+  const orphanSides = [];
+
+  sides.forEach(sb => {
+    const parentCounts = new Map();
+    (sb.containers || []).forEach(c => {
+      if (c.isSide && c.parentRecipeId && mainById.has(c.parentRecipeId)) {
+        parentCounts.set(c.parentRecipeId, (parentCounts.get(c.parentRecipeId) || 0) + 1);
+      }
+    });
+
+    let matchedParentId = null;
+
+    if (parentCounts.size > 0) {
+      matchedParentId = Array.from(parentCounts.entries())
+        .sort((a, b) => {
+          const aDinner = mainById.get(a[0])?.recipe?.category === "Dinner" ? 1 : 0;
+          const bDinner = mainById.get(b[0])?.recipe?.category === "Dinner" ? 1 : 0;
+          if (aDinner !== bDinner) return bDinner - aDinner;
+          if (a[1] !== b[1]) return b[1] - a[1];
+          return (mainIndexById.get(a[0]) ?? 999) - (mainIndexById.get(b[0]) ?? 999);
+        })[0][0];
+    } else {
+      // Fallback: match via recipe.suggestedSideIds (preferring Dinner mains)
+      const dinnerMatch = mains.find(
+        m => m.recipe.category === "Dinner" && Array.isArray(m.recipe.suggestedSideIds) && m.recipe.suggestedSideIds.includes(sb.recipe.id)
+      );
+      const anyMatch = dinnerMatch || mains.find(
+        m => Array.isArray(m.recipe.suggestedSideIds) && m.recipe.suggestedSideIds.includes(sb.recipe.id)
+      );
+      if (anyMatch) matchedParentId = anyMatch.recipe.id;
+    }
+
+    if (matchedParentId) {
+      if (!sidesByParentId.has(matchedParentId)) sidesByParentId.set(matchedParentId, []);
+      sidesByParentId.get(matchedParentId).push(sb);
+    } else {
+      orphanSides.push(sb);
+    }
+  });
+
+  const ordered = [];
+  let orphansInserted = false;
+
+  mains.forEach(m => {
+    const rank = getPrepCategoryRank(m);
+    if (!orphansInserted && rank > PREP_CATEGORY_ORDER.Dinner && orphanSides.length) {
+      ordered.push(...orphanSides);
+      orphansInserted = true;
+    }
+    ordered.push(m);
+    const attached = sidesByParentId.get(m.recipe.id);
+    if (attached && attached.length) {
+      ordered.push(...attached);
+    }
+  });
+
+  if (!orphansInserted && orphanSides.length) {
+    ordered.push(...orphanSides);
+  }
+
+  return ordered;
+}
+
 function renderPerRecipeView(batches, scopeKey) {
   const prefs = ensurePrepPrefs();
   const checkedStages = prefs.checkedByScope[scopeKey] || {};
   const showStickyNotes = Boolean(prefs.showRecipeStickyNotes);
+  const sortedBatches = sortPrepRecipeBatches(batches);
 
-  return batches.map(b => {
+  return sortedBatches.map(b => {
     const r = b.recipe;
     const srv = r.servings > 0 ? r.servings : 1;
     const mult = b.batchMult || Math.max(1, Math.ceil((b.totalSrv / srv) - 1e-6));
@@ -291,11 +394,8 @@ function renderPerRecipeView(batches, scopeKey) {
     const pct = totalSteps > 0 ? Math.round((doneCount / totalSteps) * 100) : 0;
 
     const initials = r.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase() || "MP";
-    const scheduledNote = Math.abs(batchTotalSrv - b.totalSrv) > 0.02
-      ? ` · ${Number(b.totalSrv.toFixed(2))} scheduled`
-      : "";
-    const batchText = `${mult}× batch (${Number(batchTotalSrv.toFixed(2))} srv${scheduledNote})`;
-    const leftoverText = leftoverSrv > 0 ? `${leftoverSrv} leftover srv` : "No leftovers";
+    const batchText = `${mult}× batch (${Number(batchTotalSrv.toFixed(2))} srv)`;
+    const leftoverText = leftoverSrv > 0 ? `${leftoverSrv} leftover srv` : "None";
     const timeText = formatDurationMin(sched.totalMin);
 
     return `
@@ -356,19 +456,6 @@ function renderPerRecipeView(batches, scopeKey) {
 /* =====================================================================
    BATCHED WAVES EDITING HANDLERS (ADD / REMOVE / REORDER / MOVE NOTES)
    ===================================================================== */
-function getBatchedSectionStationOptions() {
-  const base = getAllPrepStages();
-  const options = [];
-  base.forEach(st => {
-    options.push({ key: st.key, icon: st.icon, label: st.label });
-    if (st.key === "cut") {
-      options.push({ key: "cut_protein", icon: "🥩", label: "Raw Protein" });
-    }
-  });
-  options.push({ key: PORTION_LABEL_META.key, icon: PORTION_LABEL_META.icon, label: PORTION_LABEL_META.label });
-  return options;
-}
-
 function mutateCustomBatchedLayout(mutator) {
   const scopeKey = getActiveBatchRange().key;
   const batches = batchDemandForScope();
@@ -389,14 +476,24 @@ function makeEditId(prefix) {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-window.batchedAddWave = function() {
+window.batchedAddWave = function(insertIndex = null) {
+  let addedAt = 0;
   mutateCustomBatchedLayout(layout => {
-    layout.waves.push({
+    const newWave = {
       id: makeEditId("wave"),
       sections: [{ id: makeEditId("sec"), stationKey: "mix", entryKeys: [] }]
-    });
+    };
+    const hasIdx = insertIndex !== null && insertIndex !== undefined && Number.isFinite(Number(insertIndex));
+    if (hasIdx) {
+      const clamped = Math.max(0, Math.min(layout.waves.length, Math.round(Number(insertIndex))));
+      layout.waves.splice(clamped, 0, newWave);
+      addedAt = clamped + 1;
+    } else {
+      layout.waves.push(newWave);
+      addedAt = layout.waves.length;
+    }
   });
-  toast("Added new wave");
+  toast(`Added Wave ${addedAt}`);
 };
 
 window.batchedRemoveWave = function(waveId) {
@@ -498,16 +595,6 @@ window.batchedMoveSection = function(waveId, sectionId, delta) {
     if (idx === -1 || nextIdx < 0 || nextIdx >= wave.sections.length) return false;
     const [moved] = wave.sections.splice(idx, 1);
     wave.sections.splice(nextIdx, 0, moved);
-    return true;
-  });
-};
-
-window.batchedChangeSectionStation = function(waveId, sectionId, stationKey) {
-  mutateCustomBatchedLayout(layout => {
-    const wave = layout.waves.find(w => w.id === waveId);
-    const sec = wave?.sections.find(s => s.id === sectionId);
-    if (!sec) return false;
-    sec.stationKey = String(stationKey || "mix");
     return true;
   });
 };
@@ -671,7 +758,13 @@ function renderBatchedView(batches, scopeKey) {
     : null;
   if (movingNoteMasterKey && !selectedEntry) movingNoteMasterKey = null;
 
-  const stationOptions = batchedEditMode ? getBatchedSectionStationOptions() : [];
+  const renderInsertWaveDivider = (insertIdx, label = "+ Insert Wave") => `
+    <div class="prep-insert-wave-divider no-print">
+      <span class="prep-insert-wave-line" aria-hidden="true"></span>
+      <button type="button" class="prep-insert-wave-btn" onclick="batchedAddWave(${insertIdx})">${label}</button>
+      <span class="prep-insert-wave-line" aria-hidden="true"></span>
+    </div>
+  `;
 
   const rollupHtml = `
     <div class="ios-card prep-wave-rollup no-print">
@@ -696,22 +789,23 @@ function renderBatchedView(batches, scopeKey) {
       <div class="prep-edit-banner-text">
         ${selectedEntry
           ? `<strong>Moving:</strong> ${esc(selectedEntry.item.meta?.icon || "")} ${esc(selectedEntry.recipeName)} (Step #${selectedEntry.item.stepNum}) — tap <strong>Move Here</strong> on any section.`
-          : `Drag sticky notes between sections or tap a note to move it. Add, reorder, or remove waves and sections below.`}
+          : `Drag sticky notes between sections or tap a note to move it. Insert, reorder, or remove waves and sections below.`}
       </div>
       <div class="prep-edit-banner-actions">
         ${selectedEntry ? `<button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedCancelNoteMove()">Cancel Move</button>` : ""}
         ${isCustom ? `<button type="button" class="btn btn-xs btn-ghost-pill" onclick="batchedResetCustomWaves()">Reset Auto</button>` : ""}
-        <button type="button" class="btn btn-xs btn-tint-blue" onclick="batchedAddWave()">+ Wave</button>
       </div>
     </div>
   ` : "";
+
+  const topInsertWaveHtml = batchedEditMode ? renderInsertWaveDivider(0, "+ Add Wave Here") : "";
 
   const wavesHtml = waves.map((wave, wIdx) => {
     const waveKeys = wave.groups.flatMap(g => g.entries.map(e => e.masterKey));
     const waveDone = waveKeys.filter(k => Boolean(checkedStages[k])).length;
     const waveAllDone = !batchedEditMode && waveKeys.length > 0 && waveDone === waveKeys.length;
 
-    return `
+    const waveBlock = `
       <div class="prep-batch-section prep-wave-section ${waveAllDone ? "is-wave-done" : ""} ${batchedEditMode ? "is-edit-mode" : ""}">
         <div class="prep-wave-header no-print">
           <div class="prep-wave-eyebrow-row">
@@ -741,23 +835,11 @@ function renderBatchedView(batches, scopeKey) {
               : "";
 
             return `
-              <div class="prep-guide-card prep-batch-group ${allDone ? "is-all-done" : ""} ${batchedEditMode ? "is-edit-mode" : ""}" style="border-left: 4px solid ${grp.meta.color};" ${dropAttrs}>
+              <div class="prep-guide-card prep-batch-group ${allDone ? "is-all-done" : ""} ${batchedEditMode ? "is-edit-mode" : ""}" ${dropAttrs}>
                 <div class="prep-batch-group-head">
                   <div class="prep-batch-chips-row">
-                    ${batchedEditMode ? `
-                      <select
-                        class="prep-station-select-chip"
-                        style="background:${grp.meta.bg}; color:${grp.meta.text}; border-color:${grp.meta.color}55;"
-                        aria-label="Section type"
-                        onchange="batchedChangeSectionStation('${esc(wave.id)}', '${esc(grp.id)}', this.value)"
-                      >
-                        ${stationOptions.map(opt => `<option value="${esc(opt.key)}" ${opt.key === grp.meta.key ? "selected" : ""}>${opt.icon} ${esc(opt.label)}</option>`).join("")}
-                      </select>
-                    ` : `
-                      <span class="stage-station-badge" style="background:${grp.meta.bg}; color:${grp.meta.text}; border-color:${grp.meta.color}33;">
-                        <span>${grp.meta.icon}</span><span>${esc(grp.meta.label)}</span>
-                      </span>
-                    `}
+                    <span class="prep-section-num-pill num">Section ${gIdx + 1}</span>
+                    ${grp.estMin > 0 ? `<span class="cat-pill num">⏱ ~${formatDurationMin(grp.estMin)}</span>` : (batchedEditMode ? `<span class="cat-pill num">⏱ 0m</span>` : "")}
                     <span class="cat-pill num">${grp.recipeCount} recipe${grp.recipeCount === 1 ? "" : "s"}</span>
                     ${grp.totalQtyText ? `<span class="cat-pill num prep-batch-qty-pill">Total: ${esc(grp.totalQtyText)}</span>` : ""}
                     ${!batchedEditMode ? `<span class="cat-pill num ${allDone ? "prep-done-pill" : ""}">${doneCount}/${keys.length} done</span>` : ""}
@@ -808,15 +890,15 @@ function renderBatchedView(batches, scopeKey) {
         </div>
       </div>
     `;
+
+    const afterDivider = batchedEditMode
+      ? renderInsertWaveDivider(wIdx + 1, wIdx === waves.length - 1 ? "+ Add Wave Here" : "+ Insert Wave")
+      : "";
+
+    return `${waveBlock}${afterDivider}`;
   }).join("");
 
-  const addWaveFooterHtml = batchedEditMode ? `
-    <button type="button" class="btn prep-add-wave-btn no-print" onclick="batchedAddWave()">
-      + Add Wave
-    </button>
-  ` : "";
-
-  return `${rollupHtml}${editBannerHtml}${wavesHtml}${addWaveFooterHtml}`;
+  return `${rollupHtml}${editBannerHtml}${topInsertWaveHtml}${wavesHtml}`;
 }
 
 /* =====================================================================
@@ -850,7 +932,7 @@ export function renderPortions() {
   contentEl.classList.remove("hidden");
 
   if (uncheckAllBtn) {
-    uncheckAllBtn.classList.toggle("hidden", mode === "batched" && batchedEditMode);
+    uncheckAllBtn.classList.toggle("hidden", mode === "batched");
   }
 
   if (stickyToggleBtn) {
@@ -938,7 +1020,7 @@ function collectPrepStickyNotesForPdf() {
   }
 
   const allEntries = [];
-  batches.forEach(b => {
+  sortPrepRecipeBatches(batches).forEach(b => {
     const r = b.recipe;
     const srv = r.servings > 0 ? r.servings : 1;
     const mult = b.batchMult || Math.max(1, Math.ceil((b.totalSrv / srv) - 1e-6));

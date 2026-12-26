@@ -373,14 +373,35 @@ function compareByPriority(a, b, remainingWorkByRecipe = null) {
   return a.unitId.localeCompare(b.unitId);
 }
 
+function estimateEntriesTime(entries) {
+  if (!Array.isArray(entries) || !entries.length) {
+    return { estMin: 0, nonSlowMin: 0, slowMin: 0 };
+  }
+  const slowEntries = entries.filter(e => e.item.station === "slow_cooker");
+  const parallelCookEntries = entries.filter(e => ["stove", "oven", "blend"].includes(e.item.station));
+  const manualEntries = entries.filter(e => !["slow_cooker", "stove", "oven", "blend"].includes(e.item.station));
+
+  const cookMin = parallelCookEntries.length ? Math.max(...parallelCookEntries.map(e => e.item.durationMin || 0)) : 0;
+  const manualMin = manualEntries.reduce((sum, e) => sum + (e.item.durationMin || 0), 0);
+  const slowMin = slowEntries.length ? Math.max(...slowEntries.map(e => e.item.durationMin || 0)) : 0;
+  const nonSlowMin = cookMin + manualMin;
+  return {
+    estMin: nonSlowMin || slowMin,
+    nonSlowMin,
+    slowMin
+  };
+}
+
 function makeGroupCard({ id, title, subtitle = "", meta, badgeTexts = [], units = [], entries = null, totalQtyText = "" }) {
   const flatEntries = entries || units.flatMap(u => u.entries);
   const distinctRecipes = new Set(flatEntries.map(e => e.recipeId));
+  const timing = estimateEntriesTime(flatEntries);
   return {
     id,
     title,
     subtitle,
     meta,
+    estMin: timing.estMin,
     recipeCount: distinctRecipes.size,
     totalQtyText,
     badgeTexts,
@@ -870,20 +891,7 @@ function computeCustomSectionQtyText(entries) {
 }
 
 function estimateCustomWaveTime(entries) {
-  if (!entries.length) return { estMin: 0, nonSlowMin: 0, slowMin: 0 };
-  const slowEntries = entries.filter(e => e.item.station === "slow_cooker");
-  const parallelCookEntries = entries.filter(e => ["stove", "oven", "blend"].includes(e.item.station));
-  const manualEntries = entries.filter(e => !["slow_cooker", "stove", "oven", "blend"].includes(e.item.station));
-
-  const cookMin = parallelCookEntries.length ? Math.max(...parallelCookEntries.map(e => e.item.durationMin || 0)) : 0;
-  const manualMin = manualEntries.reduce((sum, e) => sum + (e.item.durationMin || 0), 0);
-  const slowMin = slowEntries.length ? Math.max(...slowEntries.map(e => e.item.durationMin || 0)) : 0;
-  const nonSlowMin = cookMin + manualMin;
-  return {
-    estMin: nonSlowMin || slowMin,
-    nonSlowMin,
-    slowMin
-  };
+  return estimateEntriesTime(entries);
 }
 
 export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout = null) {
@@ -909,11 +917,13 @@ export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout =
       const stationKey = cs?.stationKey || entries[0]?.item?.station || "mix";
       const meta = getBatchSectionMeta(stationKey);
       const distinctRecipes = new Set(entries.map(e => e.recipeId));
+      const timing = estimateEntriesTime(entries);
       return {
         id: String(cs?.id || `sec_${wIdx + 1}_${sIdx + 1}`),
         title: meta.label,
         subtitle: "",
         meta,
+        estMin: timing.estMin,
         recipeCount: distinctRecipes.size,
         totalQtyText: computeCustomSectionQtyText(entries),
         badgeTexts: [],
@@ -948,6 +958,7 @@ export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout =
       const existingGroup = targetWave.groups.find(g => g.meta?.key === st);
       if (existingGroup) {
         existingGroup.entries.push(...entries);
+        existingGroup.estMin = estimateEntriesTime(existingGroup.entries).estMin;
         existingGroup.recipeCount = new Set(existingGroup.entries.map(e => e.recipeId)).size;
         existingGroup.totalQtyText = computeCustomSectionQtyText(existingGroup.entries);
       } else {
@@ -957,6 +968,7 @@ export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout =
           title: meta.label,
           subtitle: "",
           meta,
+          estMin: estimateEntriesTime(entries).estMin,
           recipeCount: new Set(entries.map(e => e.recipeId)).size,
           totalQtyText: computeCustomSectionQtyText(entries),
           badgeTexts: [],

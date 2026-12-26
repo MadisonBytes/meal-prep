@@ -1315,20 +1315,57 @@
   cursor: not-allowed;
 }
 
-.prep-station-select-chip {
-  appearance: none;
-  -webkit-appearance: none;
-  padding: 3px 22px 3px 9px;
+.prep-section-num-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
   border-radius: var(--r-full);
-  border: 1px solid transparent;
+  background: var(--bg-grouped);
+  border: 1px solid var(--separator-strong);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.prep-insert-wave-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+}
+
+.prep-insert-wave-line {
+  flex: 1;
+  height: 0;
+  border-top: 1.5px dashed var(--separator-strong);
+}
+
+.prep-insert-wave-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  border-radius: var(--r-full);
+  border: 1px dashed var(--accent-blue);
+  background: color-mix(in srgb, var(--accent-blue) 7%, var(--bg-surface));
+  color: var(--accent-blue);
   font-family: inherit;
   font-size: 11.5px;
   font-weight: 800;
   cursor: pointer;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: calc(100% - 11px) 50%, calc(100% - 7px) 50%;
-  background-size: 4px 4px, 4px 4px;
-  background-repeat: no-repeat;
+  white-space: nowrap;
+  transition: background 0.14s ease, transform 0.1s ease, border-style 0.14s ease;
+}
+
+.prep-insert-wave-btn:hover {
+  border-style: solid;
+  background: color-mix(in srgb, var(--accent-blue) 14%, var(--bg-surface));
+}
+
+.prep-insert-wave-btn:active {
+  transform: scale(0.96);
 }
 
 .prep-batch-group.is-edit-mode {
