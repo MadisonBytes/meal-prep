@@ -1,4 +1,5 @@
 import { GROCERY_FILLER_WORDS } from "./config.js";
+import { normalizePrepBatchingRules } from "./models.js";
 import { computeStageSchedule, formatDurationMin, getPrepStageMeta } from "./stages.js";
 
 /* =====================================================================
@@ -359,7 +360,50 @@ function buildTaskUnits(allEntries) {
 /* =====================================================================
    MAIN GUIDED WAVES BUILDER
    ===================================================================== */
-function compareByPriority(a, b, remainingWorkByRecipe = null) {
+const DISH_STATION_RANK = {
+  slow_cooker: 0,
+  oven: 1,
+  stove: 2,
+  blend: 3,
+  cut: 5,
+  mix: 6
+};
+
+function getMinRemainingForUnit(unit, remainingWorkByRecipe) {
+  if (!remainingWorkByRecipe) return 99;
+  let minRem = 99;
+  unit.entries.forEach(e => {
+    const r = remainingWorkByRecipe.get(e.recipeId);
+    if (typeof r === "number" && r < minRem) minRem = r;
+  });
+  return minRem;
+}
+
+function compareByPriority(a, b, remainingWorkByRecipe = null, wavePriority = "fastest") {
+  if (wavePriority === "clear_counters") {
+    const aRem = getMinRemainingForUnit(a, remainingWorkByRecipe);
+    const bRem = getMinRemainingForUnit(b, remainingWorkByRecipe);
+    if (aRem !== bRem) return aRem - bRem;
+    if (a.durationMin !== b.durationMin) return a.durationMin - b.durationMin;
+    if (a.isMergedBatch !== b.isMergedBatch) return a.isMergedBatch ? -1 : 1;
+    if (b.criticalPathMin !== a.criticalPathMin) return b.criticalPathMin - a.criticalPathMin;
+    return a.unitId.localeCompare(b.unitId);
+  }
+
+  if (wavePriority === "minimize_dishes") {
+    if (a.isMergedBatch !== b.isMergedBatch) return a.isMergedBatch ? -1 : 1;
+    const ra = Object.prototype.hasOwnProperty.call(DISH_STATION_RANK, a.station) ? DISH_STATION_RANK[a.station] : 4;
+    const rb = Object.prototype.hasOwnProperty.call(DISH_STATION_RANK, b.station) ? DISH_STATION_RANK[b.station] : 4;
+    if (ra !== rb) return ra - rb;
+    if (a.station !== b.station) return a.station.localeCompare(b.station);
+    if (a.station === "oven" && (a.ovenTempF || 0) !== (b.ovenTempF || 0)) {
+      return (a.ovenTempF || 0) - (b.ovenTempF || 0);
+    }
+    if (b.criticalPathMin !== a.criticalPathMin) return b.criticalPathMin - a.criticalPathMin;
+    if (b.durationMin !== a.durationMin) return b.durationMin - a.durationMin;
+    return a.unitId.localeCompare(b.unitId);
+  }
+
   if (a.isMergedBatch !== b.isMergedBatch) return a.isMergedBatch ? -1 : 1;
   // Favor finishing recipes that only have 1 work step left (clear counters sooner)
   if (remainingWorkByRecipe) {
@@ -373,7 +417,15 @@ function compareByPriority(a, b, remainingWorkByRecipe = null) {
   return a.unitId.localeCompare(b.unitId);
 }
 
-function estimateEntriesTime(entries) {
+function scaleManualDurations(durations, cooksCount = 1) {
+  if (!Array.isArray(durations) || !durations.length) return 0;
+  const sum = durations.reduce((acc, d) => acc + (Number(d) || 0), 0);
+  if (cooksCount <= 1 || durations.length <= 1) return sum;
+  const maxOne = Math.max(...durations.map(d => Number(d) || 0));
+  return Math.max(maxOne, Math.ceil(sum / cooksCount));
+}
+
+function estimateEntriesTime(entries, cooksCount = 1) {
   if (!Array.isArray(entries) || !entries.length) {
     return { estMin: 0, nonSlowMin: 0, slowMin: 0 };
   }
@@ -382,9 +434,11 @@ function estimateEntriesTime(entries) {
   const manualEntries = entries.filter(e => !["slow_cooker", "stove", "oven", "blend"].includes(e.item.station));
 
   const cookMin = parallelCookEntries.length ? Math.max(...parallelCookEntries.map(e => e.item.durationMin || 0)) : 0;
-  const manualMin = manualEntries.reduce((sum, e) => sum + (e.item.durationMin || 0), 0);
+  const manualMin = scaleManualDurations(manualEntries.map(e => e.item.durationMin || 0), cooksCount);
   const slowMin = slowEntries.length ? Math.max(...slowEntries.map(e => e.item.durationMin || 0)) : 0;
-  const nonSlowMin = cookMin + manualMin;
+  const nonSlowMin = (cooksCount >= 2 && cookMin > 0 && manualMin > 0)
+    ? Math.max(cookMin, manualMin)
+    : (cookMin + manualMin);
   return {
     estMin: nonSlowMin || slowMin,
     nonSlowMin,
@@ -392,10 +446,10 @@ function estimateEntriesTime(entries) {
   };
 }
 
-function makeGroupCard({ id, title, subtitle = "", meta, badgeTexts = [], units = [], entries = null, totalQtyText = "" }) {
+function makeGroupCard({ id, title, subtitle = "", meta, badgeTexts = [], units = [], entries = null, totalQtyText = "", cooksCount = 1 }) {
   const flatEntries = entries || units.flatMap(u => u.entries);
   const distinctRecipes = new Set(flatEntries.map(e => e.recipeId));
-  const timing = estimateEntriesTime(flatEntries);
+  const timing = estimateEntriesTime(flatEntries, cooksCount);
   return {
     id,
     title,
@@ -409,7 +463,18 @@ function makeGroupCard({ id, title, subtitle = "", meta, badgeTexts = [], units 
   };
 }
 
-export function buildBatchedKitchenPlan(batches, buildStagesFn) {
+export function buildBatchedKitchenPlan(batches, buildStagesFn, rawPrepRules = null) {
+  const rules = normalizePrepBatchingRules(rawPrepRules);
+  const maxActiveBurners = rules.activeBurners;
+  const maxPassiveBurners = rules.passiveBurners;
+  const maxOvenTrays = rules.ovenTrays;
+  const ovenTempBandF = rules.ovenTempBandF;
+  const maxSlowCookers = rules.slowCookers;
+  const cooksCount = rules.cooksCount;
+  const startFirstMode = rules.startFirstMode;
+  const wavePriority = rules.wavePriority;
+  const getCustomCap = (station) => rules.customStageCapacities?.[station] ?? rules.customApplianceDefault;
+
   const allEntries = [];
 
   batches.forEach(b => {
@@ -515,10 +580,11 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
         title,
         subtitle: `${pUnits.length} meal${pUnits.length === 1 ? "" : "s"} finished — weigh, pack & clear pans now.`,
         meta: getPrepStageMeta("portion_label"),
-        entries
+        entries,
+        cooksCount
       }),
       totalContainers,
-      portionMin: entries.reduce((sum, e) => sum + (e.item.durationMin || 0), 0)
+      portionMin: scaleManualDurations(entries.map(e => e.item.durationMin || 0), cooksCount)
     };
   };
 
@@ -529,33 +595,42 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
 
   /* -----------------------------------------------------------------
      WAVE 1: START FIRST (PASSIVE / LONG NO-DEP COOKS)
-     Kick off slow cooker, simmering grains/rice, and long no-dep roasts
-     so they run in the background while you chop.
+     Controlled by startFirstMode ("all" | "slow_cooker_only" | "off")
+     and equipment capacities (slowCookers, burners, oven trays & temp band).
      ----------------------------------------------------------------- */
-  const wave1Candidates = workUnits.filter(u =>
-    u.depUnitIds.size === 0 && (
-      u.station === "slow_cooker" ||
-      (u.station === "stove" && u.isPassiveStove) ||
-      (u.station === "oven" && u.durationMin >= 15)
-    )
-  ).sort((a, b) => compareByPriority(a, b));
+  const wave1Candidates = startFirstMode === "off"
+    ? []
+    : workUnits.filter(u => {
+        if (u.depUnitIds.size !== 0) return false;
+        if (startFirstMode === "slow_cooker_only") return u.station === "slow_cooker";
+        return (
+          u.station === "slow_cooker" ||
+          (u.station === "stove" && u.isPassiveStove) ||
+          (u.station === "oven" && u.durationMin >= 15)
+        );
+      }).sort((a, b) => compareByPriority(a, b, null, wavePriority));
 
   const wave1Picked = [];
+  let w1SlowCookers = 0;
   let w1PassiveBurners = 0;
+  const w1MaxStove = Math.max(1, Math.max(maxPassiveBurners, maxActiveBurners));
   let w1OvenTemp = null;
   let w1OvenTrays = 0;
 
   wave1Candidates.forEach(u => {
     if (u.station === "slow_cooker") {
-      wave1Picked.push(u);
+      if (w1SlowCookers < maxSlowCookers) {
+        wave1Picked.push(u);
+        w1SlowCookers++;
+      }
     } else if (u.station === "stove") {
-      if (w1PassiveBurners < MAX_ACTIVE_BURNERS) {
+      if (w1PassiveBurners < w1MaxStove) {
         wave1Picked.push(u);
         w1PassiveBurners++;
       }
     } else if (u.station === "oven") {
-      const tempOk = w1OvenTemp === null || u.ovenTempF === null || Math.abs(u.ovenTempF - w1OvenTemp) <= OVEN_TEMP_BAND_F;
-      if (tempOk && w1OvenTrays < MAX_OVEN_TRAYS) {
+      const tempOk = w1OvenTemp === null || u.ovenTempF === null || Math.abs(u.ovenTempF - w1OvenTemp) <= ovenTempBandF;
+      if (tempOk && w1OvenTrays < maxOvenTrays) {
         if (w1OvenTemp === null && u.ovenTempF !== null) w1OvenTemp = u.ovenTempF;
         wave1Picked.push(u);
         w1OvenTrays++;
@@ -565,11 +640,11 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
 
   if (wave1Picked.length) {
     wave1Picked.forEach(u => scheduled.add(u.unitId));
-    const groups = buildWaveGroups(wave1Picked, "w1", { ovenTempF: w1OvenTemp });
+    const groups = buildWaveGroups(wave1Picked, "w1", { ovenTempF: w1OvenTemp, cooksCount });
     const badges = [];
     if (w1PassiveBurners > 0) badges.push(`🔥 ${w1PassiveBurners} passive burner${w1PassiveBurners === 1 ? "" : "s"}`);
     if (w1OvenTrays > 0) badges.push(`♨️ Oven${w1OvenTemp ? ` ${w1OvenTemp}°F` : ""}`);
-    if (wave1Picked.some(u => u.station === "slow_cooker")) badges.push("🍲 Slow Cooker");
+    if (w1SlowCookers > 0) badges.push(`🍲 ${w1SlowCookers} Slow Cooker${w1SlowCookers === 1 ? "" : "s"}`);
 
     const nonSlow = wave1Picked.filter(u => u.station !== "slow_cooker");
     const slowOnly = wave1Picked.filter(u => u.station === "slow_cooker");
@@ -589,15 +664,16 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
 
   /* -----------------------------------------------------------------
      WAVE 2: PREP & CUTTING BOARD (HYGIENE + BLOCKER ORDER)
-     1. Cut: Produce & Clean Board (sorted by downstream cooking time)
+     1. Cut: Produce & Clean Board (sorted by priority rule)
      2. Cut: Raw Proteins (all Meat & Poultry together before washing board)
      3. Prep Sauces, Marinades & Blender steps ready before cooking
      4. Portion any no-cook / Wave-1-only meals that are now finished
      ----------------------------------------------------------------- */
   const readyForPrep = workUnits.filter(u => !scheduled.has(u.unitId) && isReady(u));
-  const produceCuts = readyForPrep.filter(u => u.station === "cut" && u.cutKind !== "protein").sort((a, b) => compareByPriority(a, b));
-  const proteinCuts = readyForPrep.filter(u => u.station === "cut" && u.cutKind === "protein").sort((a, b) => compareByPriority(a, b));
-  const prepMixes = readyForPrep.filter(u => (u.station === "mix" || u.station === "blend") && (u.isPrepSauce || u.unblocksCook)).sort((a, b) => compareByPriority(a, b));
+  const prepRemByRecipe = getRemainingWorkByRecipe();
+  const produceCuts = readyForPrep.filter(u => u.station === "cut" && u.cutKind !== "protein").sort((a, b) => compareByPriority(a, b, prepRemByRecipe, wavePriority));
+  const proteinCuts = readyForPrep.filter(u => u.station === "cut" && u.cutKind === "protein").sort((a, b) => compareByPriority(a, b, prepRemByRecipe, wavePriority));
+  const prepMixes = readyForPrep.filter(u => (u.station === "mix" || u.station === "blend") && (u.isPrepSauce || u.unblocksCook)).sort((a, b) => compareByPriority(a, b, prepRemByRecipe, wavePriority));
 
   const wave2Picked = [...produceCuts, ...proteinCuts, ...prepMixes];
   if (wave2Picked.length) {
@@ -613,7 +689,8 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
         subtitle: "Chop all veggies & aromatics first while the board is clean (cooking blockers first).",
         meta: getPrepStageMeta("cut"),
         totalQtyText: sharedTotals,
-        entries
+        entries,
+        cooksCount
       }));
     }
 
@@ -626,7 +703,8 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
         subtitle: "Trim & cut all meat/poultry together, then wash board, knife & hands once.",
         meta: { key: "cut_protein", label: "Raw Protein", icon: "🥩", color: "#e11d48", bg: "#ffe4e6", text: "#9f1239" },
         totalQtyText: sharedTotals,
-        entries
+        entries,
+        cooksCount
       }));
     }
 
@@ -639,7 +717,8 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
         title: prepBlends.length > 1 ? "Blender — Use & Wash Once" : "Prep Blend",
         subtitle: prepBlends.length > 1 ? "Run blender steps back-to-back (mild before spicy/garlicky)." : "",
         meta: getPrepStageMeta("blend"),
-        units: prepBlends
+        units: prepBlends,
+        cooksCount
       }));
     }
 
@@ -649,7 +728,8 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
         title: "Marinades, Rubs & Prep Sauces",
         subtitle: "Measure oils, spices & marinades together before cooking.",
         meta: getPrepStageMeta("mix"),
-        units: prepSauces
+        units: prepSauces,
+        cooksCount
       }));
     }
 
@@ -657,6 +737,7 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
     if (produceCuts.length) prepBadges.push(`🔪 ${produceCuts.length} produce`);
     if (proteinCuts.length) prepBadges.push(`🥩 ${proteinCuts.length} protein`);
     if (prepMixes.length) prepBadges.push(`🥣 ${prepMixes.length} sauce/mix`);
+    if (cooksCount >= 2) prepBadges.push("👥 2 cooks");
 
     // Portion any no-cook (or Wave-1-only non-slow-cooker) meals now finished
     let portionExtraMin = 0;
@@ -668,12 +749,14 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
       prepBadges.push(`🏷️ Clear ${finishedAfterPrep.length} meal${finishedAfterPrep.length === 1 ? "" : "s"}`);
     }
 
-    wave2EstMin = wave2Picked.reduce((sum, u) => sum + u.durationMin, 0) + portionExtraMin;
+    wave2EstMin = scaleManualDurations(wave2Picked.map(u => u.durationMin), cooksCount) + portionExtraMin;
 
     waves.push({
       id: "wave_prep",
       phaseTitle: "Cutting Board & Active Prep",
-      subtitle: "Produce before raw proteins, prioritizing steps that unblock cooking.",
+      subtitle: cooksCount >= 2
+        ? "Split produce, proteins & sauces across 2 cooks before firing up the stove."
+        : "Produce before raw proteins, prioritizing steps that unblock cooking.",
       badges: prepBadges,
       estMin: wave2EstMin,
       groups
@@ -691,8 +774,9 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
   }
 
   /* -----------------------------------------------------------------
-     WAVE 3+: COOKING ROUNDS (BURNER & OVEN CONSTRAINED)
-     Max 2 active burners (+ 1 passive burner), 1 oven temp band (<=2 trays).
+     WAVE 3+: COOKING ROUNDS (EQUIPMENT-CONSTRAINED)
+     Respects activeBurners, passiveBurners, ovenTrays, ovenTempBandF,
+     slowCookers, and per-custom-stage capacities.
      As each meal finishes, portion it at the end of that round to clear pans!
      ----------------------------------------------------------------- */
   let cookRoundNum = 0;
@@ -701,9 +785,9 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
 
   while (scheduled.size < workUnits.length && cookRoundNum < maxSafetyRounds) {
     const remByRecipe = getRemainingWorkByRecipe();
-    let ready = workUnits.filter(u => !scheduled.has(u.unitId) && isReady(u)).sort((a, b) => compareByPriority(a, b, remByRecipe));
+    let ready = workUnits.filter(u => !scheduled.has(u.unitId) && isReady(u)).sort((a, b) => compareByPriority(a, b, remByRecipe, wavePriority));
     if (!ready.length) {
-      ready = workUnits.filter(u => !scheduled.has(u.unitId)).sort((a, b) => compareByPriority(a, b, remByRecipe));
+      ready = workUnits.filter(u => !scheduled.has(u.unitId)).sort((a, b) => compareByPriority(a, b, remByRecipe, wavePriority));
     }
 
     cookRoundNum++;
@@ -712,36 +796,43 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
     let passiveBurners = 0;
     let ovenTempF = null;
     let ovenTrays = 0;
+    let roundSlowCookers = 0;
     const customCounts = new Map();
 
     for (const u of ready) {
       if (u.station === "stove") {
         if (u.isPassiveStove) {
-          if (passiveBurners < MAX_PASSIVE_BURNERS) {
+          if (passiveBurners < maxPassiveBurners) {
             roundPicked.push(u);
             passiveBurners++;
-          } else if (activeBurners < MAX_ACTIVE_BURNERS) {
+          } else if (activeBurners < maxActiveBurners) {
             roundPicked.push(u);
             activeBurners++;
           }
         } else {
-          if (activeBurners < MAX_ACTIVE_BURNERS) {
+          if (activeBurners < maxActiveBurners) {
             roundPicked.push(u);
             activeBurners++;
           }
         }
       } else if (u.station === "oven") {
-        const tempOk = ovenTempF === null || u.ovenTempF === null || Math.abs(u.ovenTempF - ovenTempF) <= OVEN_TEMP_BAND_F;
-        if (tempOk && ovenTrays < MAX_OVEN_TRAYS) {
+        const tempOk = ovenTempF === null || u.ovenTempF === null || Math.abs(u.ovenTempF - ovenTempF) <= ovenTempBandF;
+        if (tempOk && ovenTrays < maxOvenTrays) {
           if (ovenTempF === null && u.ovenTempF !== null) ovenTempF = u.ovenTempF;
           roundPicked.push(u);
           ovenTrays++;
         }
-      } else if (u.station === "slow_cooker" || u.station === "blend" || u.station === "mix" || u.station === "cut") {
+      } else if (u.station === "slow_cooker") {
+        if (roundSlowCookers < maxSlowCookers) {
+          roundPicked.push(u);
+          roundSlowCookers++;
+        }
+      } else if (u.station === "blend" || u.station === "mix" || u.station === "cut") {
         roundPicked.push(u);
       } else {
         const cnt = customCounts.get(u.station) || 0;
-        if (cnt < 2) {
+        const cap = getCustomCap(u.station);
+        if (cnt < cap) {
           roundPicked.push(u);
           customCounts.set(u.station, cnt + 1);
         }
@@ -755,12 +846,13 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
     roundPicked.forEach(u => scheduled.add(u.unitId));
     const hasCook = roundPicked.some(u => COOKING_STATIONS.has(u.station));
     const badges = [];
-    if (activeBurners > 0) badges.push(`🔥 ${activeBurners}/${MAX_ACTIVE_BURNERS} active burner${activeBurners === 1 ? "" : "s"}`);
+    if (activeBurners > 0) badges.push(`🔥 ${activeBurners}/${maxActiveBurners} active burner${activeBurners === 1 ? "" : "s"}`);
     if (passiveBurners > 0) badges.push(`🫧 +${passiveBurners} simmer`);
     if (ovenTrays > 0) badges.push(`♨️ Oven${ovenTempF ? ` ${ovenTempF}°F` : ""} (${ovenTrays} tray${ovenTrays === 1 ? "" : "s"})`);
+    if (roundSlowCookers > 0) badges.push(`🍲 ${roundSlowCookers} Slow Cooker${roundSlowCookers === 1 ? "" : "s"}`);
     if (roundPicked.some(u => u.station === "blend")) badges.push("🌀 Blender");
 
-    const groups = buildWaveGroups(roundPicked, `cook_${cookRoundNum}`, { ovenTempF });
+    const groups = buildWaveGroups(roundPicked, `cook_${cookRoundNum}`, { ovenTempF, cooksCount });
 
     // Portion & clear any meals that just finished in this round!
     let roundPortionMin = 0;
@@ -772,8 +864,12 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
       badges.push(`🏷️ Portion ${finishedNow.length} meal${finishedNow.length === 1 ? "" : "s"}`);
     }
 
-    const cookMin = Math.max(...roundPicked.map(u => u.durationMin), 0);
-    const roundEstMin = cookMin + roundPortionMin;
+    const roundTiming = estimateEntriesTime(roundPicked.flatMap(u => u.entries), cooksCount);
+    const cookMin = roundTiming.nonSlowMin;
+    if (roundTiming.slowMin > wave1SlowCookerMin) wave1SlowCookerMin = roundTiming.slowMin;
+    const roundEstMin = (cooksCount >= 2 && cookMin > 0 && roundPortionMin > 0)
+      ? Math.max(cookMin, roundPortionMin)
+      : (cookMin + roundPortionMin);
     cookRoundsTotalMin += roundEstMin;
 
     waves.push({
@@ -781,9 +877,9 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
       phaseTitle: hasCook ? `Cook Round ${cookRoundNum}` : `Finish & Assembly`,
       subtitle: hasCook
         ? (finishedNow.length
-          ? "Max 2 active burners — portion finished meals at the end of this round to clear pans."
+          ? `Max ${maxActiveBurners} active burner${maxActiveBurners === 1 ? "" : "s"} — portion finished meals at the end of this round to clear pans.`
           : (cookRoundNum === 1
-            ? "Uses at most 2 active burners so everything stays easy to watch."
+            ? `Uses at most ${maxActiveBurners} active burner${maxActiveBurners === 1 ? "" : "s"} so everything stays easy to watch.`
             : "Start once burners or oven space free up from the previous round."))
         : "Final mixing, blending, or slicing, then pack finished meals.",
       badges,
@@ -843,13 +939,14 @@ export function buildBatchedKitchenPlan(batches, buildStagesFn) {
       timeSavedMin,
       waveCount: numberedWaves.length,
       totalSteps: allEntries.length,
-      recipeCount: batches.length
+      recipeCount: batches.length,
+      cooksCount
     }
   };
 }
 
-export function buildBatchedKitchenWaves(batches, buildStagesFn) {
-  return buildBatchedKitchenPlan(batches, buildStagesFn).waves;
+export function buildBatchedKitchenWaves(batches, buildStagesFn, rawPrepRules = null) {
+  return buildBatchedKitchenPlan(batches, buildStagesFn, rawPrepRules).waves;
 }
 
 const RAW_PROTEIN_META = {
@@ -890,12 +987,14 @@ function computeCustomSectionQtyText(entries) {
   return summarizeSharedFoodTotals(entries);
 }
 
-function estimateCustomWaveTime(entries) {
-  return estimateEntriesTime(entries);
+function estimateCustomWaveTime(entries, cooksCount = 1) {
+  return estimateEntriesTime(entries, cooksCount);
 }
 
-export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout = null) {
-  const autoPlan = buildBatchedKitchenPlan(batches, buildStagesFn);
+export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout = null, rawPrepRules = null) {
+  const rules = normalizePrepBatchingRules(rawPrepRules);
+  const cooksCount = rules.cooksCount;
+  const autoPlan = buildBatchedKitchenPlan(batches, buildStagesFn, rules);
   if (!customLayout || !Array.isArray(customLayout.waves) || !customLayout.waves.length) {
     return { ...autoPlan, isCustom: false };
   }
@@ -917,7 +1016,7 @@ export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout =
       const stationKey = cs?.stationKey || entries[0]?.item?.station || "mix";
       const meta = getBatchSectionMeta(stationKey);
       const distinctRecipes = new Set(entries.map(e => e.recipeId));
-      const timing = estimateEntriesTime(entries);
+      const timing = estimateEntriesTime(entries, cooksCount);
       return {
         id: String(cs?.id || `sec_${wIdx + 1}_${sIdx + 1}`),
         title: meta.label,
@@ -958,7 +1057,7 @@ export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout =
       const existingGroup = targetWave.groups.find(g => g.meta?.key === st);
       if (existingGroup) {
         existingGroup.entries.push(...entries);
-        existingGroup.estMin = estimateEntriesTime(existingGroup.entries).estMin;
+        existingGroup.estMin = estimateEntriesTime(existingGroup.entries, cooksCount).estMin;
         existingGroup.recipeCount = new Set(existingGroup.entries.map(e => e.recipeId)).size;
         existingGroup.totalQtyText = computeCustomSectionQtyText(existingGroup.entries);
       } else {
@@ -968,7 +1067,7 @@ export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout =
           title: meta.label,
           subtitle: "",
           meta,
-          estMin: estimateEntriesTime(entries).estMin,
+          estMin: estimateEntriesTime(entries, cooksCount).estMin,
           recipeCount: new Set(entries.map(e => e.recipeId)).size,
           totalQtyText: computeCustomSectionQtyText(entries),
           badgeTexts: [],
@@ -982,7 +1081,7 @@ export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout =
   let slowCookerMin = 0;
   const numberedWaves = resolvedWaves.map((w, idx) => {
     const waveEntries = w.groups.flatMap(g => g.entries);
-    const t = estimateCustomWaveTime(waveEntries);
+    const t = estimateCustomWaveTime(waveEntries, cooksCount);
     totalKitchenMin += t.nonSlowMin;
     if (t.slowMin > slowCookerMin) slowCookerMin = t.slowMin;
     return {
@@ -1008,7 +1107,8 @@ export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout =
       timeSavedMin,
       waveCount: numberedWaves.length,
       totalSteps: allEntries.length,
-      recipeCount: batches.length
+      recipeCount: batches.length,
+      cooksCount
     },
     isCustom: true
   };
@@ -1017,7 +1117,7 @@ export function resolveBatchedKitchenPlan(batches, buildStagesFn, customLayout =
 /* =====================================================================
    GROUP UNITS INSIDE A COOKING / START-FIRST WAVE INTO CLEAN CARDS
    ===================================================================== */
-function buildWaveGroups(units, prefix, { ovenTempF = null } = {}) {
+function buildWaveGroups(units, prefix, { ovenTempF = null, cooksCount = 1 } = {}) {
   const groups = [];
   const used = new Set();
 
@@ -1032,7 +1132,8 @@ function buildWaveGroups(units, prefix, { ovenTempF = null } = {}) {
         : (u.station === "oven" ? `Shared batch · 1 oven tray${u.ovenTempF ? ` (${u.ovenTempF}°F)` : ""}` : "Shared across recipes"),
       meta: u.meta,
       totalQtyText: u.totalQtyText,
-      units: [u]
+      units: [u],
+      cooksCount
     }));
   });
 
@@ -1062,7 +1163,8 @@ function buildWaveGroups(units, prefix, { ovenTempF = null } = {}) {
         title: `Oven${tempLabel}`,
         subtitle: stUnits.length > 1 ? "Roast/bake together on one preheat." : "",
         meta,
-        units: stUnits
+        units: stUnits,
+        cooksCount
       }));
     } else if (st === "stove") {
       const activeCount = stUnits.filter(u => !u.isPassiveStove).length;
@@ -1075,42 +1177,48 @@ function buildWaveGroups(units, prefix, { ovenTempF = null } = {}) {
         id: `${prefix}_stove`,
         title,
         meta,
-        units: stUnits
+        units: stUnits,
+        cooksCount
       }));
     } else if (st === "blend") {
       groups.push(makeGroupCard({
         id: `${prefix}_blend`,
         title: stUnits.length > 1 ? "Blender — Use & Wash Once" : "Blender",
         meta,
-        units: stUnits
+        units: stUnits,
+        cooksCount
       }));
     } else if (st === "slow_cooker") {
       groups.push(makeGroupCard({
         id: `${prefix}_slow_cooker`,
         title: "Slow Cooker",
         meta,
-        units: stUnits
+        units: stUnits,
+        cooksCount
       }));
     } else if (st === "cut") {
       groups.push(makeGroupCard({
         id: `${prefix}_cut`,
         title: "Post-Cook Slicing & Prep",
         meta,
-        units: stUnits
+        units: stUnits,
+        cooksCount
       }));
     } else if (st === "mix") {
       groups.push(makeGroupCard({
         id: `${prefix}_mix`,
         title: "Mix & Toss",
         meta,
-        units: stUnits
+        units: stUnits,
+        cooksCount
       }));
     } else {
       groups.push(makeGroupCard({
         id: `${prefix}_${st}`,
         title: meta.label,
         meta,
-        units: stUnits
+        units: stUnits,
+        cooksCount
       }));
     }
   });

@@ -1,7 +1,8 @@
 import { DAY_NAMES, DEFAULT_PERSON_COLORS, PERSON_COLOR_PALETTE } from "./config.js";
 import { esc, toast } from "./utils.js";
 import { applyPersonColorTheme, getActiveSessionDates, app, normalizePersonHex, persist } from "./state.js";
-import { TEMPLATE_SLOTS, normalizeAutofillRules, normalizePersonTemplate } from "./models.js";
+import { TEMPLATE_SLOTS, normalizeAutofillRules, normalizePersonTemplate, normalizePrepBatchingRules } from "./models.js";
+import { getCustomStages } from "./stages.js";
 import { balancePortionsForDates, displayPersonName } from "./calendar.js";
 
 /* =====================================================================
@@ -232,11 +233,25 @@ function renderAutofillRulesCard() {
   if (!wrap) return;
   const rules = normalizeAutofillRules(app.autofillRules);
   app.autofillRules = rules;
+  const prep = normalizePrepBatchingRules(rules.prepBatching);
+  rules.prepBatching = prep;
+  const customStages = getCustomStages();
 
   const modeValue = (r) => {
     if (r.mode === "same_all_week") return "same_all_week";
     if (r.mode === "no_repeats" || r.maxRepeats <= 1) return "no_repeats";
     return `repeat_${r.maxRepeats}`;
+  };
+
+  const renderCapOptions = (curVal, maxNum = 6, includeUnlimited = true) => {
+    const opts = [];
+    for (let i = 1; i <= maxNum; i++) {
+      opts.push(`<option value="${i}" ${curVal === i ? "selected" : ""}>${i}</option>`);
+    }
+    if (includeUnlimited) {
+      opts.push(`<option value="99" ${curVal >= 99 ? "selected" : ""}>Unlimited</option>`);
+    }
+    return opts.join("");
   };
 
   wrap.innerHTML = `
@@ -299,6 +314,140 @@ function renderAutofillRulesCard() {
             <span>${rules.minimizeLeftovers ? "On" : "Off"}</span>
           </button>
         </div>
+      </div>
+    </div>
+
+    <div class="rules-subsection">
+      <div>
+        <h4 class="rules-subhead">Prep Guide Sticky-Note Waves</h4>
+        <p class="rules-subcopy">
+          Configure kitchen equipment capacity, cook count, and wave strategy for auto-sectioning sticky notes on the Prep Guide.
+        </p>
+      </div>
+
+      <div class="rules-list">
+        <div class="rule-row">
+          <div class="rule-slot-col">
+            <span class="rule-icon-tag" aria-hidden="true">👥</span>
+            <span class="rule-slot-name">Cooks in Kitchen</span>
+          </div>
+          <div class="rule-controls">
+            <select class="control rule-select" aria-label="Cooks in kitchen" onchange="setPrepBatchingRule('cooksCount', Number(this.value))">
+              <option value="1" ${prep.cooksCount === 1 ? "selected" : ""}>1 Cook</option>
+              <option value="2" ${prep.cooksCount === 2 ? "selected" : ""}>2 Cooks (Parallel prep)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="rule-row">
+          <div class="rule-slot-col">
+            <span class="rule-icon-tag" aria-hidden="true">⏱️</span>
+            <span class="rule-slot-name">Start-First Wave</span>
+          </div>
+          <div class="rule-controls">
+            <select class="control rule-select rule-select-wide" aria-label="Start-first wave behavior" onchange="setPrepBatchingRule('startFirstMode', this.value)">
+              <option value="all" ${prep.startFirstMode === "all" ? "selected" : ""}>Slow cooker + passive + roasts</option>
+              <option value="slow_cooker_only" ${prep.startFirstMode === "slow_cooker_only" ? "selected" : ""}>Slow cooker only</option>
+              <option value="off" ${prep.startFirstMode === "off" ? "selected" : ""}>Off (prep all first)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="rule-row">
+          <div class="rule-slot-col">
+            <span class="rule-icon-tag" aria-hidden="true">🧭</span>
+            <span class="rule-slot-name">Wave Priority</span>
+          </div>
+          <div class="rule-controls">
+            <select class="control rule-select rule-select-wide" aria-label="Wave ordering priority" onchange="setPrepBatchingRule('wavePriority', this.value)">
+              <option value="fastest" ${prep.wavePriority === "fastest" ? "selected" : ""}>Fastest total time</option>
+              <option value="clear_counters" ${prep.wavePriority === "clear_counters" ? "selected" : ""}>Clear counters fastest</option>
+              <option value="minimize_dishes" ${prep.wavePriority === "minimize_dishes" ? "selected" : ""}>Minimize dishwashing</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="rule-row">
+          <div class="rule-slot-col">
+            <span class="rule-icon-tag" aria-hidden="true">🔥</span>
+            <span class="rule-slot-name">Stove Burners</span>
+          </div>
+          <div class="rule-controls">
+            <span class="rule-inline-lbl">Active</span>
+            <select class="control rule-select rule-select-compact" aria-label="Active burners per round" onchange="setPrepBatchingRule('activeBurners', Number(this.value))">
+              ${[1, 2, 3, 4].map(n => `<option value="${n}" ${prep.activeBurners === n ? "selected" : ""}>${n}</option>`).join("")}
+            </select>
+            <span class="rule-inline-lbl">Simmer</span>
+            <select class="control rule-select rule-select-compact" aria-label="Passive simmer burners per round" onchange="setPrepBatchingRule('passiveBurners', Number(this.value))">
+              ${[0, 1, 2, 3].map(n => `<option value="${n}" ${prep.passiveBurners === n ? "selected" : ""}>${n}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="rule-row">
+          <div class="rule-slot-col">
+            <span class="rule-icon-tag" aria-hidden="true">♨️</span>
+            <span class="rule-slot-name">Oven</span>
+          </div>
+          <div class="rule-controls">
+            <span class="rule-inline-lbl">Trays</span>
+            <select class="control rule-select rule-select-compact" aria-label="Oven trays per round" onchange="setPrepBatchingRule('ovenTrays', Number(this.value))">
+              ${[1, 2, 3, 4].map(n => `<option value="${n}" ${prep.ovenTrays === n ? "selected" : ""}>${n}</option>`).join("")}
+            </select>
+            <span class="rule-inline-lbl">Temp</span>
+            <select class="control rule-select rule-select-compact" aria-label="Oven temperature grouping band" onchange="setPrepBatchingRule('ovenTempBandF', Number(this.value))">
+              <option value="0" ${prep.ovenTempBandF === 0 ? "selected" : ""}>Exact</option>
+              <option value="25" ${prep.ovenTempBandF === 25 ? "selected" : ""}>±25°F</option>
+              <option value="50" ${prep.ovenTempBandF === 50 ? "selected" : ""}>±50°F</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="rule-row">
+          <div class="rule-slot-col">
+            <span class="rule-icon-tag" aria-hidden="true">🍲</span>
+            <span class="rule-slot-name">Slow Cookers</span>
+          </div>
+          <div class="rule-controls">
+            <span class="rule-inline-lbl">Max at once</span>
+            <select class="control rule-select rule-select-compact" aria-label="Slow cooker capacity" onchange="setPrepBatchingRule('slowCookers', Number(this.value))">
+              ${renderCapOptions(prep.slowCookers, 6, true)}
+            </select>
+          </div>
+        </div>
+
+        ${customStages.map(st => {
+          const curCap = prep.customStageCapacities?.[st.key] ?? prep.customApplianceDefault;
+          return `
+            <div class="rule-row">
+              <div class="rule-slot-col">
+                <span class="rule-icon-tag" style="background:${esc(st.bg)}; color:${esc(st.text)};" aria-hidden="true">${esc(st.icon || "✨")}</span>
+                <span class="rule-slot-name">${esc(st.label)}</span>
+              </div>
+              <div class="rule-controls">
+                <span class="rule-inline-lbl">Max at once</span>
+                <select class="control rule-select rule-select-compact" aria-label="${esc(st.label)} capacity" onchange="setPrepCustomStageCapacity('${esc(st.key)}', Number(this.value))">
+                  ${renderCapOptions(curCap, 6, true)}
+                </select>
+              </div>
+            </div>
+          `;
+        }).join("")}
+
+        ${!customStages.length ? `
+          <div class="rule-row">
+            <div class="rule-slot-col">
+              <span class="rule-icon-tag" aria-hidden="true">✨</span>
+              <span class="rule-slot-name">Custom Appliances</span>
+            </div>
+            <div class="rule-controls">
+              <span class="rule-inline-lbl">Max at once</span>
+              <select class="control rule-select rule-select-compact" aria-label="Custom appliance default capacity" onchange="setPrepBatchingRule('customApplianceDefault', Number(this.value))">
+                ${renderCapOptions(prep.customApplianceDefault, 6, true)}
+              </select>
+            </div>
+          </div>
+        ` : ""}
       </div>
     </div>
   `;
@@ -416,6 +565,26 @@ window.toggleAutofillMinimizeLeftovers = function() {
   rules.minimizeLeftovers = !rules.minimizeLeftovers;
   app.autofillRules = rules;
   if (app.autoFit) balancePortionsForDates(getActiveSessionDates());
+  persist();
+  renderAutofillRulesCard();
+};
+
+window.setPrepBatchingRule = function(field, val) {
+  const rules = normalizeAutofillRules(app.autofillRules);
+  const prep = normalizePrepBatchingRules(rules.prepBatching);
+  prep[field] = val;
+  rules.prepBatching = normalizePrepBatchingRules(prep);
+  app.autofillRules = rules;
+  persist();
+  renderAutofillRulesCard();
+};
+
+window.setPrepCustomStageCapacity = function(stageKey, val) {
+  const rules = normalizeAutofillRules(app.autofillRules);
+  const prep = normalizePrepBatchingRules(rules.prepBatching);
+  prep.customStageCapacities = { ...(prep.customStageCapacities || {}), [stageKey]: val };
+  rules.prepBatching = normalizePrepBatchingRules(prep);
+  app.autofillRules = rules;
   persist();
   renderAutofillRulesCard();
 };

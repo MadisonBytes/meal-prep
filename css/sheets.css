@@ -1284,18 +1284,18 @@ html.keyboard-open .sheet-footer {
 /* =====================================================================
    PREVENT iOS SAFARI AUTO-ZOOM ON ALL FORM INPUTS / SELECTS / TEXTAREAS
    ===================================================================== */
-input, select, textarea {
+input, select:not(.rule-select), textarea {
   font-size: 16px;
 }
 
 @supports (-webkit-touch-callout: none) {
-  input, select, textarea, .control, .pantry-pill input, .pantry-pill select, .ios-stepper input, .macro-cell input, .compact-date-row .control.date-compact, .desktop-portion-input {
+  input, select:not(.rule-select), textarea, .control:not(.rule-select), .pantry-pill input, .pantry-pill select, .ios-stepper input, .macro-cell input, .compact-date-row .control.date-compact, .desktop-portion-input {
     font-size: 16px !important;
   }
 }
 
 @media (max-width: 900px) {
-  input, select, textarea, .control, .pantry-pill input, .pantry-pill select, .ios-stepper input, .macro-cell input, .compact-date-row .control.date-compact, .desktop-portion-input {
+  input, select:not(.rule-select), textarea, .control:not(.rule-select), .pantry-pill input, .pantry-pill select, .ios-stepper input, .macro-cell input, .compact-date-row .control.date-compact, .desktop-portion-input {
     font-size: 16px !important;
   }
 }

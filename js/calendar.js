@@ -8,7 +8,7 @@ import { renderCurrentTab } from "./navigation.js";
 /* =====================================================================
    CALENDAR & MACRO CALCULATIONS (INCLUDING SIDES)
    ===================================================================== */
-let sessionFormMode = null; // null | { mode: "new"|"edit", id?, name, startDate, endDate, pickStep: "start"|"end", viewYm }
+let sessionFormMode = null; // null | { mode: "new"|"edit"|"duplicate", id?, sourceId?, name, startDate, endDate, pickStep: "start"|"end", viewYm }
 
 export function displayPersonName(pk) {
   return String(app.people?.[pk]?.name || "").trim() || (pk === "p1" ? "Person 1" : "Person 2");
@@ -482,6 +482,22 @@ function buildCalendarMonthGrid(ym) {
   });
 }
 
+function buildDuplicatedSessionDays(sourceSession, targetDates) {
+  if (!sourceSession || !Array.isArray(targetDates) || !targetDates.length) return {};
+  const sourceDates = getSessionDates(sourceSession.startDate, sourceSession.endDate);
+  const sourceDays = getSessionDays(sourceSession);
+  if (!sourceDates.length) return {};
+  const copiedDays = {};
+  targetDates.forEach((targetIso, idx) => {
+    const srcIso = sourceDates[idx % sourceDates.length];
+    const srcRec = sourceDays?.[srcIso];
+    if (srcRec) {
+      copiedDays[targetIso] = JSON.parse(JSON.stringify(srcRec));
+    }
+  });
+  return copiedDays;
+}
+
 function renderSessionManagerBody() {
   const body = document.getElementById("session-manager-body");
   const titleEl = document.getElementById("session-sheet-title");
@@ -489,7 +505,15 @@ function renderSessionManagerBody() {
 
   if (sessionFormMode) {
     const isEdit = sessionFormMode.mode === "edit";
-    if (titleEl) titleEl.textContent = isEdit ? "Edit Session" : "New Meal Prep Session";
+    const isDuplicate = sessionFormMode.mode === "duplicate";
+    const sourceSession = isDuplicate
+      ? (app.sessions || []).find(x => x.id === sessionFormMode.sourceId)
+      : null;
+    if (titleEl) {
+      titleEl.textContent = isEdit
+        ? "Edit Session"
+        : (isDuplicate ? "Duplicate Meal Plan" : "New Meal Prep Session");
+    }
 
     const sDate = sessionFormMode.startDate;
     const eDate = sessionFormMode.endDate || sDate;
@@ -498,8 +522,29 @@ function renderSessionManagerBody() {
     const cells = buildCalendarMonthGrid(sessionFormMode.viewYm);
     const pickingEnd = sessionFormMode.pickStep === "end";
 
+    let dupBannerHtml = "";
+    if (isDuplicate && sourceSession) {
+      const sourceMealCount = countSessionMeals(sourceSession);
+      const sourceRange = formatSessionRange(sourceSession.startDate, sourceSession.endDate, true);
+      const sourceDaysCount = getSessionDates(sourceSession.startDate, sourceSession.endDate).length;
+      const targetDaysCount = sessionFormMode.endDate ? getSessionDates(sDate, eDate).length : 1;
+      let lengthNote = "";
+      if (sessionFormMode.endDate && targetDaysCount > sourceDaysCount) {
+        lengthNote = ` • Meals repeat across ${durBadge}`;
+      } else if (sessionFormMode.endDate && targetDaysCount < sourceDaysCount) {
+        lengthNote = ` • Copies first ${targetDaysCount} day${targetDaysCount === 1 ? "" : "s"}`;
+      }
+      dupBannerHtml = `
+        <div class="session-dup-banner">
+          <div class="session-dup-title">Copying meals from <strong>${esc(sourceSession.name)}</strong></div>
+          <div class="session-dup-sub num">${esc(sourceRange)} • ${sourceMealCount} meal${sourceMealCount === 1 ? "" : "s"}${esc(lengthNote)}</div>
+        </div>
+      `;
+    }
+
     body.innerHTML = `
       <div class="session-form-card">
+        ${dupBannerHtml}
         <div class="range-summary-pills">
           <div class="range-summary-pill ${!pickingEnd ? "active-step" : ""}">
             <span class="range-summary-lbl">Start Date</span>
@@ -550,7 +595,7 @@ function renderSessionManagerBody() {
 
         <div style="display:flex; gap:8px; margin-top:2px;">
           <button type="button" class="btn btn-pill" style="flex:1;" onclick="cancelSessionForm()">Back</button>
-          <button type="button" class="btn btn-blue btn-pill" style="flex:2;" onclick="saveSessionForm()">${isEdit ? "Save Changes" : `Create Plan (${durBadge})`}</button>
+          <button type="button" class="btn btn-blue btn-pill" style="flex:2;" onclick="saveSessionForm()">${isEdit ? "Save Changes" : (isDuplicate ? `Duplicate Plan (${durBadge})` : `Create Plan (${durBadge})`)}</button>
         </div>
       </div>
     `;
@@ -582,7 +627,8 @@ function renderSessionManagerBody() {
                 ${esc(range)} • ${mealCount} meal${mealCount === 1 ? "" : "s"}
               </div>
             </button>
-            <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+            <div class="session-list-actions">
+              <button type="button" class="btn btn-xs btn-tint-blue" onclick="startDuplicateSessionForm('${s.id}')" title="Copy meals into a new set of weeks">Duplicate</button>
               <button type="button" class="btn btn-xs" onclick="startEditSessionForm('${s.id}')">Edit</button>
               ${sorted.length > 1 ? `<button type="button" class="btn btn-xs btn-danger-tint" onclick="deleteSession('${s.id}')" aria-label="Delete session">✕</button>` : ""}
             </div>
@@ -655,6 +701,23 @@ window.startEditSessionForm = function(sessionId) {
   renderSessionManagerBody();
 };
 
+window.startDuplicateSessionForm = function(sessionId) {
+  const s = (app.sessions || []).find(x => x.id === sessionId);
+  if (!s) return;
+  const nextStart = getNextAvailableStartDate();
+  const sourceDayCount = Math.max(1, getSessionDates(s.startDate, s.endDate).length);
+  sessionFormMode = {
+    mode: "duplicate",
+    sourceId: s.id,
+    name: "",
+    startDate: nextStart,
+    endDate: addDaysIso(nextStart, sourceDayCount - 1),
+    pickStep: "start",
+    viewYm: toYearMonth(nextStart)
+  };
+  renderSessionManagerBody();
+};
+
 window.cancelSessionForm = function() {
   sessionFormMode = null;
   renderSessionManagerBody();
@@ -712,6 +775,17 @@ window.saveSessionForm = function() {
       }
       toast("Plan updated");
     }
+  } else if (sessionFormMode.mode === "duplicate") {
+    const source = (app.sessions || []).find(s => s.id === sessionFormMode.sourceId);
+    const copiedDays = source ? buildDuplicatedSessionDays(source, dates) : {};
+    const created = createSessionRecord({ name: finalName, startDate: sDate, endDate: eDate, days: copiedDays });
+    app.sessions.push(created);
+    app.activeSessionId = created.id;
+    app.activeWeekStart = created.startDate;
+    app.batchScope = { weekFilter: "all" };
+    app.selectedDayIso = dates.includes(todayIso) ? todayIso : dates[0];
+    const copiedMeals = countSessionMeals(created);
+    toast(`Duplicated plan (${copiedMeals} meal${copiedMeals === 1 ? "" : "s"} • ${formatSessionDurationBadge(sDate, eDate)})`);
   } else {
     const created = createSessionRecord({ name: finalName, startDate: sDate, endDate: eDate });
     app.sessions.push(created);
@@ -738,7 +812,7 @@ window.deleteSession = function(sessionId) {
     () => {
       app.sessions = app.sessions.filter(s => s.id !== sessionId);
       cleanupSessionScopedData(sessionId);
-      if (sessionFormMode?.id === sessionId) sessionFormMode = null;
+      if (sessionFormMode?.id === sessionId || sessionFormMode?.sourceId === sessionId) sessionFormMode = null;
       if (app.activeSessionId === sessionId) {
         const next = app.sessions[0];
         app.activeSessionId = next.id;

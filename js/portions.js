@@ -461,7 +461,12 @@ function mutateCustomBatchedLayout(mutator) {
   const batches = batchDemandForScope();
   if (!batches.length) return;
   const prefs = ensurePrepPrefs();
-  const resolved = resolveBatchedKitchenPlan(batches, buildBatchStagesWithPortionLabel, prefs.customWavesByScope[scopeKey]);
+  const resolved = resolveBatchedKitchenPlan(
+    batches,
+    buildBatchStagesWithPortionLabel,
+    prefs.customWavesByScope[scopeKey],
+    app.autofillRules?.prepBatching
+  );
   const layout = serializeWavesToCustomLayout(resolved.waves);
 
   const ok = mutator(layout);
@@ -730,7 +735,8 @@ function renderBatchedView(batches, scopeKey) {
   const { waves: rawWaves, summary, isCustom } = resolveBatchedKitchenPlan(
     batches,
     buildBatchStagesWithPortionLabel,
-    customLayout
+    customLayout,
+    app.autofillRules?.prepBatching
   );
 
   // In Preview mode, hide completely empty sections/waves so the view stays clean
@@ -776,6 +782,7 @@ function renderBatchedView(batches, scopeKey) {
         </div>
       </div>
       <div class="prep-wave-rollup-pills">
+        ${summary.cooksCount >= 2 ? `<span class="cat-pill num">👥 2 cooks</span>` : ""}
         <span class="cat-pill num">${waves.length} wave${waves.length === 1 ? "" : "s"}</span>
         <span class="cat-pill num">${summary.recipeCount} recipe${summary.recipeCount === 1 ? "" : "s"}</span>
         ${summary.timeSavedMin >= 5 ? `<span class="cat-pill num prep-wave-saved-pill">⚡ Saves ~${formatDurationMin(summary.timeSavedMin)}</span>` : ""}
@@ -1016,7 +1023,12 @@ function collectPrepStickyNotesForPdf() {
   if (mode === "batched") {
     const scopeKey = getActiveBatchRange().key;
     const customLayout = ensurePrepPrefs().customWavesByScope[scopeKey] || null;
-    const { waves } = resolveBatchedKitchenPlan(batches, buildBatchStagesWithPortionLabel, customLayout);
+    const { waves } = resolveBatchedKitchenPlan(
+      batches,
+      buildBatchStagesWithPortionLabel,
+      customLayout,
+      app.autofillRules?.prepBatching
+    );
     const ordered = waves.flatMap(w => w.groups.flatMap(g => g.entries));
     return ordered.map(e => buildStickyNotePdfItem(e.item, e.ingMap, e.mult, e.recipeName));
   }

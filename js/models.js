@@ -102,6 +102,71 @@ export function normalizePersonTemplate(raw, pk = "p1") {
   return { days };
 }
 
+export function defaultPrepBatchingRules() {
+  return {
+    activeBurners: 2,
+    passiveBurners: 1,
+    ovenTrays: 2,
+    ovenTempBandF: 25,
+    slowCookers: 2,
+    customApplianceDefault: 2,
+    customStageCapacities: {},
+    startFirstMode: "all",
+    wavePriority: "fastest",
+    cooksCount: 1
+  };
+}
+
+export function normalizePrepBatchingRules(raw) {
+  const def = defaultPrepBatchingRules();
+  const r = (raw && typeof raw === "object") ? raw : {};
+  const clamp = (val, min, max, fallback) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  };
+  const clampCap = (val, fallback) => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    if (n >= 99) return 99;
+    return Math.max(1, Math.min(6, Math.round(n)));
+  };
+
+  const validBands = [0, 25, 50];
+  const parsedBand = Number(r.ovenTempBandF);
+  const ovenTempBandF = validBands.includes(parsedBand) ? parsedBand : def.ovenTempBandF;
+
+  const validStartModes = ["all", "slow_cooker_only", "off"];
+  const startFirstMode = validStartModes.includes(r.startFirstMode) ? r.startFirstMode : def.startFirstMode;
+
+  const validPriorities = ["fastest", "clear_counters", "minimize_dishes"];
+  const wavePriority = validPriorities.includes(r.wavePriority) ? r.wavePriority : def.wavePriority;
+
+  const cooksCount = Number(r.cooksCount) === 2 ? 2 : 1;
+
+  const customStageCapacities = {};
+  if (r.customStageCapacities && typeof r.customStageCapacities === "object") {
+    Object.entries(r.customStageCapacities).forEach(([k, v]) => {
+      const key = String(k || "").trim();
+      if (!key) return;
+      customStageCapacities[key] = clampCap(v, def.customApplianceDefault);
+    });
+  }
+
+  return {
+    activeBurners: clamp(r.activeBurners, 1, 4, def.activeBurners),
+    passiveBurners: clamp(r.passiveBurners, 0, 3, def.passiveBurners),
+    ovenTrays: clamp(r.ovenTrays, 1, 4, def.ovenTrays),
+    ovenTempBandF,
+    slowCookers: clampCap(r.slowCookers, def.slowCookers),
+    customApplianceDefault: clampCap(r.customApplianceDefault, def.customApplianceDefault),
+    customStageCapacities,
+    startFirstMode,
+    wavePriority,
+    cooksCount
+  };
+}
+
 export function defaultAutofillRules() {
   return {
     Breakfast: { mode: "same_all_week", maxRepeats: 7, shared: false },
@@ -109,7 +174,8 @@ export function defaultAutofillRules() {
     Dinner:    { mode: "repeat_n",      maxRepeats: 2, shared: true  },
     Snack:     { mode: "same_all_week", maxRepeats: 7, shared: false },
     includeSuggestedSides: true,
-    minimizeLeftovers: false
+    minimizeLeftovers: false,
+    prepBatching: defaultPrepBatchingRules()
   };
 }
 
@@ -133,6 +199,7 @@ export function normalizeAutofillRules(raw) {
   });
   out.includeSuggestedSides = typeof raw.includeSuggestedSides === "boolean" ? raw.includeSuggestedSides : true;
   out.minimizeLeftovers = typeof raw.minimizeLeftovers === "boolean" ? raw.minimizeLeftovers : false;
+  out.prepBatching = normalizePrepBatchingRules(raw.prepBatching);
   return out;
 }
 
