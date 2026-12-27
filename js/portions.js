@@ -21,6 +21,7 @@ let movingNoteMasterKey = null;
 let draggingNoteMasterKey = null;
 let prepTimerLogOpen = false;
 let prepTimerIntervalId = null;
+let prepCelebrationCleanup = null;
 
 function formatShortSlashDate(iso) {
   const [y, m, d] = String(iso || "").split("-");
@@ -456,19 +457,7 @@ window.prepTimerResume = function() {
   toast("Prep clock resumed");
 };
 
-window.prepTimerStop = function() {
-  const scopeKey = getActiveBatchRange().key;
-  const timer = ensureScopeTimer(scopeKey);
-  if (timer.status !== "running" && timer.status !== "paused") return;
-  const now = Date.now();
-  const totalElapsedMs = getTimerElapsedMs(timer, now);
-  timer.accumulatedMs = totalElapsedMs;
-  timer.lastResumedAt = null;
-  timer.stoppedAt = now;
-  timer.status = "stopped";
-  recordTimerEvent(scopeKey, { type: "stop", label: "Stopped prep clock", icon: "⏹" });
-
-  // Archive completed run into history with planned snapshot for Retro comparisons
+function getPrepCompletionCounts(scopeKey) {
   const checkedMap = ensurePrepPrefs().checkedByScope[scopeKey] || {};
   const batches = batchDemandForScope();
   let totalSteps = 0;
@@ -480,7 +469,32 @@ window.prepTimerStop = function() {
       if (checkedMap[`${b.recipe.id}::${st.id}`]) completedSteps++;
     });
   });
+  return {
+    totalSteps,
+    completedSteps,
+    allDone: totalSteps > 0 && completedSteps === totalSteps
+  };
+}
 
+function stopPrepTimerForScope(scopeKey, { completedAll = false } = {}) {
+  const timer = ensureScopeTimer(scopeKey);
+  if (timer.status !== "running" && timer.status !== "paused") {
+    return { stopped: false, elapsedMs: getTimerElapsedMs(timer) };
+  }
+  const now = Date.now();
+  const totalElapsedMs = getTimerElapsedMs(timer, now);
+  timer.accumulatedMs = totalElapsedMs;
+  timer.lastResumedAt = null;
+  timer.stoppedAt = now;
+  timer.status = "stopped";
+  recordTimerEvent(scopeKey, {
+    type: "stop",
+    label: completedAll ? "Completed all prep steps — clock stopped" : "Stopped prep clock",
+    icon: completedAll ? "🎉" : "⏹"
+  });
+
+  // Archive completed run into history with planned snapshot for Retro comparisons
+  const { totalSteps, completedSteps } = getPrepCompletionCounts(scopeKey);
   const snap = buildPlannedSnapshotForScope(scopeKey);
   timer.history.unshift({
     id: `run_${now}`,
@@ -496,10 +510,252 @@ window.prepTimerStop = function() {
   });
   if (timer.history.length > 25) timer.history = timer.history.slice(0, 25);
 
+  return { stopped: true, elapsedMs: totalElapsedMs };
+}
+
+window.prepTimerStop = function() {
+  const scopeKey = getActiveBatchRange().key;
+  const res = stopPrepTimerForScope(scopeKey);
+  if (!res.stopped) return;
   persist();
   renderPortions();
-  toast(`Prep finished in ${formatTimerShortElapsed(totalElapsedMs)}`);
+  toast(`Prep finished in ${formatTimerShortElapsed(res.elapsedMs)}`);
 };
+
+function dismissPrepCelebration() {
+  if (typeof prepCelebrationCleanup === "function") {
+    const fn = prepCelebrationCleanup;
+    prepCelebrationCleanup = null;
+    fn();
+  }
+}
+
+window.dismissPrepCelebration = dismissPrepCelebration;
+
+window.celebrationOpenRetro = function() {
+  dismissPrepCelebration();
+  const detailBackdrop = document.getElementById("recipe-detail-backdrop");
+  if (detailBackdrop && !detailBackdrop.classList.contains("hidden") && typeof window.closeSheet === "function") {
+    window.closeSheet("recipe-detail-backdrop");
+  }
+  window.setPrepViewMode("history");
+};
+
+function triggerPrepCelebration({ totalSteps = 0, stoppedClock = false, elapsedMs = 0 } = {}) {
+  dismissPrepCelebration();
+
+  const reducedMotion = Boolean(
+    window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+
+  // Subtle glow pulse on the timer card if visible
+  const timerCard = document.querySelector("#sec-portions .prep-timer-card");
+  if (timerCard) {
+    timerCard.classList.remove("is-celebrating");
+    void timerCard.offsetWidth;
+    timerCard.classList.add("is-celebrating");
+    setTimeout(() => timerCard.classList.remove("is-celebrating"), 1700);
+  }
+
+  let canvas = null;
+  let rafId = null;
+
+  if (!reducedMotion) {
+    canvas = document.createElement("canvas");
+    canvas.className = "prep-confetti-canvas no-print";
+    canvas.setAttribute("aria-hidden", "true");
+    document.body.appendChild(canvas);
+
+    const ctx = canvas.getContext("2d");
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const resizeCanvas = () => {
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resizeCanvas();
+
+    const colors = [
+      "#10b981", "#34d399", "#6366f1", "#38bdf8",
+      "#ec4899", "#f59e0b", "#a78bfa", "#fb7185"
+    ];
+    const shapes = ["rect", "ribbon", "circle"];
+    const particles = [];
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+
+    const spawnBurst = (originX, originY, angleMin, angleMax, count, speedMin, speedMax) => {
+      for (let i = 0; i < count; i++) {
+        const angle = angleMin + Math.random() * (angleMax - angleMin);
+        const speed = speedMin + Math.random() * (speedMax - speedMin);
+        particles.push({
+          x: originX + (Math.random() - 0.5) * 24,
+          y: originY + (Math.random() - 0.5) * 18,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          size: 6 + Math.random() * 6,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          shape: shapes[Math.floor(Math.random() * shapes.length)],
+          rotation: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.24,
+          tilt: Math.random() * Math.PI * 2,
+          vTilt: 0.08 + Math.random() * 0.14,
+          life: 0,
+          maxLife: 135 + Math.random() * 65
+        });
+      }
+    };
+
+    // Left & right celebratory cannons + gentle top shower
+    spawnBurst(w * 0.12, h * 0.88, -Math.PI * 0.44, -Math.PI * 0.16, 48, 10, 19);
+    spawnBurst(w * 0.88, h * 0.88, -Math.PI * 0.84, -Math.PI * 0.56, 48, 10, 19);
+    for (let i = 0; i < 36; i++) {
+      particles.push({
+        x: Math.random() * w,
+        y: -14 - Math.random() * 140,
+        vx: (Math.random() - 0.5) * 3.2,
+        vy: 2.2 + Math.random() * 4.2,
+        size: 6 + Math.random() * 5,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        shape: shapes[Math.floor(Math.random() * shapes.length)],
+        rotation: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 0.2,
+        tilt: Math.random() * Math.PI * 2,
+        vTilt: 0.08 + Math.random() * 0.12,
+        life: 0,
+        maxLife: 155 + Math.random() * 70
+      });
+    }
+
+    const tick = () => {
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      let alive = 0;
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        p.life++;
+        if (p.life > p.maxLife || p.y > window.innerHeight + 40) continue;
+        alive++;
+
+        p.vx *= 0.988;
+        p.vy = p.vy * 0.988 + 0.28;
+        p.x += p.vx + Math.sin(p.tilt) * 0.7;
+        p.y += p.vy;
+        p.rotation += p.vRot;
+        p.tilt += p.vTilt;
+
+        const fadeStart = p.maxLife * 0.72;
+        const alpha = p.life > fadeStart
+          ? Math.max(0, 1 - (p.life - fadeStart) / (p.maxLife - fadeStart))
+          : 1;
+
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rotation);
+        ctx.fillStyle = p.color;
+        const wobbleY = Math.max(0.25, Math.abs(Math.cos(p.tilt)));
+
+        if (p.shape === "circle") {
+          ctx.beginPath();
+          ctx.arc(0, 0, p.size * 0.42, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.shape === "ribbon") {
+          ctx.fillRect(-p.size * 0.75, -p.size * 0.22 * wobbleY, p.size * 1.5, p.size * 0.44 * wobbleY);
+        } else {
+          ctx.fillRect(-p.size * 0.5, -p.size * 0.35 * wobbleY, p.size, p.size * 0.7 * wobbleY);
+        }
+        ctx.restore();
+      }
+
+      if (alive > 0) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        rafId = null;
+        if (canvas && canvas.parentNode) canvas.remove();
+        canvas = null;
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+  }
+
+  const timePillHtml = stoppedClock
+    ? `<div class="prep-celebration-time-pill num"><span class="prep-celebration-time-dot" aria-hidden="true"></span>Clock stopped · <strong>${esc(formatTimerShortElapsed(elapsedMs))}</strong></div>`
+    : "";
+  const subText = stoppedClock
+    ? `All ${totalSteps} prep step${totalSteps === 1 ? "" : "s"} checked off and saved to History.`
+    : `All ${totalSteps} prep step${totalSteps === 1 ? "" : "s"} checked off — great work!`;
+
+  const overlay = document.createElement("div");
+  overlay.id = "prep-celebration-overlay";
+  overlay.className = "prep-celebration-overlay no-print";
+  overlay.setAttribute("role", "status");
+  overlay.setAttribute("aria-live", "polite");
+  overlay.innerHTML = `
+    <div class="prep-celebration-card">
+      <div class="prep-celebration-badge-wrap" aria-hidden="true">
+        <span class="prep-celebration-ring"></span>
+        <span class="prep-celebration-spark s1">✦</span>
+        <span class="prep-celebration-spark s2">✦</span>
+        <span class="prep-celebration-spark s3">★</span>
+        <div class="prep-celebration-badge">
+          <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 6 9 17l-5-5" />
+          </svg>
+        </div>
+      </div>
+      <h3 class="prep-celebration-title">Prep Complete!</h3>
+      <p class="prep-celebration-sub">${esc(subText)}</p>
+      ${timePillHtml}
+      <div class="prep-celebration-actions">
+        ${stoppedClock ? `<button type="button" class="btn btn-sm btn-tint-indigo btn-pill" onclick="celebrationOpenRetro()">View Retro</button>` : ""}
+        <button type="button" class="btn btn-sm btn-blue btn-pill" onclick="dismissPrepCelebration()">Done</button>
+      </div>
+    </div>
+  `;
+
+  overlay.addEventListener("click", (ev) => {
+    if (ev.target === overlay) dismissPrepCelebration();
+  });
+
+  const onKeyDown = (ev) => {
+    if (ev.key === "Escape") dismissPrepCelebration();
+  };
+  document.addEventListener("keydown", onKeyDown);
+  document.body.appendChild(overlay);
+
+  const autoDismissTimer = setTimeout(() => {
+    dismissPrepCelebration();
+  }, 6500);
+
+  prepCelebrationCleanup = () => {
+    clearTimeout(autoDismissTimer);
+    document.removeEventListener("keydown", onKeyDown);
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    if (canvas && canvas.parentNode) canvas.remove();
+    if (overlay && overlay.parentNode) {
+      overlay.classList.add("is-leaving");
+      setTimeout(() => {
+        if (overlay.parentNode) overlay.remove();
+      }, 220);
+    }
+  };
+}
+
+function handlePrepCompletionTransition(scopeKey, wasAllDone) {
+  if (wasAllDone) return { celebrate: false };
+  const after = getPrepCompletionCounts(scopeKey);
+  if (!after.allDone) return { celebrate: false };
+  const stopResult = stopPrepTimerForScope(scopeKey, { completedAll: true });
+  return {
+    celebrate: true,
+    totalSteps: after.totalSteps,
+    stoppedClock: stopResult.stopped,
+    elapsedMs: stopResult.elapsedMs
+  };
+}
 
 window.prepTimerNewRun = function() {
   const scopeKey = getActiveBatchRange().key;
@@ -641,6 +897,7 @@ window.toggleMasterStageCheck = function(e, masterKey) {
   const scopeKey = getActiveBatchRange().key;
   const prefs = ensurePrepPrefs();
   const map = getScopeMap(prefs.checkedByScope, scopeKey);
+  const wasAllDone = getPrepCompletionCounts(scopeKey).allDone;
 
   const nextChecked = !map[masterKey];
   if (nextChecked) map[masterKey] = true;
@@ -649,9 +906,12 @@ window.toggleMasterStageCheck = function(e, masterKey) {
   const desc = describeMasterStageKey(masterKey);
   logCheckEventIfTimerActive(scopeKey, nextChecked, { ...desc, masterKey });
 
+  const completion = handlePrepCompletionTransition(scopeKey, wasAllDone);
+
   persist();
   renderPortions();
   refreshOpenRecipeDetail();
+  if (completion.celebrate) triggerPrepCelebration(completion);
 };
 
 window.toggleBatchGroupCheck = function(keysCsv) {
@@ -660,6 +920,7 @@ window.toggleBatchGroupCheck = function(keysCsv) {
   const scopeKey = getActiveBatchRange().key;
   const prefs = ensurePrepPrefs();
   const map = getScopeMap(prefs.checkedByScope, scopeKey);
+  const wasAllDone = getPrepCompletionCounts(scopeKey).allDone;
   const allDone = keys.every(k => Boolean(map[k]));
   keys.forEach(k => {
     if (allDone) delete map[k];
@@ -667,14 +928,19 @@ window.toggleBatchGroupCheck = function(keysCsv) {
     const desc = describeMasterStageKey(k);
     logCheckEventIfTimerActive(scopeKey, !allDone, { ...desc, masterKey: k });
   });
+
+  const completion = handlePrepCompletionTransition(scopeKey, wasAllDone);
+
   persist();
   renderPortions();
   refreshOpenRecipeDetail();
+  if (completion.celebrate) triggerPrepCelebration(completion);
 };
 
 window.togglePortionLabelCheck = function(scopeKey, labelKey, recipeId = "") {
   const prefs = ensurePrepPrefs();
   const map = getScopeMap(prefs.checkedLabelsByScope, scopeKey);
+  const wasAllDone = getPrepCompletionCounts(scopeKey).allDone;
   const nextChecked = !map[labelKey];
   if (nextChecked) map[labelKey] = true;
   else delete map[labelKey];
@@ -703,9 +969,12 @@ window.togglePortionLabelCheck = function(scopeKey, labelKey, recipeId = "") {
     }
   }
 
+  const completion = handlePrepCompletionTransition(scopeKey, wasAllDone);
+
   persist();
   renderPortions();
   refreshOpenRecipeDetail();
+  if (completion.celebrate) triggerPrepCelebration(completion);
 };
 
 window.uncheckAllMasterStages = function() {

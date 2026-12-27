@@ -1459,6 +1459,232 @@
   border-color: rgba(245, 158, 11, 0.42);
 }
 
+.prep-timer-card.is-celebrating {
+  animation: prepTimerCelebratePulse 1.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes prepTimerCelebratePulse {
+  0% {
+    transform: scale(1);
+    box-shadow: var(--shadow-card);
+  }
+  25% {
+    transform: scale(1.018);
+    border-color: rgba(16, 185, 129, 0.72);
+    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.22), var(--shadow-card);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: var(--shadow-card);
+  }
+}
+
+/* =====================================================================
+   PREP COMPLETE CELEBRATION OVERLAY & CONFETTI
+   ===================================================================== */
+.prep-confetti-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 210;
+}
+
+.prep-celebration-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 205;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.22);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  animation: prepCelebrateFadeIn 0.24s ease-out forwards;
+}
+
+.prep-celebration-overlay.is-leaving {
+  animation: prepCelebrateFadeOut 0.22s ease-in forwards;
+}
+
+.prep-celebration-card {
+  width: 100%;
+  max-width: 340px;
+  padding: 26px 22px 22px;
+  border-radius: 28px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: saturate(180%) blur(24px);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 24px 54px rgba(15, 23, 42, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  animation: prepCelebratePopIn 0.46s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.prep-celebration-overlay.is-leaving .prep-celebration-card {
+  animation: prepCelebratePopOut 0.2s ease-in forwards;
+}
+
+.prep-celebration-badge-wrap {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.prep-celebration-badge {
+  position: relative;
+  z-index: 2;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 26px rgba(16, 185, 129, 0.38);
+  animation: prepCelebrateBadgeBounce 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 0.08s both;
+}
+
+.prep-celebration-ring {
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(16, 185, 129, 0.55);
+  animation: prepCelebrateRing 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
+}
+
+.prep-celebration-spark {
+  position: absolute;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.prep-celebration-spark.s1 {
+  top: 0;
+  right: 2px;
+  color: #f59e0b;
+  animation: prepCelebrateSpark 0.9s ease-out 0.18s forwards;
+}
+
+.prep-celebration-spark.s2 {
+  bottom: 4px;
+  left: 0;
+  color: #6366f1;
+  animation: prepCelebrateSpark 0.9s ease-out 0.28s forwards;
+}
+
+.prep-celebration-spark.s3 {
+  top: 6px;
+  left: 4px;
+  color: #ec4899;
+  font-size: 11px;
+  animation: prepCelebrateSpark 0.9s ease-out 0.34s forwards;
+}
+
+.prep-celebration-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
+}
+
+.prep-celebration-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  max-width: 260px;
+}
+
+.prep-celebration-time-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: var(--ok-soft);
+  border: 1px solid var(--ok-border);
+  color: var(--ok-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.prep-celebration-time-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.prep-celebration-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+@keyframes prepCelebrateFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes prepCelebrateFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes prepCelebratePopIn {
+  0% { opacity: 0; transform: scale(0.84) translateY(14px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes prepCelebratePopOut {
+  0% { opacity: 1; transform: scale(1) translateY(0); }
+  100% { opacity: 0; transform: scale(0.92) translateY(8px); }
+}
+
+@keyframes prepCelebrateBadgeBounce {
+  0% { transform: scale(0.5); }
+  100% { transform: scale(1); }
+}
+
+@keyframes prepCelebrateRing {
+  0% { transform: scale(0.85); opacity: 0.9; }
+  100% { transform: scale(1.7); opacity: 0; }
+}
+
+@keyframes prepCelebrateSpark {
+  0% { opacity: 0; transform: scale(0.3) translateY(4px); }
+  35% { opacity: 1; transform: scale(1.2) translateY(-4px); }
+  100% { opacity: 0; transform: scale(0.8) translateY(-10px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prep-timer-card.is-celebrating,
+  .prep-celebration-card,
+  .prep-celebration-badge,
+  .prep-celebration-ring,
+  .prep-celebration-spark {
+    animation: none !important;
+  }
+}
+
 .prep-timer-top {
   display: flex;
   flex-wrap: wrap;
