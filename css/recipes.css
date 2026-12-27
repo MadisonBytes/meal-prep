@@ -1170,6 +1170,7 @@
   font-size: 14px;
   line-height: 1.45;
   color: var(--text-primary);
+  white-space: pre-line;
 }
 
 .stage-ing-chips {
@@ -1230,7 +1231,12 @@
 
 .stage-editor-card .s-instruction {
   background: var(--bg-surface);
-  min-height: 38px;
+  min-height: 58px;
+  max-height: 240px;
+  padding: 9px 12px;
+  line-height: 1.45;
+  resize: vertical;
+  overflow-y: auto;
 }
 
 .stage-ing-section {

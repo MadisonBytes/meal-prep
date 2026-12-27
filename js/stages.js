@@ -48,7 +48,7 @@ export function formatDurationMin(rawMin) {
 }
 
 export function shortStageLabel(st, fallbackMeta, maxLen = 34) {
-  const txt = String(st?.instruction || "").trim();
+  const txt = String(st?.instruction || "").replace(/\s+/g, " ").trim();
   if (!txt) return fallbackMeta?.label || "Stage";
   const cleaned = txt.replace(/^\d+[.)]\s*/, "");
   return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 1).trim()}…` : cleaned;

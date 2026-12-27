@@ -1430,6 +1430,14 @@ window.removeStageField = function(btn) {
   refreshAllStageDependentsAndPreview();
 };
 
+window.autoSizeStageInstruction = function(el) {
+  if (!el) return;
+  el.style.height = "auto";
+  if (el.scrollHeight > 0) {
+    el.style.height = `${Math.max(el.scrollHeight + 2, 58)}px`;
+  }
+};
+
 window.addStageField = function(st = {}, refresh = true) {
   const wrap = document.getElementById("f-stages");
   if (!wrap) return;
@@ -1485,7 +1493,7 @@ window.addStageField = function(st = {}, refresh = true) {
       </div>
     </div>
 
-    <input type="text" class="control s-instruction" placeholder="What happens at this stage? (e.g., Season chicken, Simmer rice)" value="${esc(st.instruction || "")}" oninput="refreshAllStageDependentsAndPreview()" />
+    <textarea class="control s-instruction" rows="2" placeholder="What happens at this stage? (e.g., Season chicken, Simmer rice)" oninput="autoSizeStageInstruction(this); refreshAllStageDependentsAndPreview()">${esc(st.instruction || "")}</textarea>
 
     <div class="stage-ing-section">
       <span class="stage-ing-label">Inputs</span>
@@ -1498,6 +1506,9 @@ window.addStageField = function(st = {}, refresh = true) {
     </div>
   `;
   wrap.appendChild(card);
+  const instrEl = card.querySelector(".s-instruction");
+  window.autoSizeStageInstruction(instrEl);
+  requestAnimationFrame(() => window.autoSizeStageInstruction(instrEl));
   renderStageIngredientPicker(card);
   if (refresh) refreshAllStageDependentsAndPreview();
 };
