@@ -394,10 +394,13 @@ export function renderSingleStickyNoteHtml({
         const sizeText = grp.weightGrams > 0
           ? `~${grp.weightGrams}g (${grp.weightOz} oz)`
           : `${grp.portions} srv`;
+        const personSpan = grp.person
+          ? `<span class="${grp.pk ? "sticky-note-weight-person" : ""}"> · ${esc(grp.person)}</span>`
+          : "";
         return `
-          <div class="sticky-note-weight-row">
+          <div class="sticky-note-weight-row"${grp.person ? ` title="${esc(grp.person)}"` : ""}>
             ${grp.pk ? `<span class="p-dot ${esc(grp.pk)}" aria-hidden="true"></span>` : ""}
-            <span class="sticky-note-weight-text"><strong>${grp.count}×</strong> ${esc(sizeText)}${grp.person ? ` · ${esc(grp.person)}` : ""}</span>
+            <span class="sticky-note-weight-text"><strong>${grp.count}×</strong> ${esc(sizeText)}${personSpan}</span>
           </div>
         `;
       }).join("")}

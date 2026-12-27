@@ -1239,6 +1239,10 @@
   color: var(--sn-text, #1e293b);
 }
 
+.sticky-note-weight-person {
+  display: none;
+}
+
 .sticky-note.is-editable {
   cursor: grab;
 }
@@ -2634,5 +2638,9 @@ select.control.rule-select.prep-dep-add-select {
 
   #sec-portions .sticky-note-check {
     display: none !important;
+  }
+
+  #sec-portions .sticky-note-weight-person {
+    display: inline !important;
   }
 }
